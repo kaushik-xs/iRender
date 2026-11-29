@@ -1026,6 +1026,19 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
 
 **Uploading.** With `url`, each file is sent as `multipart/form-data` (the file as `file`, with the `params` fields), three at a time, showing its progress. A JSON answer is merged into the file's entry: answer `{ id, url }` and the entry takes your id and the address to show it from. A failed upload shows the server's `error` (or `message`) with a retry button. Without `url`, files stay in the browser: they can be previewed, removed and zipped, and a host can read them with the `add` event.
 
+**Straight to storage.** With `sign`, a file doesn't go through your server: `sign` is POSTed `{ name, size, type, ...params }` (as JSON, with `headers`) and answers where it goes, `{ url, method, headers, fields, id, key, fileUrl }`. Without `fields` the file is PUT to `url` with its type and those `headers` (an S3, GCS or Azure presigned PUT); with `fields`, it's a form POST of the fields and then the file (S3's presigned POST). The entry takes `id` and `key`, and `fileUrl` as its `url` (else the PUT's address without its query, where the signature was). The storage has to allow your site to send to it (CORS), and `headers` never go there.
+
+**Resumable.** `resumable: true` (or `{ chunkSize: 8 MB }`, default 5 MB, at least 256 KB) uploads to `url` by the [tus](https://tus.io) protocol, which tusd and many servers speak: a POST makes the upload (its `Location`), and PATCHes send it a chunk at a time, with its progress. A dropped connection or a server error is tried again after 1, 3, 10, 30 and 60 seconds, from where the server says it got to (HEAD); a refusal (4xx) is shown with the retry button, which carries on from there too. The upload's address is kept in this browser by the file's name, size and date, so the same file added again after the page was closed picks up where it stopped; removing a file while it's sent ends its upload on the server. The file's name and type go in `Upload-Metadata`, with `params`. A server on another site has to expose `Location` and `Upload-Offset` (CORS).
+
+**Recorded.** `complete`, with `sign` or `resumable`, is POSTed `{ ...params, id, key, url, name, size, type }` once a file is in, for your server to keep it (against a claim, say); its JSON answer is merged into the entry, as a plain upload's is.
+
+```yaml
+- type: ui-file-upload
+  props: { bind: footage, url: /api/tus, resumable: { chunkSize: 8 MB }, complete: /api/footage, headers: { authorization: "Bearer {{ token }}" } }
+- type: ui-file-upload
+  props: { bind: scans, sign: /api/uploads/sign, complete: /api/uploads/done }
+```
+
 **Checks.** Files that don't match `accept` (extensions like `.pdf`, types like `image/*`), that are over `maxSize` (bytes, or `10 MB`, `500 KB`), or that would go past `maxFiles` are left out, each with a reason under the zone. `multiple: false` keeps one file, replacing it with the next.
 
 **Preview.** A click on a file opens it in a panel: images, PDFs (in the browser's viewer), CSV and Excel `.xlsx` sheets as a table (the first sheet, first 500 rows), and text. Arrows (and Left and Right) go through the files, and Download saves the one shown. Other kinds offer the download. No libraries: `.xlsx` is unzipped with the browser's `DecompressionStream`.

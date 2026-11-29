@@ -197,6 +197,8 @@ state:
   budget: 125000
   quantity: 2
   rate: 1250.5
+  large: []
+  signed: []
   attachments:
     - { id: r1, name: taxi-receipt.svg, size: 1169, type: image/svg+xml, url: blocks/files/taxi-receipt.svg, status: done }
     - { id: r2, name: hotel-invoice.pdf, size: 781, type: application/pdf, url: blocks/files/hotel-invoice.pdf, status: done }
@@ -1398,6 +1400,16 @@ root:
                 - { type: ui-heading, props: { level: 4, text: "As a list, read-only" }, style: { margin-top: 8 } }
                 - type: ui-file-upload
                   props: { bind: attachments, view: list, readOnly: true, zipName: receipts }
+                - { type: ui-heading, props: { level: 4, text: "Large files, resumable" }, style: { margin-top: 8 } }
+                - type: ui-text
+                  props: { variant: muted, text: "Sent in 1 MB chunks by the tus protocol to serve.py's api/tus: a dropped connection carries on where it stopped, and the same file added again after a reload picks up its upload. Recorded with api/upload-done once it's in." }
+                - type: ui-file-upload
+                  props: { bind: large, url: api/tus, resumable: { chunkSize: 1 MB }, complete: api/upload-done, view: list, hint: "Any file, up to 200 MB", zipName: large }
+                - { type: ui-heading, props: { level: 4, text: "Straight to storage" }, style: { margin-top: 8 } }
+                - type: ui-text
+                  props: { variant: muted, text: "api/upload-sign answers an address signed for one PUT, as S3 or GCS would, and the file goes there, not through the page's server." }
+                - type: ui-file-upload
+                  props: { bind: signed, sign: api/upload-sign, accept: "image/*,.pdf,.txt", maxSize: 10 MB, view: list, zipName: signed }
                 - { type: if, props: { when: "{{ api.file_upload.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.file_upload }}", as: c }

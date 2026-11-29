@@ -733,6 +733,10 @@ ui-file-upload: Files to attach: a drop zone, uploads with progress, the files a
   bind         statekey (required)  State key for the files: `[{ id, name, size, type, url, status, progress, error }]`. Files already there (with a `url`) are shown too
   url          any  Where to upload: each file is POSTed as `multipart/form-data` (field `file`), and a JSON answer is merged into its entry, e.g. `{ id, url }`. Without it, files stay in the browser
   params       any  More form fields sent with each file, e.g. `{ folder: "{{ claim.id }}" }`
+  sign         any  Upload straight to storage: this is POSTed `{ name, size, type, ...params }` and answers where the file goes, `{ url, method, headers, fields, id, key, fileUrl }`: a PUT of the file (S3, GCS or Azure presigned), or with `fields` a form POST (S3's presigned POST). The storage must allow this site (CORS)
+  resumable    any  With `url`: upload in chunks by the tus protocol (tus.io), `true` or `{ chunkSize }` (default 5 MB); a dropped connection or a server error is tried again where it stopped, and the same file added again later picks up there. Another site must expose `Location` and `Upload-Offset` (CORS)
+  complete     any  With `sign` or `resumable`: POSTed `{ ...params, id, key, url, name, size, type }` once a file is in, to record it; its JSON answer is merged into the file's entry
+  headers      any  Request headers for `url`, `sign` and `complete` (never sent to storage), e.g. `{ authorization: "Bearer {{ token }}" }`
   accept       string  Types allowed, as the file input's `accept`: `image/*,.pdf,.xlsx`
   multiple     bool  More than one file (default true)
   maxFiles     number  Most files in all

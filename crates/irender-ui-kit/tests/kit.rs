@@ -1885,6 +1885,14 @@ fn file_upload_structure_and_mistakes() {
     let err = |props: Json| render_with(json!({ "type": "ui-file-upload", "props": props }), json!({ "files": [] }), json!({})).unwrap_err().to_string();
     assert!(err(json!({ "bind": "files", "maxSize": "lots" })).contains("`maxSize` must be bytes"));
     assert!(err(json!({ "bind": "files", "maxFiles": 0 })).contains("`maxFiles` must be a whole number"));
+    // Direct and resumable uploads: one way at a time, each with what it needs.
+    assert!(err(json!({ "bind": "files", "resumable": true })).contains("`resumable` needs `url`"));
+    assert!(err(json!({ "bind": "files", "url": "/tus", "resumable": true, "sign": "/sign" })).contains("use one"));
+    assert!(err(json!({ "bind": "files", "url": "/up", "complete": "/done" })).contains("`complete` goes with"));
+    assert!(err(json!({ "bind": "files", "url": "/tus", "resumable": { "chunkSize": "big" } })).contains("`resumable.chunkSize`"));
+    let ok = |props: Json| render_with(json!({ "type": "ui-file-upload", "props": props }), json!({ "files": [] }), json!({})).is_ok();
+    assert!(ok(json!({ "bind": "files", "sign": "/sign", "complete": "/done", "headers": { "authorization": "Bearer x" } })));
+    assert!(ok(json!({ "bind": "files", "url": "/tus", "resumable": { "chunkSize": "8 MB" } })));
 }
 
 #[test]

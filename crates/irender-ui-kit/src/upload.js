@@ -3,7 +3,9 @@
 // status: "uploading", "done", "error", "local" (kept in the browser: no `url` prop), or
 // "queued" (sent later, by `ui-offline-queue`).
 // The File objects themselves can't go in state, so they stay here, by id, for previews,
-// retries and the zip. Previews and the zip need no libraries: images, PDFs and text
+// retries and the zip. Each file goes as one `multipart/form-data` POST to `url`; with
+// `sign`, straight to storage at an address the page's server signs; with `resumable`, in
+// chunks by the tus protocol, picked up where it stopped. Previews and the zip need no libraries: images, PDFs and text
 // are shown by the browser, and sheets.js reads CSV and .xlsx and writes the zip.
 (window.__irenderBehaviors ||= {})["ui-file-upload"] = (el, api) => {
   const cfg = api.config, Z = window.__irenderSheets;
@@ -80,7 +82,7 @@
     errors.replaceChildren(...problems.map((p) => Object.assign(document.createElement("li"), { textContent: p })));
     errors.hidden = !problems.length;
     if (!fresh.length) return;
-    const url = resolve(cfg.url);
+    const url = resolve(cfg.url) ?? resolve(cfg.sign);
     const entries = fresh.map((file) => {
       const id = newId();
       local.set(id, file);
@@ -107,6 +109,8 @@
   }
   function start(id) {
     const file = local.get(id), url = resolve(cfg.url);
+    if (file && cfg.sign) return run(id, file, direct);
+    if (file && cfg.resumable && url) return run(id, file, tus);
     if (!file || !url) return;
     const form = new FormData();
     for (const [k, v] of Object.entries(resolve(cfg.params) ?? {})) if (v !== null && v !== undefined) form.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
@@ -168,9 +172,169 @@
     };
     xhr.open("POST", url);
     xhr.setRequestHeader("accept", "application/json");
+    for (const [k, v] of Object.entries(headers())) xhr.setRequestHeader(k, v);
     xhr.send(form);
   }
+  // As the server would merge its answer in: under the server's id when it gives one.
+  function finish(id, change, event) {
+    sending.delete(id);
+    if (files().some((f) => String(f.id) === id)) {
+      const now = change.id != null && String(change.id) !== id ? String(change.id) : id;
+      if (now !== id) for (const m of [local, blobs]) if (m.has(id)) m.set(now, m.get(id)), m.delete(id);
+      patch(id, change);
+      const f = files().find((x) => String(x.id) === now);
+      api.emit(event, { file: f });
+      say(event === "uploaded" ? L("{name} uploaded", { name: f.name }) : L("{name} failed: {error}", { name: f.name, error: f.error }));
+    }
+    pump();
+  }
+  // `headers` go to the page's own server (`url`, `sign`, `complete`), never to storage.
+  const headers = () => Object.fromEntries(Object.entries(resolve(cfg.headers) ?? {}).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+  const fields = () => Object.fromEntries(Object.entries(resolve(cfg.params) ?? {}).filter(([, v]) => v != null));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // An http(s) address, or a path on this site: nothing a link couldn't be.
+  const okUrl = (u) => {
+    const l = u.trim().toLowerCase();
+    if (!l || l.includes("\\") || l.startsWith("//") || /[\u0000-\u001f]/.test(l)) return false;
+    if (/^https?:\/\//.test(l)) return true;
+    const end = l.search(/[/?#]/);
+    return !(end < 0 ? l : l.slice(0, end)).includes(":");
+  };
+  // One request with its upload's progress; a dropped connection rejects (`lost`).
+  function request(ctl, method, url, { body = null, head = {}, progress } = {}) {
+    return new Promise((ok, no) => {
+      const xhr = new XMLHttpRequest();
+      ctl.xhr = xhr;
+      xhr.open(method, url);
+      for (const [k, v] of Object.entries(head)) xhr.setRequestHeader(k, v);
+      if (progress) xhr.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded);
+      xhr.onload = () => ok(xhr);
+      xhr.onerror = () => no(Object.assign(new Error(L("Couldn't reach the server")), { lost: true }));
+      xhr.onabort = () => no(Object.assign(new Error("stopped"), { stopped: true }));
+      xhr.send(body);
+    });
+  }
+  const reason = (xhr) => {
+    try {
+      const a = JSON.parse(xhr.responseText);
+      return a.error || a.message || `${xhr.status}`;
+    } catch {
+      return `${xhr.status} ${xhr.statusText}`.trim() || L("Upload failed");
+    }
+  };
+  const answer = (xhr) => {
+    try {
+      const a = JSON.parse(xhr.responseText);
+      return isObj(a) ? a : {};
+    } catch {
+      return {};
+    }
+  };
+  async function json(ctl, url, body) {
+    const xhr = await request(ctl, "POST", url, { body: JSON.stringify(body), head: { "content-type": "application/json", accept: "application/json", ...headers() } });
+    if (xhr.status < 200 || xhr.status >= 300) throw new Error(reason(xhr));
+    return answer(xhr);
+  }
+  // A file sent by `how`, which answers what's merged into its entry.
+  async function run(id, file, how) {
+    const ctl = { abort() { this.stopped = true; this.xhr?.abort(); } };
+    sending.set(id, ctl);
+    let shown = 0;
+    patch(id, { status: "uploading", progress: 0, error: null });
+    const progress = (done) => {
+      const p = file.size ? Math.min(100, Math.round((done / file.size) * 100)) : 100;
+      if (p - shown >= 5 || p === 100) (shown = p), patch(id, { progress: p });
+    };
+    try {
+      const change = await how(ctl, file, progress, id);
+      // Registered with the page's server once it's in, its answer merged in too.
+      const done = cfg.complete ? { ...change, ...(await json(ctl, resolve(cfg.complete), { ...fields(), ...change, name: file.name, size: file.size, type: file.type || "" })) } : change;
+      if (!ctl.stopped) finish(id, { ...done, status: "done", progress: 100, error: null }, "uploaded");
+    } catch (e) {
+      if (!ctl.stopped) finish(id, { status: "error", error: e.message || L("Upload failed") }, "error");
+    }
+  }
+
+  // ---- `sign`: the page's server answers where the file goes, `{ url, method, headers,
+  // fields, id, fileUrl }`: a PUT of the file (default), or with `fields` a form POST
+  // (S3's presigned POST), and the file is sent there, not through the page's server.
+  async function direct(ctl, file, progress) {
+    const t = await json(ctl, resolve(cfg.sign), { ...fields(), name: file.name, size: file.size, type: file.type || "" });
+    if (typeof t.url !== "string" || !okUrl(t.url)) throw new Error(L("The upload wasn't signed"));
+    let body = file, head = { "content-type": file.type || "application/octet-stream" };
+    if (isObj(t.fields)) {
+      body = new FormData();
+      for (const [k, v] of Object.entries(t.fields)) body.append(k, String(v));
+      body.append("file", file, file.name);
+      head = {};
+    }
+    const xhr = await request(ctl, String(t.method ?? (isObj(t.fields) ? "POST" : "PUT")).toUpperCase(), t.url, { body, head: { ...head, ...(isObj(t.headers) ? t.headers : {}) }, progress });
+    if (xhr.status < 200 || xhr.status >= 300) throw new Error(`${xhr.status} ${xhr.statusText}`.trim());
+    // Where it is now: the address given, else the one it was put at, without its signature.
+    const at = typeof t.fileUrl === "string" ? t.fileUrl : !isObj(t.fields) ? t.url.split("?")[0] : null;
+    return { ...(t.id != null ? { id: t.id } : {}), ...(t.key != null ? { key: t.key } : {}), ...(at ? { url: at } : {}) };
+  }
+
+  // ---- `resumable`: tus 1.0 (tus.io) at `url`. A POST makes the upload (its `Location`),
+  // PATCHes send it `chunkSize` at a time, and a dropped connection or a server error is
+  // tried again from the offset the server has (HEAD), five times, waiting longer each
+  // time. The upload's address is kept in this browser by the file (name, size, date), so
+  // the same file added again after the page was closed picks up where it was.
+  const TUS = { "tus-resumable": "1.0.0" };
+  const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+  const mark = (file) => `irender-tus:${resolve(cfg.url)}:${file.name}:${file.size}:${file.lastModified}`;
+  const recall = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const note = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* not kept: starts over next time */ } };
+  async function tus(ctl, file, progress, id) {
+    const url = resolve(cfg.url), size = Math.max(256 * 1024, Number(cfg.resumable?.chunkSize) || 5 * 1024 * 1024), k = mark(file);
+    const own = { ...headers(), ...TUS };
+    const offsetOf = async (loc) => {
+      const xhr = await request(ctl, "HEAD", loc, { head: own });
+      const o = Number(xhr.getResponseHeader("upload-offset"));
+      return xhr.status >= 200 && xhr.status < 300 && Number.isFinite(o) ? o : null;
+    };
+    let loc = recall(k), offset = null;
+    if (loc) offset = await offsetOf(loc).catch(() => null);
+    if (offset === null) {
+      const meta = Object.entries({ ...fields(), filename: file.name, filetype: file.type || "application/octet-stream" }).map(([n, v]) => `${n} ${b64(typeof v === "object" ? JSON.stringify(v) : String(v))}`).join(",");
+      const xhr = await request(ctl, "POST", url, { head: { ...own, "upload-length": String(file.size), "upload-metadata": meta } });
+      const at = xhr.getResponseHeader("location");
+      if (xhr.status !== 201 || !at) throw new Error(xhr.status === 201 ? L("The server didn't say where the upload is") : reason(xhr));
+      loc = new URL(at, new URL(url, location.href)).href;
+      note(k, loc);
+      offset = 0;
+    }
+    progress(offset);
+    for (let tries = 0; offset < file.size; ) {
+      try {
+        const xhr = await request(ctl, "PATCH", loc, { body: file.slice(offset, offset + size), head: { ...own, "upload-offset": String(offset), "content-type": "application/offset+octet-stream" }, progress: (n) => progress(offset + n) });
+        if (xhr.status >= 200 && xhr.status < 300) {
+          offset = Number(xhr.getResponseHeader("upload-offset") ?? offset + size);
+          tries = 0;
+          continue;
+        }
+        // Gone (expired, say): it starts again next time.
+        if (xhr.status === 404 || xhr.status === 410) note(k, null);
+        if (xhr.status < 500 && xhr.status !== 409 && xhr.status !== 423) throw new Error(reason(xhr));
+      } catch (e) {
+        if (!e.lost) throw e;
+      }
+      if (++tries > 5) throw new Error(L("Couldn't reach the server"));
+      patch(id, { error: L("Connection lost: trying again") });
+      await wait([1, 3, 10, 30, 60][tries - 1] * 1000);
+      if (ctl.stopped) throw Object.assign(new Error("stopped"), { stopped: true });
+      offset = (await offsetOf(loc).catch(() => null)) ?? offset;
+      patch(id, { error: null });
+    }
+    note(k, null);
+    return { url: loc };
+  }
   function forget(id) {
+    const file = local.get(id);
+    if (cfg.resumable && file && sending.has(id)) {
+      const loc = recall(mark(file));
+      if (loc) fetch(loc, { method: "DELETE", headers: { ...headers(), ...TUS } }).catch(() => {}), note(mark(file), null);
+    }
     sending.get(id)?.abort();
     sending.delete(id);
     const q = queue.indexOf(id);

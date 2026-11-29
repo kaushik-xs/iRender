@@ -63,6 +63,11 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 as { data: [patient], cursor }; without `since`, only the cursor.
   api/records   POST anything as JSON: answers { id, size }, the same for the same x-queued-id.
   api/uploads/<id>/<name>  GET: an uploaded file back.
+  api/tus       A tus 1.0 server (POST, HEAD, PATCH, DELETE api/tus/<id>), up to 200 MB a file,
+                for resumable uploads; a finished one is kept as an upload above.
+  api/upload-sign  POST { name, size, type }: where to PUT the file, as storage would sign it:
+                { url: api/storage/<id>?sig=…, id, fileUrl }. PUT there, with the signature.
+  api/upload-done  POST { url, name, … }: a tus upload recorded, answered { id, url }.
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
 """
 
@@ -108,6 +113,11 @@ UPLOADS = {}
 TAKEN = {"admin", "root", "support", "help", "imran", "ada"}
 RECORDS = {}
 MAX_UPLOAD = 10 * 1024 * 1024
+# Resumable (tus) uploads under way: id -> { length, data, name, type, done (an UPLOADS id) }.
+TUS = {}
+MAX_TUS = 200 * 1024 * 1024
+# Signed storage addresses: id -> (signature, name, type).
+SIGNED = {}
 
 
 def make_shipments(n=5000):
@@ -594,6 +604,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.render()
         if path.endswith("/api/upload"):
             return self.upload(path)
+        if path.endswith("/api/tus"):
+            return self.tus_create(path)
+        if path.endswith("/api/upload-sign"):
+            return self.upload_sign(path)
+        if path.endswith("/api/upload-done"):
+            return self.upload_done()
         if path.endswith("/api/records"):
             return self.record()
         if path.endswith("/api/patients/batch"):
@@ -614,8 +630,29 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(patient)
         self.send_error(404)
 
+    def do_HEAD(self):
+        path = self.path.split("?", 1)[0]
+        if "/api/tus/" in path:
+            return self.tus_head(path)
+        return super().do_HEAD()
+
+    def do_PUT(self):
+        path = self.path.split("?", 1)[0]
+        if "/api/storage/" in path:
+            return self.storage_put(path)
+        self.send_error(404)
+
+    def do_DELETE(self):
+        path = self.path.split("?", 1)[0]
+        if "/api/tus/" in path:
+            TUS.pop(path.rsplit("/", 1)[1], None)
+            return self.tus_reply(204)
+        self.send_error(404)
+
     def do_PATCH(self):
         path = self.path.split("?", 1)[0]
+        if "/api/tus/" in path:
+            return self.tus_patch(path)
         if "/api/patients/" not in path:
             return self.send_error(404)
         patient = PATIENTS.get(path.rsplit("/", 1)[1])
@@ -695,6 +732,102 @@ class Handler(SimpleHTTPRequestHandler):
         file_id = f"u{len(UPLOADS) + 1}{random.randrange(16**4):04x}"
         UPLOADS[file_id] = (name, part.get_content_type(), part.get_payload(decode=True) or b"")
         self.send_json({"id": file_id, "url": path.replace("/api/upload", f"/api/uploads/{file_id}/{quote(name)}")})
+
+    # ---- tus 1.0 (tus.io): the core protocol, with creation and termination
+    def tus_reply(self, status, headers=None, body=b""):
+        self.send_response(status)
+        self.send_header("Tus-Resumable", "1.0.0")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, str(v))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def tus_create(self, path):
+        import base64
+        try:
+            length = int(self.headers.get("Upload-Length", ""))
+        except ValueError:
+            return self.tus_reply(400)
+        if length > MAX_TUS:
+            return self.tus_reply(413)
+        meta = {}
+        for pair in (self.headers.get("Upload-Metadata") or "").split(","):
+            k, _, v = pair.strip().partition(" ")
+            if k:
+                meta[k] = base64.b64decode(v).decode("utf-8", "replace") if v else ""
+        tid = f"t{len(TUS) + 1}{random.randrange(16**6):06x}"
+        TUS[tid] = {"length": length, "data": bytearray(), "name": os.path.basename(meta.get("filename") or "file"), "type": meta.get("filetype") or "application/octet-stream", "done": None}
+        self.tus_reply(201, {"Location": f"{path}/{tid}"})
+
+    def tus_head(self, path):
+        up = TUS.get(path.rsplit("/", 1)[1])
+        if not up:
+            return self.tus_reply(404)
+        self.tus_reply(200, {"Upload-Offset": len(up["data"]), "Upload-Length": up["length"]})
+
+    def tus_patch(self, path):
+        up = TUS.get(path.rsplit("/", 1)[1])
+        if not up:
+            return self.tus_reply(404)
+        size = int(self.headers.get("Content-Length") or 0)
+        if self.headers.get("Content-Type") != "application/offset+octet-stream":
+            self.rfile.read(size)
+            return self.tus_reply(415)
+        if int(self.headers.get("Upload-Offset", "-1")) != len(up["data"]):
+            self.rfile.read(size)
+            return self.tus_reply(409)
+        up["data"] += self.rfile.read(min(size, up["length"] - len(up["data"])))
+        if len(up["data"]) >= up["length"] and not up["done"]:
+            up["done"] = f"u{len(UPLOADS) + 1}{random.randrange(16**4):04x}"
+            UPLOADS[up["done"]] = (up["name"], up["type"], bytes(up["data"]))
+        self.tus_reply(204, {"Upload-Offset": len(up["data"])})
+
+    def upload_done(self):
+        """A finished tus upload recorded: answered with the file's id and address."""
+        from urllib.parse import quote, urlparse
+        try:
+            sent = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            return self.send_error(400, "not JSON")
+        path = urlparse(str(sent.get("url") or "")).path
+        up = TUS.get(path.rsplit("/", 1)[-1]) if "/api/tus/" in path else None
+        if up and up["done"]:
+            return self.send_json({"id": up["done"], "url": path.split("/api/tus/")[0] + f"/api/uploads/{up['done']}/{quote(up['name'])}"})
+        if sent.get("id") in UPLOADS:
+            return self.send_json({"id": sent["id"]})
+        self.send_json({"error": "That upload isn't finished"}, 409)
+
+    # ---- straight to "storage": an address signed for one PUT, as S3 or GCS would
+    def upload_sign(self, path):
+        import secrets
+        from urllib.parse import quote
+        try:
+            sent = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            return self.send_error(400, "not JSON")
+        if int(sent.get("size") or 0) > MAX_UPLOAD:
+            return self.send_json({"error": "Files can be up to 10 MB here"}, 413)
+        fid, sig = f"s{len(SIGNED) + 1}{random.randrange(16**4):04x}", secrets.token_hex(8)
+        name = os.path.basename(str(sent.get("name") or "file"))
+        SIGNED[fid] = (sig, name, str(sent.get("type") or "application/octet-stream"))
+        base = path.rsplit("/api/upload-sign", 1)[0]
+        self.send_json({"url": f"{base}/api/storage/{fid}?sig={sig}", "id": fid, "fileUrl": f"{base}/api/uploads/{fid}/{quote(name)}"})
+
+    def storage_put(self, path):
+        fid = path.rsplit("/", 1)[1]
+        sig = self.query().get("sig")
+        size = int(self.headers.get("Content-Length") or 0)
+        if fid not in SIGNED or SIGNED[fid][0] != sig or size > MAX_UPLOAD:
+            self.rfile.read(size)
+            return self.send_error(403, "not signed for this")
+        _, name, kind = SIGNED.pop(fid)
+        UPLOADS[fid] = (name, kind, self.rfile.read(size))
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def uploaded(self, path):
         file_id = path.split("/api/uploads/", 1)[1].split("/", 1)[0]

@@ -4081,6 +4081,203 @@ fn upload_server() -> u16 {
     port
 }
 
+/// A storage and tus server for uploads: `POST /sign` answers a presigned PUT to
+/// `/store/<name>` (or, for a name ending `.form`, a form POST to `/store-post` with
+/// `fields`), `POST /complete` records a file, and `/tus` is a tus 1.0 server whose second
+/// PATCH ever is dropped without an answer. It logs each request, with what it got.
+fn storage_server() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = log.clone();
+    std::thread::spawn(move || {
+        // tus uploads: id → (length, bytes so far); PATCHes seen.
+        let mut uploads: HashMap<String, (usize, String)> = HashMap::new();
+        let (mut made, mut patches) = (0, 0);
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let request = read_request(&mut stream);
+            let (head, body) = request.split_once("\r\n\r\n").unwrap_or((&request, ""));
+            let mut words = head.split_whitespace();
+            let (method, target) = (words.next().unwrap_or("").to_string(), words.next().unwrap_or("").to_string());
+            if method.is_empty() {
+                continue;
+            }
+            let header = |name: &str| head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string()));
+            let cors = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: POST, PUT, PATCH, HEAD, DELETE, GET\r\nAccess-Control-Expose-Headers: Location, Upload-Offset, Upload-Length, Tus-Resumable";
+            let reply = |stream: &mut std::net::TcpStream, status: &str, extra: &str, body: &str| {
+                let _ = write!(stream, "HTTP/1.1 {status}\r\n{cors}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            };
+            if method == "OPTIONS" {
+                let _ = write!(stream, "HTTP/1.1 204 No Content\r\n{cors}\r\nConnection: close\r\n\r\n");
+                continue;
+            }
+            let path = target.split('?').next().unwrap_or("").to_string();
+            let mut line = format!("{method} {path}");
+            if method == "POST" && path == "/sign" {
+                let b: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+                let name = b["name"].as_str().unwrap_or("").to_string();
+                line += &format!(" {name} {} {}", b["size"], b["folder"]);
+                let auth = header("authorization").unwrap_or_default();
+                line += &format!(" {auth}");
+                let ticket = if name.ends_with(".form") {
+                    serde_json::json!({ "url": format!("http://127.0.0.1:{port}/store-post"), "fields": { "key": format!("up/{name}"), "policy": "p1" }, "key": format!("up/{name}"), "fileUrl": format!("http://127.0.0.1:{port}/files/up/{name}") })
+                } else {
+                    serde_json::json!({ "url": format!("http://127.0.0.1:{port}/store/{name}?sig=abc"), "id": format!("k-{name}"), "headers": { "x-amz-acl": "private" } })
+                };
+                reply(&mut stream, "200 OK", "", &ticket.to_string());
+            } else if method == "PUT" && path.starts_with("/store/") {
+                line += &format!(" {} sig={} acl={} {}", body.len(), target.contains("sig=abc"), header("x-amz-acl").unwrap_or_default(), header("authorization").is_some());
+                reply(&mut stream, "200 OK", "", "");
+            } else if method == "POST" && path == "/store-post" {
+                let field = |n: &str| body.split(&format!("name=\"{n}\"\r\n\r\n")).nth(1).and_then(|s| s.split("\r\n").next()).unwrap_or("").to_string();
+                line += &format!(" key={} policy={} file={}", field("key"), field("policy"), body.contains("filename=\""));
+                reply(&mut stream, "204 No Content", "", "");
+            } else if method == "POST" && path == "/complete" {
+                let b: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+                line += &format!(" {} {} {} {}", b["name"], b["id"], b["key"], b["url"]);
+                reply(&mut stream, "200 OK", "", &serde_json::json!({ "recorded": true }).to_string());
+            } else if path == "/tus" && method == "POST" {
+                made += 1;
+                let id = format!("u{made}");
+                let length: usize = header("upload-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+                let name = header("upload-metadata").unwrap_or_default();
+                line += &format!(" {length} {} {}", name.split(',').map(|p| p.split(' ').next().unwrap_or("")).collect::<Vec<_>>().join("+"), header("tus-resumable").unwrap_or_default());
+                uploads.insert(id.clone(), (length, String::new()));
+                reply(&mut stream, "201 Created", &format!("Location: /tus/{id}\r\nTus-Resumable: 1.0.0\r\n"), "");
+            } else if path.starts_with("/tus/") {
+                let id = path.trim_start_matches("/tus/").to_string();
+                let Some((length, got)) = uploads.get_mut(&id) else {
+                    reply(&mut stream, "404 Not Found", "", "");
+                    seen.lock().unwrap().push(line + " missing");
+                    continue;
+                };
+                match method.as_str() {
+                    "HEAD" => {
+                        line += &format!(" at {}", got.len());
+                        let _ = write!(stream, "HTTP/1.1 200 OK\r\n{cors}\r\nUpload-Offset: {}\r\nUpload-Length: {length}\r\nTus-Resumable: 1.0.0\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", got.len());
+                    }
+                    "PATCH" => {
+                        patches += 1;
+                        let offset: usize = header("upload-offset").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        line += &format!(" from {offset} {}", body.len());
+                        if patches == 2 && id == "u1" {
+                            // The connection drops: nothing kept, no answer.
+                            seen.lock().unwrap().push(line + " dropped");
+                            continue;
+                        }
+                        if offset != got.len() {
+                            reply(&mut stream, "409 Conflict", "", "");
+                        } else {
+                            got.push_str(body);
+                            reply(&mut stream, "204 No Content", &format!("Upload-Offset: {}\r\nTus-Resumable: 1.0.0\r\n", got.len()), "");
+                        }
+                    }
+                    "DELETE" => {
+                        uploads.remove(&id);
+                        reply(&mut stream, "204 No Content", "", "");
+                    }
+                    _ => reply(&mut stream, "405 Method Not Allowed", "", ""),
+                }
+            } else {
+                reply(&mut stream, "404 Not Found", "", "");
+            }
+            seen.lock().unwrap().push(line);
+        }
+    });
+    (port, log)
+}
+
+/// Uploads straight to storage (`sign`: a presigned PUT with its headers, and a presigned
+/// form POST), recorded with `complete`; and resumable ones (`resumable`, tus): in chunks,
+/// a dropped chunk tried again from the server's offset, and a file added again picking up
+/// an upload it had begun.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn file_upload_direct_and_resumable_in_chrome() {
+    let (port, log) = storage_server();
+    let at = |p: &str| format!("http://127.0.0.1:{port}{p}");
+    let doc = serde_json::json!({ "version": 1, "state": { "direct": [], "chunked": [], "token": "t1" },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-file-upload", "attrs": { "id": "direct" }, "props": { "bind": "direct", "sign": at("/sign"), "complete": at("/complete"), "params": { "folder": "claims" }, "headers": { "authorization": "Bearer {{ token }}" } } },
+            { "type": "ui-file-upload", "attrs": { "id": "chunked" }, "props": { "bind": "chunked", "url": at("/tus"), "resumable": { "chunkSize": "256 KB" }, "complete": at("/complete") } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f) => { for (let i = 0; i < 3000 && !f(); i++) await wait(10); };
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
+      const pick = (id, files) => {
+        const dt = new DataTransfer();
+        files.forEach((f) => dt.items.add(f));
+        const input = document.querySelector(`#${id} [data-up-input]`);
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const settled = (k) => until(() => S()[k].length && S()[k].every((f) => f.status !== "uploading"));
+      try {
+        try { Object.keys(localStorage).filter((k) => k.startsWith("irender-tus:")).forEach((k) => localStorage.removeItem(k)); } catch {}
+        pick("direct", [new File(["hello storage"], "a.txt", { type: "text/plain" }), new File(["form"], "b.form")]);
+        await settled("direct");
+        log("direct", S().direct.map((f) => `${f.name}:${f.status}:${/^k-/.test(f.id) ? f.id : "own id"}:${f.key ?? "-"}:${f.url}:${f.recorded}`).join(" | "));
+        // 600 KB in 256 KB chunks; the second chunk's connection drops once.
+        const big = new File(["x".repeat(600 * 1024)], "big.bin", { type: "application/octet-stream", lastModified: 1000 });
+        pick("chunked", [big]);
+        await until(() => S().chunked[0]?.status !== "uploading");
+        log("chunked", S().chunked[0].status, S().chunked[0].url.endsWith("/tus/u1"), S().chunked[0].recorded, S().chunked[0].error ?? "", Object.keys(localStorage).filter((k) => k.startsWith("irender-tus:")).length);
+        // Begun before (half of it in a tus upload this browser made), then added again.
+        const again = new File(["y".repeat(300 * 1024)], "again.bin", { lastModified: 2000 });
+        const loc = await fetch("http://127.0.0.1:PORT/tus", { method: "POST", headers: { "tus-resumable": "1.0.0", "upload-length": String(again.size) } }).then((r) => new URL(r.headers.get("location"), "http://127.0.0.1:PORT/").href);
+        await fetch(loc, { method: "PATCH", headers: { "tus-resumable": "1.0.0", "upload-offset": "0", "content-type": "application/offset+octet-stream" }, body: again.slice(0, 256 * 1024) });
+        localStorage.setItem(`irender-tus:http://127.0.0.1:PORT/tus:again.bin:${again.size}:2000`, loc);
+        pick("chunked", [again]);
+        await until(() => S().chunked[1]?.status === "done");
+        log("resumed", S().chunked[1].url === loc);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##.replace("PORT", &port.to_string());
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("upload-direct", &html) else { return };
+    let files = format!("http://127.0.0.1:{port}");
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            // The server's id, and where it is (the PUT's address without its signature); the
+            // form POST's key and `fileUrl`, its own id kept.
+            format!("direct a.txt:done:k-a.txt:-:{files}/store/a.txt:true | b.form:done:own id:up/b.form:{files}/files/up/b.form:true"),
+            "chunked done true true  0".to_string(),
+            "resumed true".to_string(),
+        ]
+        .iter()
+        .map(|l| l.as_str())
+        .collect::<Vec<_>>(),
+        "\n{result}"
+    );
+    let log = log.lock().unwrap();
+    let has = |l: &str| log.iter().any(|x| x == l);
+    assert!(has("POST /sign a.txt 13 \"claims\" Bearer t1"), "{log:?}");
+    assert!(has("PUT /store/a.txt 13 sig=true acl=private false"), "{log:?}");
+    assert!(has("POST /store-post key=up/b.form policy=p1 file=true"), "{log:?}");
+    assert!(has(&format!("POST /complete \"a.txt\" \"k-a.txt\" null \"{files}/store/a.txt\"")), "{log:?}");
+    assert!(has("POST /tus 614400 filename+filetype 1.0.0"), "{log:?}");
+    let tus_of = |id: &str| log.iter().filter(|l| l.starts_with(&format!("PATCH /tus/{id} ")) || l.starts_with(&format!("HEAD /tus/{id} "))).cloned().collect::<Vec<_>>();
+    let tus = tus_of("u1");
+    assert_eq!(tus, ["PATCH /tus/u1 from 0 262144", "PATCH /tus/u1 from 262144 262144 dropped", "HEAD /tus/u1 at 262144", "PATCH /tus/u1 from 262144 262144", "PATCH /tus/u1 from 524288 90112"], "{log:?}");
+    // Picked up at 256 KB: asked where it was, then the rest, with no new upload made.
+    let u2 = tus_of("u2");
+    assert_eq!(u2, ["PATCH /tus/u2 from 0 262144", "HEAD /tus/u2 at 262144", "PATCH /tus/u2 from 262144 45056"], "{log:?}");
+    assert_eq!(log.iter().filter(|l| l.starts_with("POST /tus")).count(), 2, "{log:?}");
+    assert!(has(&format!("POST /complete \"big.bin\" null null \"{files}/tus/u1\"")), "{log:?}");
+}
+
 /// File upload: checks against accept, size and count; uploads with the server's answer
 /// merged in; errors and retry; removing; the preview of CSV, text and .xlsx; files kept
 /// in the browser without a `url`; and Download all as a zip.

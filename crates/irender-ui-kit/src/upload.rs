@@ -21,6 +21,18 @@ const PROPS: &[PropDef] = &[
     PropDef::new("bind", PropKind::StateKey, "State key for the files: `[{ id, name, size, type, url, status, progress, error }]`. Files already there (with a `url`) are shown too").required(),
     PropDef::new("url", PropKind::Any, "Where to upload: each file is POSTed as `multipart/form-data` (field `file`), and a JSON answer is merged into its entry, e.g. `{ id, url }`. Without it, files stay in the browser"),
     PropDef::new("params", PropKind::Any, "More form fields sent with each file, e.g. `{ folder: \"{{ claim.id }}\" }`"),
+    PropDef::new(
+        "sign",
+        PropKind::Any,
+        "Upload straight to storage: this is POSTed `{ name, size, type, ...params }` and answers where the file goes, `{ url, method, headers, fields, id, key, fileUrl }`: a PUT of the file (S3, GCS or Azure presigned), or with `fields` a form POST (S3's presigned POST). The storage must allow this site (CORS)",
+    ),
+    PropDef::new(
+        "resumable",
+        PropKind::Any,
+        "With `url`: upload in chunks by the tus protocol (tus.io), `true` or `{ chunkSize }` (default 5 MB); a dropped connection or a server error is tried again where it stopped, and the same file added again later picks up there. Another site must expose `Location` and `Upload-Offset` (CORS)",
+    ),
+    PropDef::new("complete", PropKind::Any, "With `sign` or `resumable`: POSTed `{ ...params, id, key, url, name, size, type }` once a file is in, to record it; its JSON answer is merged into the file's entry"),
+    PropDef::new("headers", PropKind::Any, "Request headers for `url`, `sign` and `complete` (never sent to storage), e.g. `{ authorization: \"Bearer {{ token }}\" }`"),
     PropDef::new("accept", PropKind::String, "Types allowed, as the file input's `accept`: `image/*,.pdf,.xlsx`"),
     PropDef::new("multiple", PropKind::Bool, "More than one file (default true)"),
     PropDef::new("maxFiles", PropKind::Number, "Most files in all"),
@@ -265,11 +277,34 @@ impl Component for FileUpload {
             Some(u) => crate::data_table::dynamic(cx, node, "url", u)?,
             None => Json::Null,
         };
-        let config = json!({
+        let dynamic = |cx: &mut RenderCx<'_>, n: &str| node.prop(n).map(|v| crate::data_table::dynamic(cx, node, n, v)).transpose().map(|v| v.unwrap_or(Json::Null));
+        let (sign, complete, headers) = (dynamic(cx, "sign")?, dynamic(cx, "complete")?, dynamic(cx, "headers")?);
+        let resumable = match cx.prop(node, "resumable") {
+            None | Some(Json::Null) | Some(Json::Bool(false)) => Json::Null,
+            Some(Json::Bool(true)) => json!({}),
+            Some(Json::Object(o)) => {
+                let chunk = o.get("chunkSize").map(|c| bytes(c).ok_or_else(|| RenderError::new(node, "`resumable.chunkSize` is bytes, or text like `5 MB`"))).transpose()?;
+                json!({ "chunkSize": chunk })
+            }
+            Some(_) => return Err(RenderError::new(node, "`resumable` is `true` or `{ chunkSize }`")),
+        };
+        if !resumable.is_null() && url.is_null() {
+            return Err(RenderError::new(node, "`resumable` needs `url`: the tus server's address"));
+        }
+        if !resumable.is_null() && !sign.is_null() {
+            return Err(RenderError::new(node, "`sign` and `resumable` are two ways of uploading: use one"));
+        }
+        if !complete.is_null() && sign.is_null() && resumable.is_null() {
+            return Err(RenderError::new(node, "`complete` goes with `sign` or `resumable`; a plain `url` upload's answer is merged in already"));
+        }
+        let mut config = json!({
             "bind": key, "url": url, "params": params, "accept": accept, "multiple": multiple,
             "maxFiles": max_files, "maxSize": max_size, "view": view, "removable": removable, "readOnly": read_only,
             "zipName": cx.prop_string(node, "zipName").unwrap_or_else(|| cx.label("attachments")),
         });
+        for (k, v) in [("sign", sign), ("complete", complete), ("headers", headers), ("resumable", resumable)] {
+            config[k] = v;
+        }
         let mut root = cx.element("div", node);
         root.base_style_ref(&ROOT).behavior("ui-file-upload", config);
         cx.open(&root, node)?;
