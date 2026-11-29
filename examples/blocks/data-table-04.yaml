@@ -7,6 +7,7 @@
 # - Pages: `paging: pages`, one page from the server at a time, with the total it sends.
 # - Grouped: Group by (in View) asks the server for a row per carrier, mode or status,
 #   with its count and total value; opening a group loads its shipments.
+# The first tab's departures are in Rotterdam's time (`timeZone`), which the API is told.
 # Sorting, search and the filters go to the server (`url`), which answers
 # `{ rows, total }`; changing them starts over from the first batch. examples/serve.py
 # serves the API (`api/shipments`), with a short delay so loading shows.
@@ -59,6 +60,9 @@ root:
                 selectable: true
                 bindSelection: picked
                 locale: en-US
+                # Departures show on Rotterdam's clock, and the API reads the date filter's
+                # days there too (it gets `tz=Europe/Amsterdam`).
+                timeZone: Europe/Amsterdam
               children:
                 - { type: ui-data-table-column, props: { field: id, label: Shipment, hideable: false } }
                 - { type: ui-data-table-column, props: { field: carrier, label: Carrier, filter: select, options: [DHL, FedEx, UPS, Maersk, DB Schenker, Kuehne+Nagel] } }
@@ -78,6 +82,7 @@ root:
                 - { type: ui-data-table-column, props: { field: progress, label: Progress, cell: progress } }
                 - { type: ui-data-table-column, props: { field: weight, label: Weight (kg), format: number, decimals: 1, filter: range } }
                 - { type: ui-data-table-column, props: { field: value, label: Value, format: currency, filter: range } }
+                - { type: ui-data-table-column, props: { field: departed, label: Departed, format: datetime, filter: date } }
                 - { type: ui-data-table-column, props: { field: eta, label: ETA, format: date, filter: date } }
                 - type: ui-data-table-bulk
                   children:

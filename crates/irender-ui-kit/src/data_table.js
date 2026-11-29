@@ -897,15 +897,18 @@
       params: resolve(cfg.params),
       size,
       groupBy: cfg.groupRemote ? groupField() : null,
+      // The zone the filters' plain days are in, for the API to read them by.
+      tz: zone(),
     };
   }
-  // A query's parameters, without the batch: sort, search, filters, grouping and `params`.
+  // A query's parameters, without the batch: sort, search, filters, grouping, the zone and `params`.
   function queryParams(q) {
     const p = new URLSearchParams();
     if (q.sort) p.set("sort", q.sort);
     if (q.q) p.set("q", q.q);
     if (q.filters) p.set("filters", q.filters);
     if (q.groupBy) p.set("groupBy", q.groupBy);
+    if (q.tz) p.set("tz", q.tz);
     if (isObj(q.params)) for (const [k, v] of Object.entries(q.params)) if (!blank(v)) p.set(k, typeof v === "object" ? JSON.stringify(v) : String(v));
     return p;
   }
@@ -1061,9 +1064,11 @@
   if (pinned) new ResizeObserver(pinLayout).observe(table);
 
   // A range filter's chip: `a – b`, `≥ a` or `≤ b`.
+  // A filter's bounds; plain days in a `datetime` column as days, and one day once.
   function range(c, { from, to }) {
-    if (!blank(from) && !blank(to)) return `${fmt(c, from)} – ${fmt(c, to)}`;
-    return blank(to) ? `≥ ${fmt(c, from)}` : `≤ ${fmt(c, to)}`;
+    const f = (v) => fmtDay(c, v);
+    if (!blank(from) && !blank(to)) return from === to && dateOnly(from) ? f(from) : `${f(from)} – ${f(to)}`;
+    return blank(to) ? `≥ ${f(from)}` : `≤ ${f(to)}`;
   }
 
   // ---- a select filter's choices, with how many rows have each
@@ -1232,6 +1237,8 @@
   const folded = new Set();
   const groupRows = new Map(); // group key → its header row
   const CHEVRON = '<svg data-flip data-dt-chevron width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+  // A plain day in a `datetime` column is shown as a day, not as its midnight.
+  const fmtDay = (c, v) => fmt(c && dateOnly(v) && c.format === "datetime" ? { ...c, key: c.key + ":day", format: "date" } : c, v);
   const groupField = () => {
     const v = B.groupBy ? api.state[B.groupBy] : local.groupBy !== undefined ? local.groupBy : resolve(cfg.groupBy);
     return blank(v) ? null : String(v);
@@ -1253,7 +1260,7 @@
     let firstSum = shownCols.findIndex((k) => k.summary);
     if (firstSum < 0) firstSum = shownCols.length;
     const open = !folded.has(x.key);
-    const value = blank(x.value) ? L("(none)") : c ? fmt(dateOnly(x.value) && c.format === "datetime" ? { ...c, key: c.key + ":day", format: "date" } : c, x.value) : text(x.value);
+    const value = blank(x.value) ? L("(none)") : c ? fmtDay(c, x.value) : text(x.value);
     const sig = JSON.stringify([open, value, x.rows.length, colOrder, [...hidden], firstSum, shownCols.slice(firstSum).map((k) => k.summary ? subtotal(k, x.rows) : "")]);
     if (tr.__sig === sig) return;
     tr.__sig = sig;

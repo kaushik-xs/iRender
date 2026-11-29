@@ -2027,6 +2027,41 @@ fn data_table_views_opened_first_and_shared_by_link() {
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn remote_table_tells_its_api_the_zone() {
+    // The API, as the page sees it: each address asked for, and a row back.
+    let head = r#"<script>window.__asked = []; window.fetch = async (u) => { __asked.push(String(u)); return new Response(JSON.stringify({ rows: [{ id: 1, at: "2026-07-01T15:30:00Z" }], total: 1 }), { headers: { "content-type": "application/json" } }); };</script>"#;
+    let doc = r##"
+state: { tz: Asia/Tokyo, f: {} }
+root:
+  type: ui-data-table
+  attrs: { id: t }
+  props: { url: api/x, timeZone: "{{ tz }}", bindFilters: f, paging: none, columns: [ { field: at, label: At, format: datetime, filter: date } ] }
+"##;
+    let driver = r##"
+        const last = () => { const u = new URL(__asked.at(-1), location.href); return [u.searchParams.get("tz"), u.searchParams.get("filters")].join(" "); };
+        await until(() => __asked.length > 0); log(last());
+        // A day's filter goes with the zone to read it in; a new zone asks again.
+        root.__irender.set("f", { at: { from: "2026-07-02", to: "2026-07-02" } }); await until(() => __asked.length > 1); log(last());
+        root.__irender.set("tz", "Europe/London"); await until(() => __asked.length > 2); log(last());
+        await until(() => $("#t [data-dt-body] td[data-dt-col=at]")?.textContent.includes("GMT+1"));
+        log($("#t [data-dt-body] td[data-dt-col=at]").textContent.trim(), "|", $("#t [data-dt-trigger=at] [data-dt-chips]").textContent);
+"##;
+    let Some(out) = run_with("remote-tz", doc, driver, head) else { return };
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        [
+            "Asia/Tokyo ",
+            r#"Asia/Tokyo {"at":{"from":"2026-07-02","to":"2026-07-02"}}"#,
+            r#"Europe/London {"at":{"from":"2026-07-02","to":"2026-07-02"}}"#,
+            // A plain day in the filter's chip is a day, not its midnight.
+            "Jul 1, 2026, 4:30 PM GMT+1 | Jul 2, 2026",
+        ],
+        "\n{out}"
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn table_days_filtered_and_grouped_in_its_zone() {
     check(
         "zone-days",

@@ -17,7 +17,8 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                     for ui-data-table's `childrenUrl`.
   api/shipments     JSON: 5,000 made-up shipments for the data table blocks, a batch at a time.
                     Takes ui-data-table's query: offset, limit, sort (`-eta,id`), q (search),
-                    filters (JSON conditions) and delay (ms); answers { rows, total }.
+                    filters (JSON conditions; a plain day against a time is read in tz,
+                    the table's timeZone) and delay (ms); answers { rows, total }.
                     With facets=<fields>, also { facets: { <field>: [{ value, count }] } },
                     each counted under every filter but the field's own; with
                     summary=<field>:sum,…, also { summary: { "<field>:sum": n } }.
@@ -85,6 +86,7 @@ import time
 from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 REGIONS = ["Europe", "Asia", "Americas"]
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -140,6 +142,8 @@ def make_shipments(n=5000):
     rng = random.Random(42)
     carriers = ["DHL", "FedEx", "UPS", "Maersk", "DB Schenker", "Kuehne+Nagel"]
     cities = ["Rotterdam", "Hamburg", "Shanghai", "Singapore", "Los Angeles", "Dubai", "Mumbai", "Santos", "Antwerp", "Busan"]
+    # Departures from their own generator, so the rest stays as it was.
+    when = random.Random(7)
     out = []
     for i in range(n):
         origin, dest = rng.sample(cities, 2)
@@ -154,6 +158,7 @@ def make_shipments(n=5000):
             "weight": round(rng.uniform(40, 24000), 1),
             "value": round(rng.uniform(800, 250000), 2),
             "eta": f"2026-{rng.randint(1, 12):02d}-{rng.randint(1, 28):02d}",
+            "departed": f"2026-{when.randint(1, 12):02d}-{when.randint(1, 28):02d}T{when.randint(0, 23):02d}:{when.choice(['00', '15', '30', '45'])}:00Z",
             "progress": 100 if status == "Delivered" else 0 if status == "Booked" else rng.randint(5, 95),
         })
     return out
@@ -339,8 +344,19 @@ def budget_projects(parent):
     return rows
 
 
-def matches(v, c):
-    """ui-data-table's (and ui-chart's) filter conditions, enough of them for the blocks."""
+def on_day(v, tz):
+    """A moment (`2026-03-01T14:30:00Z`) as the day it falls on in zone `tz`."""
+    at = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
+    return at.astimezone(zone).date().isoformat()
+
+
+def matches(v, c, tz=None):
+    """ui-data-table's (and ui-chart's) filter conditions, enough of them for the blocks.
+    With `tz` (the table's `timeZone`), a plain day against a moment is that zone's day."""
     if c is None or c == "" or c == []:
         return True
     if isinstance(c, list):
@@ -351,6 +367,9 @@ def matches(v, c):
         num = isinstance(v, (int, float))
         conv = (lambda x: float(x)) if num else str
         lo, hi = c.get("from"), c.get("to")
+        day = lambda b: isinstance(b, str) and len(b) == 10
+        if isinstance(v, str) and "T" in v and (day(lo) or day(hi)):
+            v = on_day(v, tz or "UTC")
         if lo not in (None, "") and conv(v) < conv(lo):
             return False
         if hi not in (None, "") and conv(v) > conv(hi):
@@ -374,15 +393,16 @@ def shipments(query):
         rows = [r for r in rows if all(any(w in str(r[f]).lower() for f in ("id", "carrier", "origin", "destination")) for w in q.split())]
     searched = rows
     filters = json.loads(query.get("filters") or "{}")
+    tz = query.get("tz")
     for field, cond in filters.items():
-        rows = [r for r in rows if matches(r.get(field), cond)]
+        rows = [r for r in rows if matches(r.get(field), cond, tz)]
     extras = {}
     if query.get("facets"):
         extras["facets"] = {}
         for f in query["facets"].split(","):
             counts = {}
             for r in searched:
-                if all(matches(r.get(k), c) for k, c in filters.items() if k != f):
+                if all(matches(r.get(k), c, tz) for k, c in filters.items() if k != f):
                     counts[r.get(f)] = counts.get(r.get(f), 0) + 1
             extras["facets"][f] = [{"value": v, "count": n} for v, n in sorted(counts.items(), key=lambda x: str(x[0]))]
     if query.get("summary"):
