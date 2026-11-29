@@ -3,7 +3,8 @@
 # the headers (Shift-click adds a column), a View menu that hides columns, paging, and
 # row selection with bulk actions, and a right-click menu on each row: right-clicking a
 # row selects it (or keeps the selection, on a selected row), and the menu acts on it all. The Views menu has
-# two ready-made views, and saves your own: sort, filter or hide columns, then Save as new view. Rows come from data-table-01.data.json; the
+# two ready-made views, and saves your own: sort, filter or hide columns, then Save as new view. A star picks the view
+# the table opens with, and Copy link gives a link that opens it as shown (`?view=…`). Rows come from data-table-01.data.json; the
 # selection is state, so the bulk actions read it and hand it to the host with `call`.
 #
 #   cargo run -p irender-cli -- render examples/blocks/data-table-01.yaml \
@@ -13,6 +14,7 @@ state:
   picked: []
   views: []
   view: null
+  opensWith: null
   task: null
   toast: null
 root:
@@ -48,6 +50,9 @@ root:
             pageSize: 10
             bindViews: views
             bindCurrentView: view
+            # A star picks the view you open with; Copy link shares the one shown.
+            bindDefaultView: opensWith
+            linkParam: view
             views:
               - { id: open, name: Open work, filters: { status: [Todo, In Progress] }, sort: -priorityRank }
               - { id: urgent, name: High priority, filters: { priority: [High] }, sort: status, columns: { hidden: [label, assignee] } }

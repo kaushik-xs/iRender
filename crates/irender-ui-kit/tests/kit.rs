@@ -2464,6 +2464,18 @@ fn date_picker_time_zones_are_checked() {
 }
 
 #[test]
+fn data_table_views_by_link_and_opened_first() {
+    let t = |props: Json| render_with(json!({ "type": "ui-data-table", "props": props }), json!({ "def": "north", "mine": [] }), json!({}));
+    let views = json!([{ "id": "north", "name": "North" }]);
+    let html = t(json!({ "rows": [], "columns": [{ "field": "a" }], "views": views, "bindViews": "mine", "bindDefaultView": "def", "linkParam": "v" })).unwrap().body;
+    // The Views button names the person's default before the script runs.
+    assert!(html.contains(">North</span>"), "{html}");
+    assert!(html.contains("&quot;linkParam&quot;:&quot;v&quot;") && html.contains("&quot;defaultView&quot;:&quot;def&quot;"), "{html}");
+    let err = t(json!({ "rows": [], "columns": [{ "field": "a" }], "views": views, "linkParam": "v&x=1" })).unwrap_err();
+    assert!(err.to_string().contains("`linkParam` is an address parameter's name"), "{err}");
+}
+
+#[test]
 fn form_remote_rules_are_checked() {
     let form = |remote: Json| render_with(json!({ "type": "ui-form", "props": { "rules": { "code": { "remote": remote } } } }), json!({ "code": "" }), json!({}));
     assert!(form(json!({ "url": "/check", "method": "POST", "with": ["workspace"], "params": { "kind": "team" } })).is_ok());

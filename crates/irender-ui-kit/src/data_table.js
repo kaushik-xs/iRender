@@ -1551,11 +1551,21 @@
     const v = B.views ? api.state[B.views] : local.views;
     return (Array.isArray(v) ? v : []).filter((x) => isObj(x) && !blank(x.id)).map((x) => ({ ...x, id: String(x.id) }));
   };
-  const allViews = () => [...presets, ...ownViews()];
+  // A view from the page's address (`linkParam`) that isn't one of the ready-made ones:
+  // someone's own, its settings written into the link.
+  let linked = null;
+  const allViews = () => [...presets, ...ownViews(), ...(linked ? [linked] : [])];
   const currentViewId = () => {
     const v = B.currentView ? api.state[B.currentView] : local.currentView;
     return blank(v) ? null : String(v);
   };
+  // The view a person opens the table with (`bindDefaultView`): an id, "" for the table as
+  // it starts, or null for the page's `defaultView`.
+  const defaultId = () => {
+    const v = B.defaultView ? api.state[B.defaultView] : null;
+    return v === null || v === undefined ? null : String(v);
+  };
+  const opensWith = () => defaultId() ?? (blank(cfg.defaultView) ? "" : String(cfg.defaultView));
   const viewById = (id) => (id === null ? null : allViews().find((v) => v.id === id) ?? null);
   // The table as it starts, which a view's missing parts fall back to.
   const START = {
@@ -1653,7 +1663,42 @@
   }
   // The menu: the table as it starts, then each view, then what can be done with them.
   let naming = null; // null, "new", or the id being renamed
-  const menuSig = (changed) => JSON.stringify([currentViewId(), changed, allViews()]);
+  let linkShown = null;
+
+  // ---- links to a view (`linkParam`): a ready-made view by its id; anything else (someone's
+  // own, or one changed since) by its settings that aren't the table's own, as `.` and
+  // base64url JSON.
+  const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+  function linkTo() {
+    const v = viewById(currentViewId()), url = new URL(location.href);
+    const snap = snapshot(), plain = JSON.stringify(full(snap)) === JSON.stringify(full({}));
+    if (v && v.preset && !v.linked && !edited(v)) url.searchParams.set(cfg.linkParam, v.id);
+    else if (!v && plain) url.searchParams.delete(cfg.linkParam);
+    else {
+      const start = full({}), mine = full(snap);
+      let o = Object.fromEntries(Object.entries(snap).filter(([k]) => JSON.stringify(mine[k]) !== JSON.stringify(start[k])));
+      if (v) o = { name: String(v.name ?? v.id), ...o };
+      // Widths left out when the link gets long.
+      if (o.columns && JSON.stringify(o).length > 1500) o.columns = { ...o.columns, widths: {} };
+      url.searchParams.set(cfg.linkParam, "." + b64(JSON.stringify(o)));
+    }
+    return url.href;
+  }
+  function fromLink(p) {
+    const known = presets.find((v) => v.id === p);
+    if (known) return known;
+    if (!p.startsWith(".") || p.length > 8000) return null;
+    try {
+      const o = JSON.parse(unb64(p.slice(1)));
+      if (!isObj(o)) return null;
+      const pick = (k) => (Object.hasOwn(o, k) ? { [k]: o[k] } : {});
+      return { ...pick("sort"), ...pick("filters"), ...pick("search"), ...pick("groupBy"), ...pick("pageSize"), ...pick("columns"), id: "~link", name: blank(o.name) ? L("Shared view") : String(o.name), preset: true, linked: true };
+    } catch {
+      return null;
+    }
+  }
+  const menuSig = (changed) => JSON.stringify([currentViewId(), changed, allViews(), defaultId()]);
   function drawViews() {
     if (!viewsPop) return;
     const cur = currentViewId(), v = viewById(cur);
@@ -1666,6 +1711,7 @@
     };
     const TICK = '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>';
     const PEN = '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg>';
+    const STAR = '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/></svg>';
     const BIN = '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 9h6l.5-9"/></svg>';
     const nameBox = (value, label) => {
       const i = make("input", { type: "text", "data-dt-view-name": true, "aria-label": label, placeholder: L("View name") });
@@ -1686,6 +1732,13 @@
       if ((x ? x.id : null) === cur) tick.innerHTML = TICK;
       pick.append(tick, make("span", {}, name));
       row.append(pick);
+      // A star for the view the table opens with.
+      if (B.defaultView && !x?.linked) {
+        const on = id === opensWith();
+        const star = make("button", { type: "button", "data-dt-view-default": id, "aria-pressed": String(on), "aria-label": L("Open with {name}", { name }), title: on ? L("Opens with this view") : L("Open with this view") });
+        star.innerHTML = STAR;
+        row.append(star);
+      }
       if (x && !x.preset) {
         const r = make("button", { type: "button", "data-dt-view-rename": id, "aria-label": L("Rename {name}", { name }), title: L("Rename") });
         r.innerHTML = PEN;
@@ -1702,13 +1755,22 @@
     }
     if (naming === "new") actions.append(nameBox("", L("New view name")));
     else actions.append(make("button", { type: "button", "data-dt-view-new": true }, L("Save as new view…")));
+    if (cfg.linkParam) {
+      actions.append(make("button", { type: "button", "data-dt-view-copy": true }, L("Copy link")));
+      // Where the clipboard can't be written, the link to copy by hand.
+      if (linkShown) {
+        const box = make("input", { type: "text", readonly: true, "data-dt-view-link": true, "aria-label": L("Link to this view") });
+        box.value = linkShown;
+        actions.append(box);
+      }
+    }
     items.push(actions);
     viewsPop.replaceChildren(...items);
     viewsPop.querySelector("[data-dt-view-name]")?.focus();
   }
   viewsPop?.addEventListener("toggle", (e) => {
     if (e.newState === "open") drawViews();
-    else naming = null;
+    else naming = linkShown = null;
   });
   viewsPop?.addEventListener("click", (e) => {
     const t = e.target.closest("button");
@@ -1725,6 +1787,7 @@
     else if (t.matches("[data-dt-view-delete]")) {
       const id = t.getAttribute("data-dt-view-delete"), gone = viewById(id);
       writeViews(ownViews().filter((v) => v.id !== id));
+      if (B.defaultView && defaultId() === id) api.set(B.defaultView, null);
       if (currentViewId() === id) {
         local.currentView = shownView = null;
         if (B.currentView) api.set(B.currentView, null);
@@ -1735,6 +1798,33 @@
       writeViews(ownViews().map((v) => (v.id === id ? { ...v, ...snapshot() } : v)));
       say(L("Saved view {name}", { name: String(viewById(id)?.name ?? id) }));
     } else if (t.matches("[data-dt-view-revert]")) showView(viewById(currentViewId()));
+    else if (t.matches("[data-dt-view-default]")) {
+      // Pressed again, a person's own pick goes back to the page's.
+      const id = t.getAttribute("data-dt-view-default"), x = viewById(id), name = x ? String(x.name ?? x.id) : L("Default view");
+      const off = t.getAttribute("aria-pressed") === "true" && defaultId() !== null;
+      if (off || t.getAttribute("aria-pressed") !== "true") api.set(B.defaultView, off ? null : id);
+      api.emit("defaultview", { id: off ? null : id });
+      say(off ? L("Opens with the usual view") : L("Opens with {name}", { name }));
+      drawViews();
+      return viewsPop.querySelector(`[data-dt-view-default="${CSS.escape(id)}"]`)?.focus();
+    } else if (t.matches("[data-dt-view-copy]")) {
+      const href = linkTo();
+      api.emit("share", { url: href, id: currentViewId() });
+      const done = () => {
+        linkShown = null;
+        say(L("Link copied"));
+      };
+      const byHand = () => {
+        linkShown = href;
+        drawViews();
+        const box = viewsPop.querySelector("[data-dt-view-link]");
+        box?.focus();
+        box?.select();
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(href).then(done, byHand);
+      else byHand();
+      return;
+    }
     drawViews();
     drawViewsButton();
   });
@@ -1759,9 +1849,21 @@
     drawViewsButton();
   });
   drawViewsButton.ready = true;
-  // Without a current view in state (which the first `apply` shows), `defaultView`.
-  if (viewsPop && currentViewId() === null && !blank(cfg.defaultView)) {
-    const first = viewById(String(cfg.defaultView));
+  // A view in the page's address first, taken out of it once shown (so a reload keeps what
+  // the person picks next); then, without a current view in state that's still there (which
+  // the first `apply` shows), the one the person opens with, or `defaultView`.
+  const param = viewsPop && cfg.linkParam ? new URLSearchParams(location.search).get(cfg.linkParam) : null;
+  const given = param === null ? null : fromLink(param);
+  if (param !== null) {
+    const url = new URL(location.href);
+    url.searchParams.delete(cfg.linkParam);
+    history.replaceState(history.state, "", url.href);
+  }
+  if (given) {
+    if (given.linked) linked = given;
+    queueMicrotask(() => showView(given));
+  } else if (viewsPop && !viewById(currentViewId()) && opensWith() !== "") {
+    const first = viewById(opensWith());
     if (first) queueMicrotask(() => showView(first));
   }
 

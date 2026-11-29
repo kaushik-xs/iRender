@@ -616,9 +616,13 @@ root: …
 "Saved view {name}": "Saved view {name}"
 "Views": "Views"
 "(edited)": "(edited)"
+"Shared view": "Shared view"
 "View name": "View name"
 "Rename {name}": "Rename {name}"
 "Default view": "Default view"
+"Open with {name}": "Open with {name}"
+"Opens with this view": "Opens with this view"
+"Open with this view": "Open with this view"
 "Rename": "Rename"
 "Delete {name}": "Delete {name}"
 "Delete": "Delete"
@@ -626,7 +630,12 @@ root: …
 "Undo changes": "Undo changes"
 "New view name": "New view name"
 "Save as new view…": "Save as new view…"
+"Copy link": "Copy link"
+"Link to this view": "Link to this view"
 "Deleted view {name}": "Deleted view {name}"
+"Opens with the usual view": "Opens with the usual view"
+"Opens with {name}": "Opens with {name}"
+"Link copied": "Link copied"
 ```
 
 `data_table.rs`

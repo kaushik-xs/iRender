@@ -659,7 +659,9 @@ A view is a name for how the table is set up: its sort, filters, search, columns
     rows: "{{ tasks }}"
     bindViews: myViews           # the views people save: [{ id, name, sort, filters, search, columns, groupBy, pageSize }]
     bindCurrentView: view        # the id of the view shown
-    defaultView: open            # opened with when `view` is empty
+    defaultView: open            # opened with when `view` (and `myDefault`) are empty
+    bindDefaultView: myDefault   # the view this person opens with, starred in the menu
+    linkParam: view              # Copy link in the menu; a page opened with ?view=… shows it
     views:                       # ready-made, can't be changed or deleted
       - { id: open, name: Open work, filters: { status: [Todo, In Progress] }, sort: -priority }
       - { id: lean, name: Lean, columns: { hidden: [label, assignee] } }
@@ -668,6 +670,8 @@ A view is a name for how the table is set up: its sort, filters, search, columns
 - **The menu** lists Default view (the table as its props set it up), the ready-made views and the saved ones, with the one shown ticked. Picking one shows it from the first page. A saved view has Rename and Delete buttons; renaming and Save as new view… ask for the name in the menu (Enter saves, Escape cancels).
 - **Changes.** Once the table is changed from the view shown, the button reads `Open work (edited)`, and the menu offers Undo changes and, for a saved view, Save changes. A view leaves out what it doesn't set: the parts it lacks are the table's own.
 - **State.** `bindViews` gets the saved views after each change, and `bindCurrentView` the id of the one shown (null for the default), so a page can keep both, per person, anywhere. Writing an id to `bindCurrentView` shows that view, and the table opens with it. Changes not saved to a view aren't kept by the view; bind `bindSort`, `bindFilters` and the rest too to keep them. Events: `view` with `{ id, view }`, and `views` with `{ views }`.
+- **Opened with.** With `bindDefaultView`, each view in the menu (and Default view) has a star: the starred one is the view this person opens the table with when `bindCurrentView` has none, written to that key (`""` for Default view). Pressed again, a person's own pick goes back to `null`, and the table opens with `defaultView`. Deleting the starred view clears it. Event: `defaultview` with `{ id }`.
+- **Links.** With `linkParam: view`, the menu has Copy link: a link to this page that opens the table as it's shown. A ready-made view goes in the link by its id (`?view=open`); anything else, a saved view (which the person opening it doesn't have) or one changed since, by its settings, those that differ from the table's own, in the address (`?view=.eyJzb3J0Ijoi…`, base64url JSON). A page opened with one shows that view first, ahead of `bindCurrentView` and the person's default, and the parameter is taken out of the address, so a reload keeps whatever is picked next; a shared view is in the menu under its name, to keep with Save as new view…. Where the clipboard can't be written, the link is shown in the menu to copy. Event: `share` with `{ url, id }`. Two tables on a page need two names. Long column widths are left out of long links, and a link isn't checked against the rows: a filter on a column the table no longer has does nothing.
 
 ### Filters
 

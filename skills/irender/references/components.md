@@ -2270,7 +2270,9 @@ ui-data-table: A data table: sorting, column filters, search, paging, row select
   views        any  Ready-made views in a Views menu: `[{ id, name, sort, filters, search, columns, groupBy, pageSize }]`; they can't be changed or deleted
   bindViews    statekey  State key for the views people save from the Views menu (the same shape as `views`)
   bindCurrentView statekey  State key holding the id of the view shown (or null); the table opens with it
-  defaultView  string  The view the table opens with when `bindCurrentView` has none
+  defaultView  string  The view the table opens with when `bindCurrentView` (and `bindDefaultView`) have none
+  bindDefaultView statekey  State key for the id of the view a person opens the table with, picked in the Views menu (or null: `defaultView`)
+  linkParam    string  The address parameter views are shared by, e.g. `view`: the Views menu copies a link to the view shown, and a page opened with one shows it
   editable     any  Which rows' cells can be edited (in columns with `edit`): true (default), or an expression over `row`, e.g. `{{ row.status != 'Closed' }}`
   addRow       any  Editable: a button under the rows that adds one: `true`, or its text. Rows pasted past the end are added too
   newRow       any  Editable: what an added row starts with, e.g. `{ status: Draft }`

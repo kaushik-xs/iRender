@@ -1931,6 +1931,100 @@ root:
     );
 }
 
+const VIEWS_DOC: &str = r##"
+state:
+  mine: [ { id: view-1, name: Biggest, sort: "-qty" } ]
+  cur: null
+  def: null
+root:
+  type: ui-data-table
+  attrs: { id: t }
+  props:
+    rows: [ { id: 1, name: Ada, region: North, qty: 3 }, { id: 2, name: Bo, region: South, qty: 9 }, { id: 3, name: Cy, region: North, qty: 5 } ]
+    pageSize: 0
+    views: [ { id: north, name: North, filters: { region: [North] } } ]
+    bindViews: mine
+    bindCurrentView: cur
+    bindDefaultView: def
+    linkParam: v
+    columns: [ { field: name, label: Name }, { field: region, label: Region, filter: select }, { field: qty, label: Qty } ]
+"##;
+
+const VIEWS_HELPERS: &str = r##"
+        const names = () => $$("#t [data-dt-body] > tr[data-dt-row]:not([hidden])").map((tr) => tr.cells[0].textContent.trim()).join(",");
+        const label = () => $("#t [data-dt-views-label]").textContent;
+        const open = async () => { if (!$("#t [data-dt-views]").matches(":popover-open")) $("#t [data-dt-views-button]").click(); await wait(0); };
+        const stars = () => $$("#t [data-dt-view-default]").map((b) => (b.getAttribute("data-dt-view-default") || "start") + (b.getAttribute("aria-pressed") === "true" ? "*" : "")).join(" ");
+"##;
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_views_opened_first_and_shared_by_link() {
+    // The clipboard as a page sees it: written, or refused (then the link is shown to copy).
+    let head = r#"<script>let refuse = false; window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => (refuse ? Promise.reject(new Error("no")) : (window.__copied.push(t), Promise.resolve())) } });</script>"#;
+    let driver = format!(
+        r##"{VIEWS_HELPERS}
+        // A star on each view; the table as it starts opens first.
+        await open(); log(stars());
+        // Biggest starred: kept in state; pressed again, back to the usual.
+        $('#t [data-dt-view-default="view-1"]').click(); await wait(0);
+        log(S().def, stars(), document.activeElement.getAttribute("data-dt-view-default"));
+        $('#t [data-dt-view-default="view-1"]').click(); await wait(0);
+        log(S().def, stars());
+        $('#t [data-dt-view-default="north"]').click(); await wait(0);
+        // A ready-made view's link is its id; an own view's, its settings.
+        $('#t [data-dt-view-pick="north"]').click(); await wait(0);
+        await open(); $("#t [data-dt-view-copy]").click(); await wait(0);
+        await open(); $('#t [data-dt-view-pick="view-1"]').click(); await wait(0);
+        await open(); $("#t [data-dt-view-copy]").click(); await wait(0);
+        log(names(), __copied.map((u) => new URL(u).search.slice(0, 4)).join(" "));
+        // Refused: the link to copy by hand, picked out.
+        refuse = true; $("#t [data-dt-view-copy]").click(); await wait(0); await wait(0);
+        const box = $("#t [data-dt-view-link]");
+        log(box.value === __copied[1], document.activeElement === box, box.selectionEnd === box.value.length);
+        log("LINK " + new URL(__copied[1]).search);
+"##
+    );
+    let Some(out) = run_with("views-link", VIEWS_DOC, &driver, head) else { return };
+    let lines: Vec<_> = out.lines().collect();
+    assert_eq!(
+        lines[..5],
+        [
+            "start* north view-1",
+            "view-1 start north view-1* view-1",
+            "null start* north view-1",
+            "Bo,Cy,Ada ?v=n ?v=.",
+            "true true true",
+        ],
+        "\n{out}"
+    );
+    let link = lines[5].strip_prefix("LINK ").expect(&out).to_string();
+
+    // Opened with the link: that view, over the person's own default (North); the shared
+    // view is in the menu and can be kept as one's own.
+    let doc = VIEWS_DOC.replace("def: null", "def: north");
+    let shared = format!(
+        r##"{VIEWS_HELPERS}
+        log(label(), names(), S().cur, location.search === "");
+        await open(); log(stars());
+        $("#t [data-dt-view-new]").click(); await wait(0);
+        const b = $("#t [data-dt-view-name]"); b.value = "Mine too"; b.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter", bubbles: true }})); await wait(0);
+        log(S().mine.map((v) => v.name + ":" + v.sort).join(" "));
+"##
+    );
+    let head = format!(r#"<script>history.replaceState(null, "", location.pathname + {link:?});</script>"#);
+    let Some(out) = run_with("views-shared", &doc, &shared, &head) else { return };
+    assert_eq!(out.lines().collect::<Vec<_>>(), ["Biggest Bo,Cy,Ada ~link true", "start north* view-1", "Biggest:-qty Mine too:-qty"], "\n{out}");
+
+    // Without one, the person's default, even with the shared view's id left in state; a
+    // link with nonsense in it is left alone.
+    let doc = doc.replace("cur: null", "cur: \"~link\"");
+    let plain = format!("{VIEWS_HELPERS}\n        log(label(), names());");
+    let head = r#"<script>history.replaceState(null, "", location.pathname + "?v=.%%%");</script>"#;
+    let Some(out) = run_with("views-default", &doc, &plain, head) else { return };
+    assert_eq!(out.trim(), "North Ada,Cy");
+}
+
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn table_days_filtered_and_grouped_in_its_zone() {

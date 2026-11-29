@@ -127,7 +127,17 @@ const PROPS: &[PropDef] = &[
     ),
     PropDef::new("bindViews", PropKind::StateKey, "State key for the views people save from the Views menu (the same shape as `views`)"),
     PropDef::new("bindCurrentView", PropKind::StateKey, "State key holding the id of the view shown (or null); the table opens with it"),
-    PropDef::new("defaultView", PropKind::String, "The view the table opens with when `bindCurrentView` has none"),
+    PropDef::new("defaultView", PropKind::String, "The view the table opens with when `bindCurrentView` (and `bindDefaultView`) have none"),
+    PropDef::new(
+        "bindDefaultView",
+        PropKind::StateKey,
+        "State key for the id of the view a person opens the table with, picked in the Views menu (or null: `defaultView`)",
+    ),
+    PropDef::new(
+        "linkParam",
+        PropKind::String,
+        "The address parameter views are shared by, e.g. `view`: the Views menu copies a link to the view shown, and a page opened with one shows it",
+    ),
     PropDef::new(
         "editable",
         PropKind::Any,
@@ -318,8 +328,12 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         )
         .nest("& [data-dt-view-pick] [data-dt-tick]", pairs(&[("flex", "none"), ("width", "14px"), ("display", "grid")]))
         .nest("& [data-dt-view-pick][aria-current=true]", pairs(&[("font-weight", "var(--font-weight-semibold, 600)")]))
-        .nest("& :is([data-dt-view-rename], [data-dt-view-delete])", pairs(&[("flex", "none"), ("display", "grid"), ("place-items", "center"), ("width", "28px"), ("height", "28px"), ("color", MUTED)]))
-        .nest("& :is([data-dt-view-rename], [data-dt-view-delete]):hover", pairs(&[("color", TEXT), ("background", BG_POPOVER)]))
+        .nest("& :is([data-dt-view-rename], [data-dt-view-delete], [data-dt-view-default])", pairs(&[("flex", "none"), ("display", "grid"), ("place-items", "center"), ("width", "28px"), ("height", "28px"), ("color", MUTED)]))
+        .nest("& :is([data-dt-view-rename], [data-dt-view-delete], [data-dt-view-default]):hover", pairs(&[("color", TEXT), ("background", BG_POPOVER)]))
+        // The view a person opens the table with: its star filled.
+        .nest("& [data-dt-view-default][aria-pressed=true]", pairs(&[("color", TEXT)]))
+        .nest("& [data-dt-view-default][aria-pressed=true] path", pairs(&[("fill", "currentColor")]))
+        .nest("& [data-dt-view-link]", pairs(&[("margin", gap!(4)), ("min-width", "0"), ("font", "inherit")]))
         .nest("& [data-dt-view] :focus-visible, & [data-dt-view-actions] :focus-visible", forms::focus_ring())
         .nest(
             "& [data-dt-view-actions]",
@@ -1322,6 +1336,7 @@ impl Component for DataTable {
         let has_views = !views.is_empty() || bind("bindViews").is_some();
         // The Views button names the view shown, when it's a ready-made one.
         let view_name = state_of(bind("bindCurrentView"))
+            .or_else(|| state_of(bind("bindDefaultView")))
             .map(|v| expr::stringify(&v))
             .or_else(|| cx.prop_string(node, "defaultView"))
             .and_then(|c| views.iter().find(|v| v["id"] == json!(c)).map(|v| expr::stringify(&v["name"])))
@@ -1378,6 +1393,12 @@ impl Component for DataTable {
             "filters": state_of(bind("bindFilters")),
             "searchText": state_of(bind("bindSearch")),
         });
+        let link = cx.prop_string(node, "linkParam");
+        if link.as_deref().is_some_and(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')) {
+            return Err(RenderError::new(node, "`linkParam` is an address parameter's name: letters, digits, `_` and `-`"));
+        }
+        config["linkParam"] = json!(link);
+        config["bind"]["defaultView"] = json!(bind("bindDefaultView"));
         config["exportMax"] = json!(cx.prop(node, "exportMax").filter(|v| !v.is_null()).map_or(10_000.0, |v| expr::to_num(&v).max(1.0)));
         let clickable = bind("bindRow").is_some();
         let locale = crate::locale(cx, node);
