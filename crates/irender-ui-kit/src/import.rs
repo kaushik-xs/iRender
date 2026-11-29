@@ -23,7 +23,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new(
         "fields",
         PropKind::Any,
-        "What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have",
+        "What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have. A select's `options` may have `aliases` too, other ways a choice is written (`{ value: male, label: Male, aliases: [M] }`)",
     )
     .required(),
     PropDef::new("url", PropKind::Any, "Post the rows here in batches, `{ rows }` as JSON; answering `{ errors: [{ row, field, message }] }` (`row` counts from 0 in the batch) sends those back to be put right"),
@@ -35,6 +35,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new("template", PropKind::Any, "Offers an empty file to fill in: `true` (default), its name ending in `.csv` or `.xlsx`, or false"),
     PropDef::new("title", PropKind::Any, "Names what's imported, e.g. `Contacts` (default `Rows`)"),
     PropDef::new("locale", PropKind::String, "How numbers and dates are read (default: the document's `lang`, else the browser's)"),
+    PropDef::new("remember", PropKind::String, "A name to keep the columns and values matched under, in this browser, e.g. `contacts`: the next file with columns of those names is matched the same way"),
     PropDef::new("id", PropKind::Any, "Element id (default: derived from the document)"),
 ];
 
@@ -96,6 +97,8 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-imp-map] > :nth-last-child(-n+3)", pairs(&[("border-bottom", "0")]))
         .nest("& [data-imp-map] > [data-head]", pairs(&[("color", MUTED), ("font-size", fs!(13)), ("font-weight", "var(--font-weight-medium, 500)"), ("background", SUBTLE)]))
         .nest("& [data-imp-map] b", pairs(&[("font-weight", "var(--font-weight-medium, 500)")]))
+        .nest("& [data-imp-values-title]", pairs(&[("margin", pad!(8, 0, 0)), ("font-weight", "var(--font-weight-medium, 500)")]))
+        .nest("& [data-imp-values-list] > [data-imp-muted]", pairs(&[("margin", "0")]))
         .nest("& [data-imp-map] [data-req]", pairs(&[("color", DESTRUCTIVE)]))
         .nest("& [data-imp-map] [data-sample]", pairs(&[("display", "block"), ("color", MUTED), ("white-space", "nowrap"), ("overflow", "hidden"), ("text-overflow", "ellipsis"), ("align-content", "center")]))
         .nest(
@@ -175,7 +178,7 @@ impl Component for Import {
             "bind": key, "imported": cx.prop_string(node, "bindImported"), "fields": fields, "skip": skip, "template": template,
             "url": node.prop("url").map(|u| crate::data_table::dynamic(cx, node, "url", u)).transpose()?,
             "params": node.prop("params").map(|u| crate::data_table::dynamic(cx, node, "params", u)).transpose()?,
-            "batch": num(cx, "batchSize", 200.0), "maxRows": max_rows, "locale": crate::locale(cx, node),
+            "batch": num(cx, "batchSize", 200.0), "maxRows": max_rows, "locale": crate::locale(cx, node), "remember": cx.prop_string(node, "remember"),
         });
         let mut root = cx.element("div", node);
         root.base_style_ref(&ROOT).attr("role", "group").attr("aria-label", cx.label_with("Import {name}", &[("name", &title)])).behavior("ui-import", config);
@@ -272,6 +275,11 @@ impl Component for Import {
         let mut map = Element::new("div");
         map.attr("data-imp-map", true);
         cx.open(&map, node)?;
+        cx.close("div");
+        // Values that aren't one of a select field's choices, matched to one (or left).
+        let mut values = Element::new("div");
+        values.attr("data-imp-values-list", true).attr("hidden", true).base_style(pairs(&[("display", "flex"), ("flex-direction", "column"), ("gap", gap!(8))]));
+        cx.open(&values, node)?;
         cx.close("div");
         let mut p = Element::new("p");
         p.attr("data-imp-missing", true).attr("data-imp-error", true).attr("role", "status").base_style(pairs(&[("margin", "0")]));

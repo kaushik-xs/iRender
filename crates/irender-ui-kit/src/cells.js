@@ -8,7 +8,8 @@
   const isNum = (v) => typeof v === "number" ? Number.isFinite(v) : typeof v === "string" && v.trim() !== "" && !isNaN(v);
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   // A choice is a value or `{ value, label }`.
-  const choices = (c) => (Array.isArray(c.options) ? c.options : []).map((o) => (isObj(o) ? { value: o.value, label: String(o.label ?? o.value ?? "") } : { value: o, label: String(o ?? "") }));
+  // `aliases`: other ways a choice is written (`M` for Male), matched as its label is.
+  const choices = (c) => (Array.isArray(c.options) ? c.options : []).map((o) => (isObj(o) ? { value: o.value, label: String(o.label ?? o.value ?? ""), aliases: Array.isArray(o.aliases) ? o.aliases.map(String) : [] } : { value: o, label: String(o ?? ""), aliases: [] }));
   const fold = (s) => String(s ?? "").trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
   // "1,234.5", "₹ 1.234,50" (in a locale with decimal commas), "(120)" and "25%" as numbers;
@@ -59,7 +60,7 @@
       case "checkbox": return /^(true|yes|y|1|x|✓|✔|on)$/i.test(s.trim());
       case "select": {
         const all = choices(c), f = fold(s);
-        return (all.find((o) => String(o.value) === s) ?? all.find((o) => fold(o.label) === f || fold(o.value) === f))?.value ?? s.trim();
+        return (all.find((o) => String(o.value) === s) ?? all.find((o) => fold(o.label) === f || fold(o.value) === f || o.aliases.some((a) => fold(a) === f)))?.value ?? s.trim();
       }
       case "multiline": return s;
       default: return s;

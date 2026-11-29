@@ -11,6 +11,39 @@
   const resolve = (v) => isObj(v) ? ("$irender" in v ? window.__irender.evaluate(v.$irender, { ...api.state, ...(api.scope() ?? {}) }) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)]))) : Array.isArray(v) ? v.map(resolve) : v;
   const n = (x) => Number(x).toLocaleString(cfg.locale || undefined);
   let cells = [], file = null, name = "", header = true, map = {}, at = "upload", sending = false, taken = [];
+  // A select field's values in the file that aren't one of its choices, as they're to be
+  // read: `{ field: { folded text: value, or null to leave it as it is } }`.
+  let values = {};
+
+  // `remember`: the columns and values matched last time, kept in this browser by the
+  // column names they were matched to (not the file), so the next file like it is matched
+  // already. `{ columns: { name: field }, values: { field: { text: value } } }`.
+  const store = cfg.remember ? `irender-import:${cfg.remember}` : null;
+  function recall() {
+    try {
+      const m = store && JSON.parse(localStorage.getItem(store));
+      return isObj(m) ? m : {};
+    } catch {
+      return {};
+    }
+  }
+  function remember() {
+    if (!store) return;
+    const m = recall(), columns = isObj(m.columns) ? { ...m.columns } : {}, kept = isObj(m.values) ? { ...m.values } : {};
+    if (header) {
+      cells[0].forEach((h, i) => {
+        const k = plain(h);
+        if (!k) return;
+        const f = cfg.fields.find((f) => map[f.field] === i);
+        if (f) columns[k] = f.field;
+        else delete columns[k];
+      });
+    }
+    for (const [field, v] of Object.entries(values)) kept[field] = { ...(isObj(kept[field]) ? kept[field] : {}), ...v };
+    try {
+      localStorage.setItem(store, JSON.stringify({ columns, values: kept }));
+    } catch { /* not kept: matched again next time */ }
+  }
 
   function go(step, focus = true) {
     at = step;
@@ -49,6 +82,7 @@
     cells = rows.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
     name = title;
     taken = [];
+    values = {};
     // A first row of names: some are the fields', or none of it is a number or a date.
     header = cells.length > 1 && (cfg.fields.some((f) => cells[0].some((h) => score(f, h) > 0.8)) || cells[0].every((h) => h !== "" && C.number(h, cfg.locale) === null && !/^\d{4}-\d{2}/.test(h)));
     match();
@@ -78,21 +112,27 @@
     map = {};
     if (!header) cfg.fields.forEach((f, i) => (map[f.field] = i < cells[0].length ? i : null));
     else {
+      // Matched before (`remember`): those first.
+      const known = isObj(recall().columns) ? recall().columns : {}, used = new Set();
+      cells[0].forEach((h, i) => {
+        const f = known[plain(h)];
+        if (f && cfg.fields.some((x) => x.field === f) && map[f] == null) (map[f] = i), used.add(i);
+      });
       const pairs = cfg.fields.flatMap((f) => cells[0].map((h, i) => [f.field, i, score(f, h)])).filter((p) => p[2] >= 0.5).sort((a, b) => b[2] - a[2]);
-      const used = new Set();
       for (const [field, i] of pairs) if (map[field] == null && !used.has(i)) (map[field] = i), used.add(i);
     }
     drawMap();
   }
   const letter = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + (i % 26));
   const columnName = (i) => (header && cells[0][i]) || L("Column {name}", { name: letter(i) });
+  const make = (tag, text, attrs = {}) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text != null) e.textContent = text;
+    return e;
+  };
   function drawMap() {
-    const box = $("[data-imp-map]"), make = (tag, text, attrs = {}) => {
-      const e = document.createElement(tag);
-      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-      if (text != null) e.textContent = text;
-      return e;
-    };
+    const box = $("[data-imp-map]:not([data-imp-values])");
     const out = [make("span", L("Field"), { "data-head": "" }), make("span", L("Column in the file"), { "data-head": "" }), make("span", L("Sample"), { "data-head": "" })];
     const rows = cells.slice(header ? 1 : 0);
     for (const f of cfg.fields) {
@@ -113,6 +153,54 @@
     const p = $("[data-imp-missing]");
     p.textContent = missing.length ? L("Required, with no column: {names}", { names: missing.join(", ") }) : "";
     $("[data-imp-review]").disabled = !rows.length || cfg.fields.every((f) => map[f.field] == null);
+    drawValues();
+  }
+
+  // A select field's values in the file that aren't its choices, most used first.
+  const MOST = 50;
+  function strays(f) {
+    const all = C.choices(f);
+    if (f.type !== "select" || map[f.field] == null || !all.length) return [];
+    const seen = new Map();
+    for (const r of cells.slice(header ? 1 : 0)) {
+      const t = r[map[f.field]] ?? "";
+      if (t === "" || all.some((o) => o.value === C.parse(f, t, cfg.locale))) continue;
+      const k = C.fold(t), e = seen.get(k) ?? { text: t, n: 0 };
+      e.n++;
+      seen.set(k, e);
+    }
+    return [...seen].sort((a, b) => b[1].n - a[1].n);
+  }
+  // The one choice a short value begins (`M` for Male), if just one does.
+  function guess(f, text) {
+    const t = C.fold(text), all = C.choices(f).filter((o) => C.fold(o.label).startsWith(t) || C.fold(o.value).startsWith(t));
+    return all.length === 1 ? all[0].value : null;
+  }
+  function drawValues() {
+    const box = $("[data-imp-values-list]"), kept = isObj(recall().values) ? recall().values : {}, out = [];
+    for (const f of cfg.fields) {
+      const list = strays(f);
+      if (!list.length) continue;
+      const mine = (values[f.field] ??= {}), all = C.choices(f);
+      const grid = make("div", null, { "data-imp-map": "", "data-imp-values": "" });
+      grid.append(make("span", L("In the file"), { "data-head": "" }), make("span", L("Becomes"), { "data-head": "" }), make("span", L("Rows"), { "data-head": "" }));
+      for (const [k, { text, n: count }] of list.slice(0, MOST)) {
+        if (!(k in mine)) mine[k] = isObj(kept[f.field]) && k in kept[f.field] ? kept[f.field][k] : guess(f, text);
+        const s = make("select", null, { "aria-label": L("{field}: {value} becomes", { field: f.label, value: text }), "data-imp-value": f.field, "data-imp-key": k });
+        s.append(new Option(L("Leave as it is"), ""));
+        all.forEach((o, i) => s.append(new Option(o.label, String(i), false, mine[k] === o.value)));
+        const at = all.findIndex((o) => o.value === mine[k]);
+        s.value = at < 0 ? "" : String(at);
+        const cell = make("span");
+        cell.append(s);
+        grid.append(make("b", text), cell, make("span", n(count), { "data-sample": "" }));
+      }
+      const head = make("p", L("{field}: values that aren't one of its choices", { field: f.label }), { "data-imp-values-title": "" });
+      out.push(head, grid);
+      if (list.length > MOST) out.push(make("p", L(["{n} more is left as it is", "{n} more are left as they are"], { n: list.length - MOST }), { "data-imp-muted": "" }));
+    }
+    box.replaceChildren(...out);
+    box.hidden = !out.length;
   }
 
   // ---- 3. the rows, as values
@@ -120,12 +208,13 @@
     const rows = cells.slice(header ? 1 : 0).map((r, i) => {
       const row = { _row: i + (header ? 2 : 1) };
       for (const f of cfg.fields) {
-        const text = map[f.field] == null ? "" : r[map[f.field]] ?? "";
-        row[f.field] = text === "" && f.default !== undefined ? f.default : C.parse(f, text, cfg.locale);
+        const text = map[f.field] == null ? "" : r[map[f.field]] ?? "", set = values[f.field]?.[C.fold(text)];
+        row[f.field] = text === "" && f.default !== undefined ? f.default : set != null ? set : C.parse(f, text, cfg.locale);
       }
       return row;
     });
     tableError({});
+    remember();
     api.set(cfg.bind, rows);
     go("review");
     counts();
@@ -252,6 +341,9 @@
       map[field] = i;
       drawMap();
       $(`[data-imp-field="${CSS.escape(field)}"]`).focus();
+    } else if (t.matches("[data-imp-value]")) {
+      const f = cfg.fields.find((x) => x.field === t.getAttribute("data-imp-value"));
+      values[f.field][t.getAttribute("data-imp-key")] = t.value === "" ? null : C.choices(f)[Number(t.value)].value;
     } else if (t.closest("[data-imp-header]")) {
       header = t.checked;
       match();

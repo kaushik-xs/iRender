@@ -2255,7 +2255,7 @@ root:
         const csv = 'Contact,E-mail,Joined,Plan,Seats\nAda,ada@x.io,2026-01-02,pro,"1,200"\nBob,bob@x.io,03 Feb 2026,Free,0\nCy,cy@x.io,2026-03-01,Gold,3\n';
         carry("paste", $("[data-imp-zone] input"), "clipboardData", { files: [new File([csv], "c.csv", { type: "text/csv" })], getData: () => "" });
         await until(() => !$("[data-imp-step=match]").hidden);
-        log($$("[data-imp-map] select").map((s) => s.selectedOptions[0].text).join("|"), $("[data-imp-file]").textContent);
+        log($$("[data-imp-field]").map((s) => s.selectedOptions[0].text).join("|"), $("[data-imp-file]").textContent);
         $("[data-imp-review]").click(); await wait(30);
         log(S().draft[0]); log(S().draft[1].since, S().draft[1].seats); log($("[data-imp-counts]").textContent, $("[data-dt-problems]").textContent, $("[data-imp-go]").textContent);
         // Put right in the table.
@@ -2275,6 +2275,51 @@ root:
             "Import 2 rows",
             r#"2 rows imported 1 row was left out ["Ada","Cy"] false"#,
             r#"[["A","D"],["1.5","2026-02-03"],["x & <y>","TRUE"]] [["a","b;c"],["1","2"]] '=1+1,"a,b",-5"#,
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn import_matches_values_and_remembers() {
+    check(
+        "import-values",
+        r##"
+state: { draft: [], rows: [] }
+root:
+  type: ui-import
+  props:
+    bind: draft
+    remember: people
+    fields:
+      - { field: name, label: Name }
+      - { field: gender, label: Gender, type: select, options: [{ value: female, label: Female }, { value: male, label: Male }, { value: none, label: Prefer not to say, aliases: [n/a] }] }
+"##,
+        r##"
+        try { localStorage.removeItem("irender-import:people"); } catch {}
+        const paste = async (csv) => { carry("paste", $("[data-imp-zone] input"), "clipboardData", { files: [new File([csv], "p.csv", { type: "text/csv" })], getData: () => "" }); await until(() => !$("[data-imp-step=match]").hidden); };
+        const values = () => $("[data-imp-values-list]").hidden ? "none" : $$("[data-imp-value]").map((s) => s.closest("[data-imp-values]").querySelector(`[data-imp-key="${s.dataset.impKey}"]`) && `${s.dataset.impKey}>${s.selectedOptions[0].text}`).join("|");
+        const pick = (sel, text) => { sel.value = [...sel.options].find((o) => o.text === text).value; sel.dispatchEvent(new Event("change", { bubbles: true })); };
+        await paste("Name,Sex\nAda,F\nBob,M\nCy,n/a\nDi,Unknown\nEd,m\n");
+        log($$("[data-imp-field]").map((s) => s.selectedOptions[0].text).join("|"), values());
+        // "Sex" is Gender: its values that aren't choices, the short ones guessed.
+        pick($("[data-imp-field=gender]"), "Sex");
+        log(values(), $("[data-imp-values-title]").textContent);
+        pick($("[data-imp-key=unknown]"), "Prefer not to say");
+        $("[data-imp-review]").click(); await wait(30);
+        log(S().draft.map((r) => r.gender).join(","));
+        // The next file: matched as before.
+        $("[data-imp-again]").click(); await paste("Name,Sex\nFay,Unknown\nGus,M\nHal,Other\n");
+        log($$("[data-imp-field]").map((s) => s.selectedOptions[0].text).join("|"), values());
+        $("[data-imp-review]").click(); await wait(30);
+        log(S().draft.map((r) => r.gender).join(","), $("[data-imp-counts]").textContent);
+"##,
+        &[
+            "Name|Not in the file none",
+            "m>Male|f>Female|unknown>Leave as it is Gender: values that aren't one of its choices",
+            "female,male,none,none,male",
+            "Name|Sex unknown>Prefer not to say|m>Male|other>Leave as it is",
+            "none,male,Other 2 rows are ready · 1 needs attention (left out unless put right)",
         ],
     );
 }

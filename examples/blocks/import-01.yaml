@@ -3,6 +3,9 @@
 # checks every row in an editable table before anything is sent.
 # - Try it with the sample file: its columns have other names, two emails are the same and
 #   one grade isn't one of the choices.
+# - Values that aren't a choice are matched under the columns: "B" is guessed as the school
+#   bus, "Bus" is one of its `aliases`, and "Walks" is yours to match. With `remember`, the
+#   next file with the same columns is matched the same way (in this browser).
 # - The rows that pass go to `bindImported`, shown in the table below; with `url` they would
 #   be posted in batches instead, and rows the server sends back return to the review.
 #
@@ -12,7 +15,7 @@ state:
   toast: null
   draft: []
   students:
-    - { name: Meera Iyer, email: meera@school.example, grade: "9", joined: "2026-06-02", fee: 42000 }
+    - { name: Meera Iyer, email: meera@school.example, grade: "9", joined: "2026-06-02", fee: 42000, transport: bus }
 root:
   type: element
   style:
@@ -45,6 +48,7 @@ root:
               props:
                 bind: draft
                 bindImported: students
+                remember: students
                 title: Students
                 template: students-template.xlsx
                 fields:
@@ -53,6 +57,7 @@ root:
                   - { field: grade, label: Grade, type: select, options: ["8", "9", "10"], required: true, aliases: [class, year] }
                   - { field: joined, label: Joining date, type: date, format: date, aliases: [start, admitted] }
                   - { field: fee, label: Yearly fee, type: number, min: 0, format: currency, currency: INR, aliases: [tuition] }
+                  - { field: transport, label: Transport, type: select, options: [{ value: bus, label: School bus, aliases: [Bus] }, { value: own, label: Own way }], aliases: [travel] }
               on: { import: { action: set_state, key: toast, value: { title: Students added, variant: success } } }
         - type: ui-data-table
           props: { rows: "{{ students }}", rowKey: email, title: Enrolled, emptyText: No students yet. }
@@ -62,4 +67,5 @@ root:
             - { type: ui-data-table-column, props: { field: grade, label: Grade, cell: badge } }
             - { type: ui-data-table-column, props: { field: joined, label: Joined, format: date } }
             - { type: ui-data-table-column, props: { field: fee, label: Fee, format: currency, currency: INR, decimals: 0, summary: sum } }
+            - { type: ui-data-table-column, props: { field: transport, label: Transport, options: [{ value: bus, label: School bus }, { value: own, label: Own way }] } }
         - { type: ui-toaster, props: { bind: toast } }

@@ -1447,7 +1447,7 @@ ui-item: A thing in a list: an icon, image or initials, a title and description,
 ui-import: Rows from a spreadsheet (CSV, Excel, or pasted cells): its columns are matched to `fields`, the rows put right in an editable table, and the good ones handed over (an `import` event and `bindImported`) or posted to `url`.
   bind         statekey (required)  State key holding the rows while they're reviewed
   bindImported statekey  State key that gets the rows that passed, once imported (or sent)
-  fields       any (required)  What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have
+  fields       any (required)  What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have. A select's `options` may have `aliases` too, other ways a choice is written (`{ value: male, label: Male, aliases: [M] }`)
   url          any  Post the rows here in batches, `{ rows }` as JSON; answering `{ errors: [{ row, field, message }] }` (`row` counts from 0 in the batch) sends those back to be put right
   params       any  With `url`, more to send with each batch; may use state
   batchSize    number  With `url`, rows per request (default 200)
@@ -1457,6 +1457,7 @@ ui-import: Rows from a spreadsheet (CSV, Excel, or pasted cells): its columns ar
   template     any  Offers an empty file to fill in: `true` (default), its name ending in `.csv` or `.xlsx`, or false
   title        any  Names what's imported, e.g. `Contacts` (default `Rows`)
   locale       string  How numbers and dates are read (default: the document's `lang`, else the browser's)
+  remember     string  A name to keep the columns and values matched under, in this browser, e.g. `contacts`: the next file with columns of those names is matched the same way
   id           any  Element id (default: derived from the document)
   children: no
 ui-form: A form whose fields are checked by `rules` as they're left and when it's submitted (`on: { submit: … }` runs only when all is right), which knows its unsaved changes. A `remote` rule asks the server (is this name taken?). Put a `ui-error-summary` and a `ui-save-bar` in it.

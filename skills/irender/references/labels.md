@@ -1332,6 +1332,13 @@ root: …
 "Not in the file": "Not in the file"
 "{n} rows": { one: "{n} row", other: "{n} rows" }
 "Required, with no column: {names}": "Required, with no column: {names}"
+"In the file": "In the file"
+"Becomes": "Becomes"
+"Rows": "Rows"
+"{field}: {value} becomes": "{field}: {value} becomes"
+"Leave as it is": "Leave as it is"
+"{field}: values that aren't one of its choices": "{field}: values that aren't one of its choices"
+"{n} more are left as they are": { one: "{n} more is left as it is", other: "{n} more are left as they are" }
 "{n} rows are ready": { one: "{n} row is ready", other: "{n} rows are ready" }
 "{n} need attention": { one: "{n} needs attention", other: "{n} need attention" }
 "left out unless put right": "left out unless put right"
