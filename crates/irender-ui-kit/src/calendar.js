@@ -20,7 +20,12 @@
     const last = D(Y(first), M(first) + 1, 0);
     return D(Y(first), M(first), Math.min(Dd(d), Dd(last)));
   };
-  const today = () => {
+  // Today here, or on a zone's clock (`timeZone`).
+  const todayIn = (z) => {
+    if (z) {
+      const c = window.__irenderZones.clock(Date.now(), z);
+      return D(+c.slice(0, 4), +c.slice(5, 7), +c.slice(8, 10));
+    }
     const n = new Date();
     return D(n.getFullYear(), n.getMonth() + 1, n.getDate());
   };
@@ -80,6 +85,8 @@
     // With `input`, a text field to type the value in, beside a button for the calendar.
     const field = $("[data-cal-input]");
     const home = () => (field || trigger)?.focus();
+    // `timeZone` decides which day is today (and `today-7d`, the presets), with or without `time`.
+    const today = () => todayIn(cfg.timeZone ? window.__irenderZones.valid(resolve(cfg.timeZone)) : null);
 
     // ---- parsing: ISO dates and keys, and `today`, `today-30d`, `today+1y`
     function parseDate(v) {

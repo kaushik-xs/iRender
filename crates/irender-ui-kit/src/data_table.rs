@@ -2107,6 +2107,10 @@ fn filter_control(cx: &mut RenderCx<'_>, node: &Node, id: &Val, c: &Column, loca
             if let Some(l) = locale {
                 cal.props.insert("locale".into(), lit(l.to_string()));
             }
+            // Its presets end on the table's zone's today.
+            if let Some(z) = node.props.get("timeZone") {
+                cal.props.insert("timeZone".into(), z.clone());
+            }
             cal.style = StyleBlock::from_pairs(&[("border", "0"), ("padding", pad!(4))]);
             cx.render(&cal)?;
         }

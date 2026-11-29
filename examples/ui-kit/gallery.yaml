@@ -1271,6 +1271,21 @@ root:
                           children:
                             - { type: ui-select, props: { bind: venueZone, options: [{ value: Europe/London, label: London }, { value: America/New_York, label: New York }, { value: Asia/Kolkata, label: Bengaluru }, { value: Australia/Sydney, label: Sydney }] } }
                             - { type: ui-date-picker, props: { bind: venueAt, time: true, step: 15, timeZone: "{{ venueZone }}", placeholder: Pick a day and time } }
+                    # The same zone on a table: its times, its date filter's days and its days in groups.
+                    - type: ui-data-table
+                      props:
+                        title: "Check-ins, by the venue's day"
+                        timeZone: "{{ venueZone }}"
+                        groupBy: at
+                        pageSize: 0
+                        rows:
+                          - { id: 1, guest: Amara Okafor, at: "2026-07-01T22:40:00Z" }
+                          - { id: 2, guest: Lars Nilsen, at: "2026-07-02T03:15:00Z" }
+                          - { id: 3, guest: Mei Tanaka, at: "2026-07-02T13:05:00Z" }
+                          - { id: 4, guest: Diego Ruiz, at: "2026-07-02T23:50:00Z" }
+                        columns:
+                          - { field: guest, label: Guest }
+                          - { field: at, label: Checked in, format: datetime, filter: date, groupable: true }
                     - type: ui-field
                       props: { label: Reporting period, description: "periodDates = {{ periodDates }}" }
                       children:

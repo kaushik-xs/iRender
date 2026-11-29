@@ -1933,6 +1933,51 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn table_days_filtered_and_grouped_in_its_zone() {
+    check(
+        "zone-days",
+        r##"
+lang: en-GB
+state:
+  tz: Asia/Tokyo
+  f: { at: { from: "2026-07-02", to: "2026-07-02" } }
+  g: null
+  rows: [ { id: 1, at: "2026-07-01T14:30:00Z" }, { id: 2, at: "2026-07-01T15:30:00Z" }, { id: 3, at: "2026-07-02T09:00" } ]
+root:
+  type: ui-data-table
+  attrs: { id: t }
+  props: { rows: "{{ rows }}", timeZone: "{{ tz }}", pageSize: 0, bindFilters: f, groupBy: "{{ g }}", columns: [ { field: at, label: At, format: datetime, filter: date } ] }
+"##,
+        r##"
+        const ids = () => $$("#t [data-dt-body] > [data-dt-row]:not([hidden])").map((r) => r.getAttribute("data-dt-row")).join(",");
+        const groups = () => $$("#t [data-dt-group]").map((g) => g.textContent.replace(/\s+/g, " ").trim()).join(" | ");
+        // 2 July in Tokyo: from 15:00 UTC on the 1st, and the time with no offset on Tokyo's clock.
+        log(ids());
+        // In London, 15:30 UTC is still the 1st.
+        root.__irender.set("tz", "Europe/London"); await wait(30);
+        log(ids());
+        // Grouped by day there, then in Tokyo (the label, then the count).
+        root.__irender.set("f", {}); root.__irender.set("g", "at"); await wait(30);
+        log(groups());
+        root.__irender.set("tz", "Asia/Tokyo"); await wait(30);
+        log(groups());
+        // The filter's calendar has Tokyo's today.
+        $("#t [data-dt-trigger=at]").click(); await wait(30);
+        const tokyo = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date());
+        log($("#t [data-dt-calendar] [data-today]")?.getAttribute("data-key") === tokyo);
+"##,
+        &[
+            "1,2",
+            "2",
+            "At: 1 Jul 20262 | At: 2 Jul 20261",
+            "At: 1 Jul 20261 | At: 2 Jul 20262",
+            "true",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn tree_draws_big_trees_a_page_at_a_time() {
     check(
         "tree-big",

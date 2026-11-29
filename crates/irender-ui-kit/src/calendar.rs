@@ -28,7 +28,7 @@ macro_rules! calendar_props {
             PropDef::new("mode", PropKind::Enum(MODES), "`single` (default), `range` or `multiple`"),
             PropDef::new("time", PropKind::Bool, "A time as well as the day: one, or with `mode: range` a start and an end time (days only, not `multiple`)"),
             PropDef::new("step", PropKind::Number, "With `time`, minutes between times (default 1)"),
-            PropDef::new("timeZone", PropKind::Any, "With `time`, the zone times are picked in, e.g. `Europe/London` or `{{ venue.timeZone }}`: the value is then the moment, in UTC (`2026-03-01T14:30:00Z`), shown and typed as the clock reads there, with the zone's name beside it"),
+            PropDef::new("timeZone", PropKind::Any, "The zone whose day is today (for `today`, `today-7d` and the presets), e.g. `Europe/London` or `{{ venue.timeZone }}`. With `time`, times are picked in it too: the value is then the moment, in UTC (`2026-03-01T14:30:00Z`), shown and typed as the clock reads there, with the zone's name beside it"),
             PropDef::new("min", PropKind::Any, "Earliest date: `2026-01-01`, or `today`, `today-30d`, `today+1y`; may use state"),
             PropDef::new("max", PropKind::Any, "Latest date, as `min`"),
             PropDef::new("disabledDates", PropKind::Any, "Dates that can't be picked: `2026-12-25`, or `{ from, to }`; may use state"),
@@ -412,9 +412,6 @@ fn config(cx: &RenderCx<'_>, node: &Node, picker: bool) -> Result<Json, RenderEr
         return Err(RenderError::new(node, format!("`mode` must be one of {}, got `{mode}`", MODES.join(", "))));
     }
     let time = flag("time").unwrap_or(false);
-    if !time && cx.prop(node, "timeZone").is_some_and(|z| !z.is_null()) {
-        return Err(RenderError::new(node, "`timeZone` goes with `time`: a day alone is the same day everywhere"));
-    }
     check_zone(cx, node)?;
     if picker && flag("input").unwrap_or(false) && mode == "multiple" {
         return Err(RenderError::new(node, "`input` takes one value or a range, not `multiple`"));

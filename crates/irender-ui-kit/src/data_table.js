@@ -27,6 +27,31 @@
   const blank = (v) => v === null || v === undefined || v === "";
   const looksLikeDate = (v) => typeof v === "string" && /^\d{4}-\d{2}/.test(v) && !isNaN(Date.parse(v));
   const dateOnly = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const clockTime = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v);
+  // `timeZone`: a day starts at midnight on that zone's clock (else the viewer's), and a
+  // time with no offset is that clock's. (`resolve` is defined below, before any call.)
+  const zone = () => (cfg.timeZone ? window.__irenderZones?.valid(resolve(cfg.timeZone)) : null);
+  const instants = new Map();
+  const instant = (v) => {
+    const z = zone(), k = `${z}|${v}`;
+    if (instants.has(k)) return instants.get(k);
+    let at;
+    if (!dateOnly(v) && !clockTime(v)) at = Date.parse(v);
+    else if (!z) at = new Date(dateOnly(v) ? v + "T00:00" : v).getTime();
+    // (The zone's clock is to the minute; the seconds are added after.)
+    else at = Date.parse(window.__irenderZones.toMoment(dateOnly(v) ? v + "T00:00" : v.slice(0, 16), z)) + Date.parse(`1970-01-01T00:00${v.slice(16)}Z`);
+    if (instants.size > 5000) instants.clear();
+    instants.set(k, at);
+    return at;
+  };
+  // The day a time falls on, there.
+  const dayOf = (v) => {
+    const z = zone(), ms = instant(v);
+    if (z) return window.__irenderZones.clock(ms, z).slice(0, 10);
+    const d = new Date(ms);
+    return `${String(d.getFullYear()).padStart(4, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const nextDay = (b) => new Date(Date.parse(b) + 864e5).toISOString().slice(0, 10);
   const at = (r, f) => String(f).split(".").reduce((x, k) => (x !== null && typeof x === "object" ? x[k] : undefined), r);
   const fieldValue = at; // for where `at` is a position
   const fold = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -41,13 +66,13 @@
     a === b || (!blank(a) && !blank(b) && typeof a !== "object" && typeof b !== "object" && String(a) === String(b));
   const cmp = (a, b) => {
     if (isNum(a) && isNum(b)) return Number(a) - Number(b);
-    if (looksLikeDate(a) && looksLikeDate(b)) return Date.parse(a) - Date.parse(b);
+    // A day against a time is the day's midnight, there; alike, they compare as they are.
+    if (looksLikeDate(a) && looksLikeDate(b)) return dateOnly(a) === dateOnly(b) && clockTime(a) === clockTime(b) ? Date.parse(a) - Date.parse(b) : instant(a) - instant(b);
     return String(a ?? "").localeCompare(String(b ?? ""), cfg.locale || undefined, { numeric: true, sensitivity: "base" });
   };
-  const endOfDay = (b) => (dateOnly(b) ? b + "T23:59:59.999" : b);
   const OPS = {
     from: (v, b) => cmp(v, b) >= 0,
-    to: (v, b) => cmp(v, looksLikeDate(v) ? endOfDay(b) : b) <= 0,
+    to: (v, b) => (looksLikeDate(v) && !dateOnly(v) && dateOnly(b) ? instant(v) < instant(nextDay(b)) : cmp(v, b) <= 0),
     gt: (v, b) => cmp(v, b) > 0,
     gte: (v, b) => cmp(v, b) >= 0,
     lt: (v, b) => cmp(v, b) < 0,
@@ -432,8 +457,9 @@
     syncColumns();
     outside = resolve(cfg.filter);
     page = Math.max(1, Math.trunc(Number(get("page")) || 1));
-    // New filters, search or sort start again from the first batch, at the top.
-    const q = JSON.stringify([get("sort"), filters(), get("search"), outside]);
+    // New filters, search or sort start again from the first batch, at the top (and a
+    // new zone, which moves where days start).
+    const q = JSON.stringify([get("sort"), filters(), get("search"), outside, zone()]);
     if (q !== query) {
       if (query !== null && mode !== "pages") {
         loaded = size;
@@ -476,8 +502,12 @@
     const gf = groupField();
     if (gf && (!cfg.listed || cfg.groupListed) && !tree) {
       const byGroup = new Map();
+      // A `date` or `datetime` column groups by day (on the zone's clock, with `timeZone`).
+      const gc = cols.find((k) => k.field === gf), byDay = gc?.format === "date" || gc?.format === "datetime";
       for (const i of filtered) {
-        const v = val(data[i], gf), k = keyOf(blank(v) ? null : v);
+        let v = val(data[i], gf);
+        if (byDay && looksLikeDate(v) && !dateOnly(v)) v = dayOf(v);
+        const k = keyOf(blank(v) ? null : v);
         if (!byGroup.has(k)) byGroup.set(k, { key: k, value: v, rows: [] });
         byGroup.get(k).rows.push(i);
       }
@@ -1223,7 +1253,7 @@
     let firstSum = shownCols.findIndex((k) => k.summary);
     if (firstSum < 0) firstSum = shownCols.length;
     const open = !folded.has(x.key);
-    const value = blank(x.value) ? L("(none)") : c ? fmt(c, x.value) : text(x.value);
+    const value = blank(x.value) ? L("(none)") : c ? fmt(dateOnly(x.value) && c.format === "datetime" ? { ...c, key: c.key + ":day", format: "date" } : c, x.value) : text(x.value);
     const sig = JSON.stringify([open, value, x.rows.length, colOrder, [...hidden], firstSum, shownCols.slice(firstSum).map((k) => k.summary ? subtotal(k, x.rows) : "")]);
     if (tr.__sig === sig) return;
     tr.__sig = sig;

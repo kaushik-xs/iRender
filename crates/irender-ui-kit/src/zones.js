@@ -12,9 +12,11 @@ window.__irenderZones ??= (() => {
       return null;
     }
   };
-  // How the zone's clock reads at a moment (milliseconds).
+  // How the zone's clock reads at a moment (milliseconds), with a formatter kept per zone.
+  const clocks = new Map();
   const clock = (ms, z) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    if (!clocks.has(z)) clocks.set(z, new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
+    const p = Object.fromEntries(clocks.get(z).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
     return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
   };
   // Minutes the zone is ahead of UTC at a moment.
