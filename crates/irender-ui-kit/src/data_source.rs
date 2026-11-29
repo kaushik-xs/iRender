@@ -222,7 +222,7 @@ const QUERY_PROPS: &[PropDef] = &[
         PropKind::Any,
         "Joins records into each row: `{ owner: { source: people, from: ownerId } }` puts the `people` record whose id is in `ownerId` in `owner` (`from` may hold a list of ids). While it's on its way the row's `$loading.owner` is true; `$failed.owner` when it couldn't be fetched",
     ),
-    PropDef::new("records", PropKind::String, "With `url`: the rows are this `ui-data-source`'s records (by its `key`), so changes written to them here show in the rows at once: changed, gone when deleted, and new ones at the end, until the rows are loaded again"),
+    PropDef::new("records", PropKind::String, "With `url`: the rows are this `ui-data-source`'s records (by its `key`), so changes written to them here show in the rows at once: changed, gone when deleted, and new ones at the end (`status.total` one more or fewer for each), until the rows are loaded again"),
     PropDef::new("status", PropKind::StateKey, "State key that gets `{ state, pending, total, error, at }`: state is idle, loading, joining (rows here, joined records on their way), ready or error"),
     PropDef::new("refresh", PropKind::Any, "Loads again when this changes, e.g. `{{ saved }}`"),
     PropDef::new("paused", PropKind::Any, "Nothing is loaded while true"),

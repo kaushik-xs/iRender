@@ -9738,7 +9738,7 @@ fn data_sources_join_records_in_chrome() {
 /// A source named in `expand` (or a query's `source`) that nothing declares fails once the
 /// page has loaded, rather than waiting, and is fetched when it's declared after all; a
 /// `submit` with `invalidates` has the records it names fetched again once it succeeds
-/// (its ids, or every record of a source), and one that fails doesn't.
+/// fails doesn't.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn data_sources_undeclared_and_invalidated_in_chrome() {
@@ -9775,6 +9775,11 @@ fn data_sources_undeclared_and_invalidated_in_chrome() {
                         version.fetch_add(1, Ordering::SeqCst);
                         ("200 OK", "{}".to_string())
                     }
+                    // Says whom it promoted.
+                    ("POST", "/promote-next") => {
+                        version.fetch_add(1, Ordering::SeqCst);
+                        ("200 OK", serde_json::json!({ "id": "p2" }).to_string())
+                    }
                     _ => ("500 Internal Server Error", "{}".to_string()),
                 };
                 let _ = write!(
@@ -9790,7 +9795,7 @@ fn data_sources_undeclared_and_invalidated_in_chrome() {
         serde_json::json!({ "type": "ui-button", "attrs": { "id": id }, "props": { "label": id },
             "on": { "click": { "action": "submit", "endpoint": endpoint, "method": "POST", "body": {}, "invalidates": invalidates } } })
     };
-    let doc = serde_json::json!({ "version": 1, "state": { "who": "p1", "late": false, "ps": null, "ghost": null, "gs": null, "l": null, "ls": null,
+    let doc = serde_json::json!({ "version": 1, "state": { "who": "p1", "late": false, "promoted": null, "ps": null, "ghost": null, "gs": null, "l": null, "ls": null,
         "rows": [{ "id": 1, "ownerId": "p1" }, { "id": 2, "ownerId": "p2" }, { "id": 3, "ownerId": "g1" }] },
         "root": { "type": "stack", "children": [
             { "type": "ui-data-source", "props": { "name": "people", "batch": { "url": format!("{base}/people") } } },
@@ -9803,7 +9808,10 @@ fn data_sources_undeclared_and_invalidated_in_chrome() {
                 { "type": "ui-data-source", "props": { "name": "late", "batch": { "url": format!("{base}/late") } } } ] },
             button("one", format!("{base}/promote"), serde_json::json!({ "people": "{{ who }}" })),
             button("all", format!("{base}/promote"), serde_json::json!(["people"])),
-            button("bad", format!("{base}/broken"), serde_json::json!(["people"])) ] } });
+            button("bad", format!("{base}/broken"), serde_json::json!(["people"])),
+            // The answer names the record: it's in state (`into`) before `invalidates` is read.
+            { "type": "ui-button", "attrs": { "id": "next" }, "props": { "label": "next" },
+              "on": { "click": { "action": "submit", "endpoint": format!("{base}/promote-next"), "method": "POST", "body": {}, "into": "promoted", "invalidates": { "people": "{{ promoted.id }}" } } } } ] } });
     let driver = r##"<script>
     window.addEventListener("load", async () => {
       const out = []; const pre = document.createElement("pre"); pre.id = "progress"; document.body.append(pre); const log = (...a) => { out.push(a.join(" ")); pre.textContent = out.join("\n"); };
@@ -9835,6 +9843,10 @@ fn data_sources_undeclared_and_invalidated_in_chrome() {
         document.getElementById("bad").click();
         await wait(300);
         log("bad", names());
+        document.getElementById("next").click();
+        await until(() => names().endsWith("p2 v4"));
+        await wait(100);
+        log("next", names());
       } catch (e) { log("EXCEPTION", e.stack); }
       pre.textContent = out.join("\n"); pre.id = "result";
     });
@@ -9858,12 +9870,13 @@ fn data_sources_undeclared_and_invalidated_in_chrome() {
             "all p1 v3,p2 v3",
             // Failed: nothing's fetched again.
             "bad p1 v3,p2 v3",
+            "next p1 v3,p2 v4",
         ],
         "\n{result}"
     );
     let log = log.lock().unwrap();
     let people: Vec<_> = log.iter().filter(|q| q.starts_with("GET people")).cloned().collect();
-    assert_eq!(people, ["GET people?ids=p1,p2", "GET people?ids=p1", "GET people?ids=p1,p2"], "{log:?}");
+    assert_eq!(people, ["GET people?ids=p1,p2", "GET people?ids=p1", "GET people?ids=p1,p2", "GET people?ids=p2"], "{log:?}");
 }
 
 /// A joined cell whose record couldn't be fetched has a button that asks for it again;
@@ -10243,7 +10256,7 @@ fn data_sources_join_records_in_turn_in_chrome() {
 
 /// A query whose rows are a source's `records` shows what's written to them at once: a
 /// change, a deletion and a record made here, before and after they're saved; loaded
-/// again, the rows are the server's.
+/// `total` following; loaded again, the rows are the server's.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn data_queries_show_writes_to_their_records_in_chrome() {
@@ -10299,10 +10312,10 @@ fn data_queries_show_writes_to_their_records_in_chrome() {
     let click = |id: &str, endpoint: String, method: &str, body: serde_json::Value| {
         serde_json::json!({ "type": "ui-button", "attrs": { "id": id }, "props": { "label": id }, "on": { "click": { "action": "submit", "endpoint": endpoint, "method": method, "body": body } } })
     };
-    let doc = serde_json::json!({ "version": 1, "state": { "list": null, "again": 0 },
+    let doc = serde_json::json!({ "version": 1, "state": { "list": null, "st": null, "again": 0 },
         "root": { "type": "stack", "children": [
             { "type": "ui-data-source", "props": { "name": "people", "one": format!("{base}/people/{{id}}"), "write": { "url": format!("{base}/people/{{id}}"), "create": format!("{base}/people") } } },
-            { "type": "ui-data-query", "props": { "url": format!("{base}/list"), "into": "list", "records": "people", "refresh": "{{ again }}" } },
+            { "type": "ui-data-query", "props": { "url": format!("{base}/list"), "into": "list", "status": "st", "records": "people", "refresh": "{{ again }}" } },
             click("rename", format!("{base}/people/p1"), "PATCH", serde_json::json!({ "name": "Ana B" })),
             click("drop", format!("{base}/people/p2"), "DELETE", serde_json::json!({})),
             click("add", format!("{base}/people"), "POST", serde_json::json!({ "name": "Cy" })) ] } });
@@ -10312,7 +10325,8 @@ fn data_queries_show_writes_to_their_records_in_chrome() {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const until = async (f) => { for (let i = 0; i < 3000 && !f(); i++) await wait(10); };
       const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
-      const list = () => (S().list ?? []).map((r) => r.id + ":" + r.name + (r.team ? "/" + r.team : "")).join(",");
+      // With `total`: one more for a record made here, one fewer for one deleted.
+      const list = () => (S().list ?? []).map((r) => r.id + ":" + r.name + (r.team ? "/" + r.team : "")).join(",") + " " + S().st?.total;
       try {
         await until(() => S().list?.length === 2);
         log("loaded", list());
@@ -10343,14 +10357,14 @@ fn data_queries_show_writes_to_their_records_in_chrome() {
     assert_eq!(
         result.lines().collect::<Vec<_>>(),
         [
-            "loaded p1:Ana/x,p2:Ben/y",
+            "loaded p1:Ana/x,p2:Ben/y 2",
             // The row keeps its own fields; the change goes over them.
-            "renamed p1:Ana B/x,p2:Ben/y",
-            "dropped p1:Ana B/x",
+            "renamed p1:Ana B/x,p2:Ben/y 2",
+            "dropped p1:Ana B/x 1",
             // Saved, it's known by the server's id.
-            "added p1:Ana B/x,p9:Cy/z",
+            "added p1:Ana B/x,p9:Cy/z 2",
             // This test's server keeps nothing: loaded again, its rows are as they were.
-            "again p1:Ana/x,p2:Ben/y",
+            "again p1:Ana/x,p2:Ben/y 2",
         ],
         "\n{result}"
     );
@@ -10872,7 +10886,7 @@ fn data_queries_sync_what_changed_in_chrome() {
 /// Changes made here (`write`): shown at once and queued (kept on the device) while
 /// there's no connection, two edits sent as one; a server that changed other fields
 /// meanwhile is merged with; `ask` waits for `ui-data-conflicts`; a refused change goes
-/// a change naming a record made here waits for it to be saved, and is sent with its id.
+/// or is refused with it.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
@@ -10957,6 +10971,7 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
                         ("200 OK", "{}".into())
                     }
                     ("POST", "/people") if db.remove("busy").is_some() => ("503 Service Unavailable", "{}".into()),
+                    ("POST", "/people") if body.get("bad").is_some() => ("422 Unprocessable Entity", serde_json::json!({ "error": "No name" }).to_string()),
                     ("POST", "/people") => {
                         let mut rec = body.clone();
                         rec["id"] = if db.contains_key("p9") { "p10" } else { "p9" }.into();
@@ -11060,6 +11075,17 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
         D.flush();
         await until(() => !S().pw.length && !S().cw.length && S().c.ownerId === "p10");
         log("named", S().c.ownerId, JSON.stringify(D.lookup("people", [kid])[0].value?.name), D.lookup("people", [kid])[0].value?.id);
+        // Refused: the card naming it is refused too, and goes back to the owner it had.
+        await fetch("/busy");
+        const bad = (await fetch("/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "", bad: true }) }).then((r) => r.json())).id;
+        await until(() => made2()?.tries === 1 && made2().status === "waiting");
+        await patch("/cards/c1", { ownerId: bad });
+        await patch(`/people/${bad}`, { phone: "1" });
+        log("waiting", S().c.ownerId === bad, S().cw[0]?.status, S().pw.length);
+        made2().next = 0;
+        D.flush();
+        await until(() => S().cw[0]?.status === "refused");
+        log("refused too", S().c.ownerId, S().cw[0].error, S().pw.map((w) => w.status).join());
       } catch (e) { log("EXCEPTION", e.stack); }
       pre.id = "result";
       fetch("/finish");
@@ -11084,6 +11110,8 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
             "submit 333 4",
             "held waiting true \"Kid\"",
             "named p10 \"Kid\" p10",
+            "waiting true waiting 1",
+            "refused too p10 No name refused",
         ],
         "\n{result}"
     );

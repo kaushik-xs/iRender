@@ -743,6 +743,21 @@
     undo(s, w);
     saveWrite(w);
     emitAll("refused", { source: s.name, id: w.rid, error: w.error });
+    // Not made: changes to it go too, and those naming it are refused with it (for the
+    // same reason), rather than sent with an id the server never gave.
+    if (w.kind === "create") {
+      for (const x of [...writes]) {
+        if (x === w || x.status === "refused") continue;
+        const sx = sources.get(x.source);
+        if (x.source === s.name && x.rid === w.rid) dropWrite(x);
+        else if (sx && names(x.changes, w.rid)) {
+          Object.assign(x, { status: "refused", error: w.error });
+          undo(sx, x);
+          saveWrite(x);
+          emitAll("refused", { source: x.source, id: x.rid, error: x.error });
+        }
+      }
+    }
     told();
     return true;
   }
@@ -1070,13 +1085,15 @@
     addEventListener("online", again);
     // `records`: the rows are that source's records, so what's written to them here since
     // they loaded shows over them: changed, gone when deleted, and those made here after.
-    let loadedAt = 0, overMemo = null;
+    // `shift` is how many more (or fewer) rows that makes, for `total`.
+    let loadedAt = 0, overMemo = null, shift = 0;
     function over(list) {
+      shift = 0;
       if (!cfg.records || one) return list;
       const changed = D.written(cfg.records, loadedAt);
       if (!changed.length) return list;
       const sig = changed.map((c) => c.id + ":" + oid(c.value)).join(",");
-      if (overMemo?.list === list && overMemo.sig === sig) return overMemo.out;
+      if (overMemo?.list === list && overMemo.sig === sig) return (shift = overMemo.shift), overMemo.out;
       const key = sources.get(cfg.records)?.cfg?.key ?? "id", by = new Map(changed.map((c) => [c.id, c])), seen = new Set();
       const out = [];
       for (const r of list) {
@@ -1084,9 +1101,10 @@
         if (id !== null) seen.add(id);
         if (!c) out.push(r);
         else if (c.value !== null) out.push(isObj(c.value) ? { ...r, ...c.value } : r);
+        else shift--;
       }
-      for (const c of changed) if (c.made && c.value !== null && !seen.has(c.id)) out.push(c.value);
-      overMemo = { list, sig, out };
+      for (const c of changed) if (c.made && c.value !== null && !seen.has(c.id)) out.push(c.value), shift++;
+      overMemo = { list, sig, out, shift };
       return out;
     }
     function publish() {
@@ -1115,7 +1133,7 @@
         api.set(cfg.into, value);
       }
       if (cfg.status) {
-        const st = { state: error ? (rows?.length ? "stale" : "error") : loading && !cached ? "loading" : pending ? "joining" : rows === null && !cfg.source ? "idle" : "ready", pending, total, error, at: stamp, cached };
+        const st = { state: error ? (rows?.length ? "stale" : "error") : loading && !cached ? "loading" : pending ? "joining" : rows === null && !cfg.source ? "idle" : "ready", pending, total: Number.isFinite(total) && !cfg.source ? Math.max(0, total + shift) : total, error, at: stamp, cached };
         const s = JSON.stringify(st);
         if (s !== lastStatus) {
           lastStatus = s;
