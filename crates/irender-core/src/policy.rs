@@ -25,6 +25,37 @@ pub struct Policy {
     /// kit's `ui-iframe`) embed fixed `https:` pages in a sandbox the document can't widen.
     /// Off in [`Policy::untrusted`]; see [`Policy::with_sandboxed_frames`].
     pub allow_sandboxed_frames: bool,
+    /// With sandboxed frames: the only sites they may show, as hosts (`maps.example.com`)
+    /// or every host under one (`*.example.com`). `None`: any `https:` one. See
+    /// [`Policy::with_frame_sites`].
+    pub frame_sites: Option<BTreeSet<String>>,
+}
+
+/// The host of an `https:` address, lower case and without its port; `None` for any
+/// other address, or one with a user name (`https://a.com@b.com`) that reads as another site.
+pub fn https_host(url: &str) -> Option<String> {
+    let u = url.trim();
+    let rest = u.get(..8).filter(|p| p.eq_ignore_ascii_case("https://")).map(|_| &u[8..])?;
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or("");
+    if authority.contains('@') {
+        return None;
+    }
+    let host = match authority.rsplit_once(':') {
+        // A port, not a part of an IPv6 address (`[::1]`).
+        Some((h, port)) if (h.ends_with(']') || !h.contains(':')) && port.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => authority,
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let valid = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '[' | ']' | ':'));
+    valid.then_some(host)
+}
+
+/// `example.com` matches only itself; `*.example.com` any host under it.
+fn site_matches(site: &str, host: &str) -> bool {
+    match site.strip_prefix("*.") {
+        Some(base) => host.len() > base.len() + 1 && host.ends_with(base) && host.as_bytes()[host.len() - base.len() - 1] == b'.',
+        None => site.trim_end_matches('.') == host,
+    }
 }
 
 impl Default for Policy {
@@ -47,6 +78,7 @@ impl Policy {
             allowed_css_properties: None,
             blocked_css_properties: BTreeSet::new(),
             allow_sandboxed_frames: true,
+            frame_sites: None,
         }
     }
 
@@ -62,6 +94,7 @@ impl Policy {
             allowed_css_properties: None,
             blocked_css_properties: set(&["behavior", "-moz-binding"]),
             allow_sandboxed_frames: false,
+            frame_sites: None,
         }
     }
 
@@ -70,6 +103,24 @@ impl Policy {
     pub fn with_sandboxed_frames(mut self) -> Self {
         self.allow_sandboxed_frames = true;
         self
+    }
+
+    /// With sandboxed frames, only these sites: hosts (`maps.example.com`) or every host
+    /// under one (`*.example.com`, not `example.com` itself). Turns sandboxed frames on.
+    pub fn with_frame_sites<I: IntoIterator<Item = S>, S: Into<String>>(mut self, sites: I) -> Self {
+        self.allow_sandboxed_frames = true;
+        self.frame_sites = Some(sites.into_iter().map(|s| s.into().trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect());
+        self
+    }
+
+    /// Whether a sandboxed frame may show `url`: an `https:` address, on a site of
+    /// [`Policy::frame_sites`] when there's a list. The runtime checks one from state the same way.
+    pub fn frame_src_allowed(&self, url: &str) -> bool {
+        let Some(host) = https_host(url) else { return false };
+        match &self.frame_sites {
+            None => true,
+            Some(sites) => sites.iter().any(|s| site_matches(s, &host)),
+        }
     }
 
     /// Whether frames go through [`Policy::allow_sandboxed_frames`]'s rules: `iframe` is
@@ -205,5 +256,20 @@ mod tests {
         assert!(p.frames_policed() && p.check_tag("iframe").is_err());
         // Trusted documents don't need it: their frames aren't blocked at all.
         assert!(!Policy::trusted().frames_policed());
+    }
+
+    #[test]
+    fn frame_sites_are_hosts_or_their_subdomains() {
+        let any = Policy::untrusted().with_sandboxed_frames();
+        assert!(any.frame_src_allowed("https://anything.org/x") && !any.frame_src_allowed("http://a.org") && !any.frame_src_allowed("javascript:x"));
+        let p = Policy::untrusted().with_frame_sites(["maps.example.com", "*.video.org"]);
+        assert!(p.frames_policed());
+        for ok in ["https://maps.example.com/", "HTTPS://Maps.Example.COM:8443/a?b", "https://a.video.org", "https://x.y.video.org/p#h", "https://maps.example.com."] {
+            assert!(p.frame_src_allowed(ok), "{ok}");
+        }
+        for bad in ["https://example.com", "https://video.org", "https://evilvideo.org", "https://maps.example.com@evil.com/", "https://evil.com/maps.example.com", "http://maps.example.com", "https://evil.com\\@maps.example.com", "https://"] {
+            assert!(!p.frame_src_allowed(bad), "{bad}");
+        }
+        assert_eq!(https_host("https://[::1]:80/"), Some("[::1]".into()));
     }
 }

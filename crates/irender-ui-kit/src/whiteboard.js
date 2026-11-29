@@ -44,7 +44,7 @@
     pen: "M4 20l4-1 11-11-3-3L5 16zM14 6l3 3", note: "M5 4h14v10l-6 6H5zM13 20v-6h6", rect: "M4 6h16v12H4z", ellipse: "M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z",
     arrow: "M5 19L19 5M10 5h9v9", text: "M5 6V4h14v2M12 4v16M9 20h6", undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
     trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", frame: "M7 3v18M17 3v18M3 7h18M3 17h18",
-    front: "M8 8h12v12H8zM4 16V4h12", back: "M4 4h12v12H4zM8 20h12V8", lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3", image: "M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4M15 9h.01", minus: "M5 12h14", plus: "M12 5v14M5 12h14", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+    front: "M8 8h12v12H8zM4 16V4h12", back: "M4 4h12v12H4zM8 20h12V8", lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3", image: "M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4M15 9h.01", straight: "M5 19L19 5", elbow: "M5 19v-7h14V5", curve: "M5 19C5 9 19 15 19 5", minus: "M5 12h14", plus: "M12 5v14M5 12h14", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   };
   const icon = (name) => s("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, s("path", { d: ICONS[name] }));
 
@@ -54,6 +54,8 @@
   let view = { x: -24, y: -24, zoom: 1 };
   if (cfg.bindView && isObj(api.state[cfg.bindView])) view = { x: 0, y: 0, zoom: 1, ...api.state[cfg.bindView] };
   let tool = cfg.readOnly ? "hand" : "select", color = cfg.colors[0], selected = new Set(), past = [], future = [];
+  // How new arrows go: straight, or with `route` `elbow` or `curve`.
+  let routeNow = "straight";
   const newId = () => `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   function commit(next, msg) {
     past.push(items());
@@ -118,15 +120,58 @@
     const from = find(it.from), to = find(it.to), mid = (s) => [s.x + s.w / 2, s.y + s.h / 2];
     const pin = (s, at) => (s && Array.isArray(at) && at.length === 2 ? [s.x + clamp(Number(at[0]) || 0, 0, 1) * s.w, s.y + clamp(Number(at[1]) || 0, 0, 1) * s.h] : null);
     const pa = pin(from, it.fromAt), pb = pin(to, it.toAt);
-    if (from) a = pa ?? edge(from, pb ?? (to ? mid(to) : b));
-    if (to) b = pb ?? edge(to, pa ?? (from ? mid(from) : a));
+    // An elbow leaves from the middle of the side facing the other end.
+    const meet = it.route === "elbow" ? sideMid : edge;
+    if (from) a = pa ?? meet(from, pb ?? (to ? mid(to) : b));
+    if (to) b = pb ?? meet(to, pa ?? (from ? mid(from) : a));
     return [a, b];
+  }
+  function sideMid(it, to) {
+    const cx = it.x + it.w / 2, cy = it.y + it.h / 2, dx = to[0] - cx, dy = to[1] - cy;
+    return Math.abs(dx) / (it.w || 1) >= Math.abs(dy) / (it.h || 1) ? [dx >= 0 ? it.x + it.w : it.x, cy] : [cx, dy >= 0 ? it.y + it.h : it.y];
+  }
+  // The way out of a shape at a point on its edge, or null for an end that's free.
+  function outward(id, p, list) {
+    const it = id == null ? null : list.find((i) => String(i.id) === String(id) && JOINS.has(i.type));
+    if (!it) return null;
+    const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+    if (it.type !== "ellipse") {
+      if (Math.abs(p[0] - it.x) < 0.5) return [-1, 0];
+      if (Math.abs(p[0] - it.x - it.w) < 0.5) return [1, 0];
+      if (Math.abs(p[1] - it.y) < 0.5) return [0, -1];
+      if (Math.abs(p[1] - it.y - it.h) < 0.5) return [0, 1];
+    }
+    const d = Math.hypot(p[0] - cx, p[1] - cy) || 1;
+    return [(p[0] - cx) / d, (p[1] - cy) / d];
+  }
+  // An arrow's line: straight, with right-angled turns (`elbow`), or a curve, leaving and
+  // meeting joined shapes square to their edge. Its path, the points it passes near (for
+  // its box) and the way it points at the end.
+  function route(it, list = items()) {
+    const [a, b] = ends(it, list), dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    const na = outward(it.from, a, list), nb = outward(it.to, b, list);
+    if (it.route === "curve") {
+      const k = Math.max(30, len * 0.4), u = [dx / len, dy / len];
+      const c1 = [a[0] + (na ?? u)[0] * k, a[1] + (na ?? u)[1] * k], c2 = [b[0] - (nb ? -nb[0] : u[0]) * k, b[1] - (nb ? -nb[1] : u[1]) * k];
+      return { d: `M${a[0]} ${a[1]}C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${b[0]} ${b[1]}`, pts: [a, c1, c2, b], angle: Math.atan2(b[1] - c2[1], b[0] - c2[0]) };
+    }
+    if (it.route === "elbow") {
+      // Out of each shape a little first, then across and along.
+      const across = (n) => (n ? Math.abs(n[0]) >= Math.abs(n[1]) : Math.abs(dx) >= Math.abs(dy));
+      const ha = across(na), hb = nb ? across(nb) : ha;
+      const p1 = na ? [a[0] + na[0] * 16, a[1] + na[1] * 16] : a, p2 = nb ? [b[0] + nb[0] * 16, b[1] + nb[1] * 16] : b;
+      const mid = ha === hb ? (ha ? [[(p1[0] + p2[0]) / 2, p1[1]], [(p1[0] + p2[0]) / 2, p2[1]]] : [[p1[0], (p1[1] + p2[1]) / 2], [p2[0], (p1[1] + p2[1]) / 2]]) : [ha ? [p2[0], p1[1]] : [p1[0], p2[1]]];
+      const pts = [a, p1, ...mid, p2, b].filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 0.01);
+      const last = pts.length > 1 ? pts[pts.length - 2] : a;
+      return { d: `M${pts.map((p) => `${p[0]} ${p[1]}`).join("L")}`, pts, angle: Math.atan2(b[1] - last[1], b[0] - last[0]) };
+    }
+    return { d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, pts: [a, b], angle: Math.atan2(dy, dx) };
   }
   // An item's box, in board units.
   function box(it) {
-    if (it.type === "arrow" && (it.from != null || it.to != null)) {
-      const [[x1, y1], [x2, y2]] = ends(it);
-      return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+    if (it.type === "arrow" && (it.from != null || it.to != null || it.route === "elbow" || it.route === "curve")) {
+      const pts = route(it).pts, xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
     }
     if (it.type === "pen" || it.type === "arrow") {
       const pts = it.points ?? [];
@@ -186,12 +231,12 @@
       g.append(s("path", { d: smooth(it.points ?? []), fill: "none", stroke: "transparent", "stroke-width": 14 }));
     } else if (it.type === "arrow") {
       // On the board itself, so joined ends can come from their shapes.
-      const [[x1, y1], [x2, y2]] = ends(it);
-      const a = Math.atan2(y2 - y1, x2 - x1), head = 14;
+      const [, [x2, y2]] = ends(it), r = route(it), a = r.angle, head = 14;
       const tip = (t) => `${x2 - head * Math.cos(a + t)} ${y2 - head * Math.sin(a + t)}`;
       if (it.from != null || it.to != null) g.setAttribute("data-joined", "");
-      g.append(s("path", { d: `M${x1} ${y1}L${x2} ${y2}M${tip(0.45)}L${x2} ${y2}L${tip(-0.45)}`, fill: "none", stroke: c, "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-      g.append(s("path", { d: `M${x1} ${y1}L${x2} ${y2}`, stroke: "transparent", "stroke-width": 14 }));
+      if (it.route === "elbow" || it.route === "curve") g.setAttribute("data-route", it.route);
+      g.append(s("path", { d: `${r.d}M${tip(0.45)}L${x2} ${y2}L${tip(-0.45)}`, fill: "none", stroke: c, "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+      g.append(s("path", { d: r.d, fill: "none", stroke: "transparent", "stroke-width": 14 }));
     } else if (it.type === "rect") {
       g.append(s("rect", { x: it.x, y: it.y, width: Math.max(1, it.w), height: Math.max(1, it.h), rx: 6, fill: it.fill ?? "transparent", stroke: c, "stroke-width": 3 }));
     } else if (it.type === "ellipse") {
@@ -283,6 +328,15 @@
         sw.style.setProperty("background", c);
         parts.push(h("button", { type: "button", "data-wb-color": c, "aria-pressed": color === c ? "true" : "false", "aria-label": L("Colour {c}", { c }), title: c, onclick: () => pickColor(c) }, sw));
       }
+      // How arrows go: the selected ones', or new ones' with the Arrow tool.
+      // Labels: "Straight", "Elbow", "Curve"
+      const arrows = items().filter((i) => selected.has(String(i.id)) && i.type === "arrow");
+      if (arrows.length || tool === "arrow") {
+        parts.push(h("span", { "data-wb-sep": true }));
+        const now = arrows.length ? arrows.every((i) => (i.route ?? "straight") === (arrows[0].route ?? "straight")) && (arrows[0].route ?? "straight") : routeNow;
+        for (const [r, name] of [["straight", "Straight"], ["elbow", "Elbow"], ["curve", "Curve"]])
+          parts.push(h("button", { type: "button", "data-wb-route": r, "aria-pressed": now === r ? "true" : "false", "aria-label": L(name), title: L(name), onclick: () => pickRoute(r) }, icon(r)));
+      }
       parts.push(h("span", { "data-wb-sep": true }));
       parts.push(h("button", { type: "button", "aria-label": L("Undo"), title: L("Undo (⌘Z)"), disabled: past.length ? null : true, onclick: undo }, icon("undo")));
       parts.push(h("button", { type: "button", "aria-label": L("Redo"), title: L("Redo (⇧⌘Z)"), disabled: future.length ? null : true, onclick: redo }, icon("redo")));
@@ -314,6 +368,15 @@
     el.setAttribute("data-tool", t);
     drawBar();
     say(L(TOOLS[t][0]));
+  }
+  // Labels: "Arrows {route}"
+  function pickRoute(r) {
+    routeNow = r;
+    const ids = items().filter((i) => selected.has(String(i.id)) && i.type === "arrow" && !i.locked);
+    if (ids.length) {
+      const on = new Set(ids.map((i) => String(i.id)));
+      commit(items().map((i) => (on.has(String(i.id)) ? (r === "straight" ? (({ route: _, ...rest }) => rest)(i) : { ...i, route: r }) : i)), L("Arrows {route}", { route: L(r === "elbow" ? "Elbow" : r === "curve" ? "Curve" : "Straight") }));
+    } else drawBar();
   }
   function pickColor(c) {
     color = c;
@@ -352,6 +415,7 @@
   const hitItem = (target) => target.closest?.("[data-wb-item]")?.getAttribute("data-wb-item") ?? null;
   stage.addEventListener("pointerdown", (e) => {
     if (editing) finishEdit();
+    if (joining) stopJoin();
     stage.focus({ preventScroll: true });
     pointers.set(e.pointerId, local(e));
     try {
@@ -511,10 +575,11 @@
     const dragged = Math.hypot(p1.x - p0.x, p1.y - p0.y) * view.zoom > 6;
     const id = preview ? "sketch" : newId();
     if (type === "arrow") {
-      if (!dragged) return preview ? null : { id, type, x: 0, y: 0, points: [[p0.x, p0.y], [p0.x + 120, p0.y]], color };
+      const way = routeNow === "straight" ? {} : { route: routeNow };
+      if (!dragged) return preview ? null : { id, type, x: 0, y: 0, points: [[p0.x, p0.y], [p0.x + 120, p0.y]], color, ...way };
       // Started or ended on a shape, that end is joined to it (not both to one).
       const from = shapeAt(p0), to = shapeAt(p1);
-      const it = { id, type, x: 0, y: 0, points: [[p0.x, p0.y], [p1.x, p1.y]], color };
+      const it = { id, type, x: 0, y: 0, points: [[p0.x, p0.y], [p1.x, p1.y]], color, ...way };
       if (from) it.from = from.id;
       if (to && String(to.id) !== String(from?.id)) it.to = to.id;
       // Let go near an edge, an end is pinned there.
@@ -639,6 +704,55 @@
     editor = null;
     ed.remove();
     if (it && text !== (it.text ?? "")) commit(items().map((i) => (String(i.id) === id ? { ...i, text } : i)), L("Text changed"));
+  }
+
+  // ---- joining an arrow's end from the keys: Enter on an arrow (Shift: its tail), then
+  // Tab or the arrows go through the shapes nearest first, Enter joins, Delete lets go,
+  // Escape stops.
+  let joining = null;
+  // Labels: "Joining the arrow's {end}: Tab picks a shape, Enter joins it, Delete lets it go, Escape stops", "head", "tail", "Nothing to join", "Stopped"
+  function startJoin(id, which) {
+    const it = items().find((i) => String(i.id) === id);
+    if (!it || it.type !== "arrow" || it.locked || cfg.readOnly) return;
+    const [a, b] = ends(it), at = which === "from" ? a : b, other = which === "from" ? it.to : it.from;
+    const near = (sh) => Math.hypot(sh.x + sh.w / 2 - at[0], sh.y + sh.h / 2 - at[1]);
+    const shapes = items().filter((i) => JOINS.has(i.type) && String(i.id) !== String(other)).sort((x, y) => near(x) - near(y));
+    joining = { id, which, shapes, n: Math.max(-1, shapes.findIndex((sh) => String(sh.id) === String(it[which]))) };
+    overEnd = joining.shapes[joining.n] ?? null;
+    drawSelection();
+    say(L("Joining the arrow's {end}: Tab picks a shape, Enter joins it, Delete lets it go, Escape stops", { end: L(which === "from" ? "tail" : "head") }));
+  }
+  function stopJoin() {
+    joining = null;
+    overEnd = null;
+    drawSelection();
+  }
+  // The end joined to `target` (where the line meets it), or let go where it is.
+  function setEnd(id, which, target) {
+    const it = items().find((i) => String(i.id) === id);
+    if (!it) return;
+    const [a, b] = ends(it), { [which]: _, [`${which}At`]: __, ...rest } = it;
+    const next = { ...rest, x: 0, y: 0, points: [a, b].map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) };
+    if (target) next[which] = target.id;
+    commit(items().map((i) => (String(i.id) === id ? next : i)), target ? L("Arrow joined to {name}", { name: target.text || L(KIND[target.type]) }) : L("Arrow end let go"));
+  }
+  function joinKey(e) {
+    const j = joining, step = { Tab: e.shiftKey ? -1 : 1, ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    e.preventDefault();
+    if (step) {
+      if (!j.shapes.length) return say(L("Nothing to join"));
+      j.n = j.n < 0 ? (step > 0 ? 0 : j.shapes.length - 1) : (j.n + step + j.shapes.length) % j.shapes.length;
+      overEnd = j.shapes[j.n];
+      drawSelection();
+      return say(L("{name}, {n} of {total}", { name: named(overEnd), n: j.n + 1, total: j.shapes.length }));
+    }
+    if (e.key === "Enter") {
+      const target = j.shapes[j.n];
+      stopJoin();
+      return target ? setEnd(j.id, j.which, target) : undefined;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") return stopJoin(), setEnd(j.id, j.which, null);
+    if (e.key === "Escape") return stopJoin(), say(L("Stopped"));
   }
 
   // ---- the keys
@@ -776,6 +890,7 @@
   stage.addEventListener("keydown", (e) => {
     if (e.target !== stage) return;
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    if (joining && !mod) return joinKey(e);
     if (e.key === " ") {
       e.preventDefault();
       space = true;
@@ -825,6 +940,7 @@
         e.preventDefault();
         return edit(id);
       }
+      if (it?.type === "arrow" && !cfg.readOnly) return e.preventDefault(), startJoin(id, e.shiftKey ? "from" : "to");
     }
     // Tab goes along the items while one's selected (Escape first lets Tab leave).
     if (e.key === "Tab" && selected.size) {

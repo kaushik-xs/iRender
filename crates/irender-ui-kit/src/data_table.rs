@@ -1844,10 +1844,10 @@ impl Component for DataTable {
         if virtual_ {
             pad(cx, "top")?;
         }
-        let mut body = Element::new("tbody");
-        body.attr("data-dt-body", true);
         // The behaviour supplies a listed table's rows, so its own `items` stay empty.
         let none = Val::Lit(Json::Array(Vec::new()));
+        let mut body = Element::new("tbody");
+        body.attr("data-dt-body", true);
         if listed {
             let key = cond(bin(BinOp::Ne, row_path(&row_key), Expr::Lit(Json::Null)), row_path(&row_key), Expr::Path(vec![ROW_INDEX.into()]));
             let key = cx.item_val_js(&expr_val(key), ROW, ROW_INDEX);
@@ -2153,7 +2153,8 @@ fn filter_control(cx: &mut RenderCx<'_>, node: &Node, id: &Val, c: &Column, loca
 }
 
 /// One cell: the column's template, a shorthand (`badge`, `progress`, `sparkline`),
-/// or the value as text, which the browser formats when the column has a `format`.
+/// or the value as text, which the browser formats when the column has a `format` (and
+/// the server, close to how it will).
 fn cell(cx: &mut RenderCx<'_>, table: &Node, c: &Column) -> Result<(), RenderError> {
     let mut td = Element::new("td");
     td.attr("data-dt-col", c.key.clone());
@@ -2199,10 +2200,22 @@ fn cell(cx: &mut RenderCx<'_>, table: &Node, c: &Column) -> Result<(), RenderErr
             }
             text.attr("data-dt-wait", expr_val(cond(waiting, Expr::Lit(json!(true)), Expr::Lit(json!(false)))));
         }
-        if c.format.is_some() || c.edit.as_ref().is_some_and(|e| e["type"] == "select") {
+        let choices = c.edit.as_ref().filter(|e| e["type"] == "select").and_then(|e| e["options"].as_array().cloned());
+        if c.format.is_some() || choices.is_some() {
             text.attr("data-dt-fmt", true);
         }
         text.text(v.clone());
+        // Written formatted on the server too, close to the browser's (which formats it again).
+        if c.format.is_some() || choices.is_some() {
+            let (format, currency, decimals, locale) = (c.format.clone(), c.currency.clone(), c.decimals, crate::locale(cx, table));
+            text.text_shown(move |v| {
+                if let Some(label) = choices.as_deref().and_then(|o| crate::numfmt::choice_label(v, o)) {
+                    return Some(label);
+                }
+                let f = crate::numfmt::NumFormat { format: format.as_deref()?, currency: currency.as_deref(), decimals, locale: locale.as_deref() };
+                crate::numfmt::format(v, &f)
+            });
+        }
     }
     if c.tree {
         td.attr("data-dt-tree", true);

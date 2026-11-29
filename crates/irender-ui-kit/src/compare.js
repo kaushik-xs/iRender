@@ -4,7 +4,7 @@
 // the divider covers it, and with `hover` lets a mouse move the divider without pressing.
 // With `mode: fade` the second picture fades in over the first instead (CSS, from `--pos`).
 // With three or four pictures, or `zoom`, dragging is this script's: the nearest divider
-// moves, and once zoomed, a drag away from the dividers moves the view.
+// moves, and once zoomed, a drag away from the dividers (or Shift and an arrow) moves the view.
 (window.__irenderBehaviors ||= {})["ui-compare-slider"] = (el, api) => {
   const cfg = api.config, K = window.__irenderKit, L = (t, v) => window.__irender.label(t, v);
   const frame = el.querySelector("[data-cmp-frame]"), inputs = [...frame.querySelectorAll(":scope > input")];
@@ -107,8 +107,19 @@
       const r = frame.getBoundingClientRect();
       zoomTo(zoom.s > 1 ? 1 : Math.min(2, most), e.clientX - r.left, e.clientY - r.top);
     });
+    // Zoomed, Shift and an arrow move the view a tenth of the frame (the arrows alone move the divider).
+    const PAN = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
     for (const input of inputs) {
       input.addEventListener("keydown", (e) => {
+        if (e.shiftKey && PAN[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (zoom.s <= 1) return;
+          e.preventDefault();
+          const r = frame.getBoundingClientRect(), [dx, dy] = PAN[e.key];
+          zoom.x += dx * r.width * 0.1;
+          zoom.y += dy * r.height * 0.1;
+          place();
+          return;
+        }
         const k = e.key === "+" || e.key === "=" ? 1.5 : e.key === "-" || e.key === "_" ? 1 / 1.5 : e.key === "0" ? 0 : null;
         if (k === null || e.ctrlKey || e.metaKey || e.altKey) return;
         e.preventDefault();

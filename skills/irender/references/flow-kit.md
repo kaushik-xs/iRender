@@ -173,7 +173,7 @@ A template's `style` styles the path. Its children are the label, which sits at 
 | prop | |
 |---|---|
 | `nodes`, `edges` | Arrays in React Flow's shape. From state, the browser rebuilds them whenever they change, keyed by id: a node that stays keeps its DOM, including input values and the state of the components inside it. The server places each node where it's saved (in its container, by `nodeOrigin`), and draws each edge as a straight line between its nodes' middles (by `width` and `height`, else 150 by 40), so a page without the script still shows the graph; the script routes them properly. With `layout: layered` the server leaves the edges to it. |
-| `layout` | `layered` places the top-level nodes in ranks along `direction`, ignoring their positions; the layout also updates when the nodes or their sizes change. Groups of nodes that don't connect to each other are packed into rows, largest first. Default: use `position`. |
+| `layout` | `layered` places the top-level nodes in ranks along `direction`, ignoring their positions; the layout also updates when the nodes or their sizes change. Groups of nodes that don't connect to each other are packed into rows, largest first. An edge that skips ranks gets a lane of its own: a narrow stand-in in each rank it passes, ordered and placed with the nodes there, and the edge drawn through them in its own way (curves, steps or straight), so it goes round the nodes in between; once either end is dragged it's routed on its own again. Default: use `position`. |
 | `direction` | `LR` (default), `TB`, `RL` or `BT`. |
 | `nodeGap`, `rankGap` | Layout spacing (40, 80). |
 | `nodeOrigin` | Which point of the node `position` names: `[0, 0]` top left (default), `[0.5, 0]` top centre, … |
@@ -279,7 +279,7 @@ The kit makes every edit itself and writes the result to `bindNodes` / `bindEdge
           - { type: ui-dialog-close, props: { label: Cancel, variant: outline }, on: { click: { action: call, name: flow.cancel, args: { flow: wf } } } }
           - { type: ui-dialog-close, props: { label: Delete, variant: destructive }, on: { click: { action: call, name: flow.delete, args: { flow: wf } } } }
   ```
-- **Adding:** `ui-flow-item` takes a `node` (`{ type, data }`, and an `id` to keep). Dragging it onto the flow adds the node where it's dropped (on a touch screen, hold it still for a moment first, then drag); clicking it, or pressing Enter or Space, adds it in the middle of the view. Its `flow` is the flow's element id. It can be left out when the item is inside the flow, or the page has one flow. New ids are the type in snake_case plus a number, such as `step_3` or `service_call_1`.
+- **Adding:** `ui-flow-item` takes a `node` (`{ type, data }`, and an `id` to keep). Dragging it onto the flow adds the node where it's dropped (on a touch screen, hold it still for a moment first, then drag); clicking it, or pressing Enter or Space, adds it in the middle of the view. Its `flow` is the flow's element id. It can be left out when the item is inside the flow, or the page has one flow. New ids are the type in snake_case plus a number, such as `step_3` or `service_call_1`; `idPattern` makes them another way, from `{type}`, `{n}` (the first number free) and `{uuid}` (a random UUID), e.g. `idPattern: "{type}-{uuid}"` for an app whose ids are UUIDs. It needs `{n}` or `{uuid}`, and covers nodes added, dropped from a connection and pasted (named by their type then, not their original's id).
 
 ### Commands
 

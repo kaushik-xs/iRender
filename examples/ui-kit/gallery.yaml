@@ -91,6 +91,8 @@ state:
   qbDates: { op: and, rules: [ { field: due, operator: after, valueField: sent }, { field: total, operator: gt, value: 100 } ] }
   dfDecisions: []
   dfResult: null
+  dfWords: null
+  vlContacts: [ { id: c0, name: Aarav, letter: A }, { id: c1, name: Abel, letter: A }, { id: c2, name: Ada, letter: A }, { id: c3, name: Aisha, letter: A }, { id: c4, name: Alma, letter: A }, { id: c5, name: Amir, letter: A }, { id: c6, name: Ana, letter: A }, { id: c7, name: Arjun, letter: A }, { id: c8, name: Beatriz, letter: B }, { id: c9, name: Ben, letter: B }, { id: c10, name: Bianca, letter: B }, { id: c11, name: Bo, letter: B }, { id: c12, name: Carla, letter: C }, { id: c13, name: Chen, letter: C }, { id: c14, name: Chloe, letter: C }, { id: c15, name: Dara, letter: D }, { id: c16, name: Davi, letter: D }, { id: c17, name: Diego, letter: D }, { id: c18, name: Elif, letter: E }, { id: c19, name: Ella, letter: E }, { id: c20, name: Emil, letter: E }, { id: c21, name: Esra, letter: E }, { id: c22, name: Farah, letter: F }, { id: c23, name: Felix, letter: F }, { id: c24, name: Fiona, letter: F }, { id: c25, name: Gael, letter: G }, { id: c26, name: Grace, letter: G }, { id: c27, name: Hana, letter: H }, { id: c28, name: Hugo, letter: H }, { id: c29, name: Ines, letter: I }, { id: c30, name: Ivan, letter: I }, { id: c31, name: Jun, letter: J }, { id: c32, name: Kai, letter: K }, { id: c33, name: Lea, letter: L }, { id: c34, name: Lina, letter: L }, { id: c35, name: Luca, letter: L }, { id: c36, name: Maya, letter: M }, { id: c37, name: Mei, letter: M }, { id: c38, name: Nia, letter: N }, { id: c39, name: Noah, letter: N }, { id: c40, name: Omar, letter: O }, { id: c41, name: Priya, letter: P }, { id: c42, name: Ravi, letter: R }, { id: c43, name: Rosa, letter: R }, { id: c44, name: Sara, letter: S }, { id: c45, name: Tomas, letter: T }, { id: c46, name: Yara, letter: Y }, { id: c47, name: Zoe, letter: Z } ]
   sgPic: null
   crPic: null
   cdText: "https://example.com"
@@ -303,6 +305,8 @@ state:
     - { id: o2, label: Setting up, children: [ { id: o21, label: Install } ] }
     - { id: o3, label: First steps }
     - { id: o4, label: Going further }
+  outlineLater:
+    - { id: o5, label: Appendix, children: [ { id: o51, label: Glossary } ] }
   priorities:
     - { id: p1, label: Fix the checkout timeout, owner: Asha, tone: danger }
     - { id: p2, label: Ship the new onboarding, owner: Ravi, tone: primary }
@@ -1651,8 +1655,12 @@ root:
                     - type: stack
                       props: { gap: 8 }
                       children:
-                        - { type: ui-label, props: { text: "An outline, items inside items: drag right to put one inside, left to take it out; picked up, → and ←" } }
-                        - { type: ui-sortable-list, props: { bind: outline, childrenField: children, numbered: true, label: Outline } }
+                        - { type: ui-label, props: { text: "An outline, items inside items: drag right to put one inside, left to take it out; picked up, → and ←. It shares a group with Later: drag across, or Shift and → / ←" } }
+                        - type: element
+                          style: { display: grid, grid-template-columns: "1fr 1fr", gap: 12 }
+                          children:
+                            - { type: ui-sortable-list, props: { bind: outline, group: chapters, childrenField: children, numbered: true, label: Outline } }
+                            - { type: ui-sortable-list, props: { bind: outlineLater, group: chapters, childrenField: children, label: Later, emptyText: Nothing for later } }
                 - { type: if, props: { when: "{{ api.sortable_list.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.sortable_list }}", as: c }
@@ -2247,6 +2255,13 @@ root:
                       style: { height: 88px, display: grid, place-items: center, border: 1px solid $color.border, border-radius: $radius.md, background: $color.subtle }
                       children:
                         - { type: text, props: { value: "Card {{ item }}" } }
+                - type: ui-text
+                  props: { variant: muted, text: "groupBy: letter keeps the letter of the names at the top over them, and starts each letter with a heading." }
+                - type: ui-virtual-list
+                  props: { items: "{{ vlContacts }}", height: 280, itemHeight: 40, groupBy: letter, label: Contacts }
+                  style: { max-width: 520 }
+                  children:
+                    - { type: element, style: { padding: 10px 14px, border-bottom: 1px solid $color.border }, children: [ { type: text, props: { value: "{{ item.name }}" } } ] }
                 - { type: if, props: { when: "{{ api.virtual_list.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.virtual_list }}", as: c }
@@ -2758,6 +2773,11 @@ root:
                       children:
                         - { type: ui-label, props: { text: "In working hours only (Monday to Friday, 9 to 5)" } }
                         - { type: ui-countdown, props: { to: +3d, warn: 4h, workdays: true, hours: "09:00-17:00", label: Resolution due } }
+                    - type: stack
+                      props: { gap: 6 }
+                      children:
+                        - { type: ui-label, props: { text: "With a lunch hour, on the support desk's clock in Kolkata" } }
+                        - { type: ui-countdown, props: { to: +3d, warn: 4h, workdays: true, hours: "09:30-13:00, 14:00-18:00", timeZone: Asia/Kolkata, label: First reply due } }
                 - { type: ui-countdown, props: { to: +12d 5h 42m, variant: tiles, label: Launch } }
                 - { type: if, props: { when: "{{ api.countdown.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
@@ -2865,7 +2885,7 @@ root:
                       props:
                         zoom: true
                         bindZoom: compareZoom
-                        caption: "Three pictures and zoom: ⌘ or Ctrl and the wheel, a pinch, a double click or + and −; drag to move about. compareZoom = {{ compareZoom }}"
+                        caption: "Three pictures and zoom: ⌘ or Ctrl and the wheel, a pinch, a double click or + and −; drag, or Shift and the arrows, to move about. compareZoom = {{ compareZoom }}"
                         pictures:
                           - { src: blocks/media/wall-before.svg, alt: A damp and cracked wall, label: Before }
                           - { src: blocks/media/wall-during.svg, alt: The wall being plastered, a ladder against it, label: During }
@@ -2937,6 +2957,9 @@ root:
                   props: { variant: muted, text: "A running total (show: running) and a calculated value (calc: the cell's sums by field, and its count of rows)." }
                 - { type: ui-pivot, props: { rows: "{{ pvRows }}", fields: [ { field: region, label: Region }, { field: rep, label: Person } ], down: [region, rep], values: [ { field: amount, label: Amount, decimals: 0 }, { field: amount, label: So far, show: running, decimals: 0 }, { label: Per sale, calc: "{{ sum.amount / count }}", decimals: 0 } ] } }
                 - { type: ui-text, props: { variant: muted, text: "{{ pvCell == null ? 'Click a cell for the rows behind it.' : pvCell.rows.length + ' rows behind that cell' }}" } }
+                - type: ui-text
+                  props: { variant: muted, text: "Sales grouped by their size (bins: [0, 100, 250]), with the cell's largest and average sale (calc: max.amount, avg.amount)." }
+                - { type: ui-pivot, props: { rows: "{{ pvRows }}", fields: [ { field: amount, label: Sale, bins: [0, 100, 250] }, { field: region, label: Region } ], down: [amount], across: [region], values: [ { agg: count, label: Sales }, { label: Largest, calc: "max.amount", decimals: 0 }, { label: Average, calc: "avg.amount", decimals: 0 } ] } }
                 - { type: if, props: { when: "{{ api.pivot.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.pivot }}", as: c }
@@ -2955,6 +2978,8 @@ root:
                   children: *head
                 - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
                 - { type: ui-scheduler, props: { resources: "{{ shRows }}", events: "{{ shEvents }}", bindEvents: shEvents, bindDate: shDay, from: "08:00", to: "18:00", creatable: true, rowLabel: Room, now: "2026-11-23T10:10" } }
+                - { type: ui-text, props: { text: "The same bookings by the week, with `seriesMoves: series` (moving one stand-up moves them all) and `deletable` (Delete takes a booking out, or one day of the stand-up).", variant: muted } }
+                - { type: ui-scheduler, props: { resources: "{{ shRows }}", events: "{{ shEvents }}", bindEvents: shEvents, bindDate: shDay, view: week, seriesMoves: series, deletable: true, rowLabel: Room, now: "2026-11-23T10:10" } }
                 - { type: if, props: { when: "{{ api.scheduler.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.scheduler }}", as: c }
@@ -3026,6 +3051,10 @@ root:
                   props: { variant: muted, text: "review: each change accepted or rejected (or all at once); dfResult is the earlier text with the accepted changes." }
                 - { type: ui-diff, props: { title: terms.md, review: true, bindDecisions: dfDecisions, bindResult: dfResult, view: unified, before: "Delivery in 5 days.\nFree over 50.\nReturns within 14 days.", after: "Delivery in 3 days.\nFree over 50.\nReturns within 30 days.\nGift wrap on request." } }
                 - { type: ui-code-block, props: { code: "{{ dfResult }}" } }
+                - type: ui-text
+                  props: { variant: muted, text: "reviewBy: words: each run of changed words in a line is its own change." }
+                - { type: ui-diff, props: { title: terms.md, review: true, reviewBy: words, bindResult: dfWords, before: "Delivery in 5 days, by post.\nReturns within 14 days.", after: "Delivery in 3 days, by courier.\nReturns within 30 days." } }
+                - { type: ui-code-block, props: { code: "{{ dfWords }}" } }
                 - { type: if, props: { when: "{{ api.diff.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.diff }}", as: c }

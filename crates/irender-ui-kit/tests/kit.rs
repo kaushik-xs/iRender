@@ -1181,6 +1181,29 @@ fn data_table_renders_rows_sorted_and_paged_on_the_server() {
 }
 
 #[test]
+fn data_table_formats_cells_on_the_server() {
+    let rows = json!([{ "n": 1234.5, "p": 0.125, "d": "2026-03-04", "s": "a" }]);
+    let cols = json!([
+        { "field": "n", "format": "currency", "currency": "EUR" },
+        { "field": "p", "format": "percent", "decimals": 1 },
+        { "field": "d", "format": "date" },
+        { "field": "s", "edit": "select", "options": [{ "value": "a", "label": "Open" }] }
+    ]);
+    let body = render_with(json!({ "type": "ui-data-table", "props": { "rows": "{{ rows }}", "columns": cols, "locale": "en-US" } }), json!({ "rows": rows }), json!({})).unwrap().body;
+    assert!(body.contains("data-dt-fmt>€1,234.50</td>"), "{body}");
+    assert!(body.contains(">12.5%<"), "{body}");
+    assert!(body.contains(">Mar 4, 2026<"), "{body}");
+    assert!(body.contains(">Open<"), "{body}");
+    // In German, with the marks the browser would use.
+    let body = render_with(json!({ "type": "ui-data-table", "props": { "rows": "{{ rows }}", "columns": cols, "locale": "de-DE" } }), json!({ "rows": rows }), json!({})).unwrap().body;
+    assert!(body.contains("1.234,50\u{a0}€"), "{body}");
+    assert!(body.contains(">04.03.2026<"), "{body}");
+    // Without a locale the browser uses its own, so the values wait for it; a choice's label doesn't.
+    let body = render_with(json!({ "type": "ui-data-table", "props": { "rows": "{{ rows }}", "columns": cols } }), json!({ "rows": rows }), json!({})).unwrap().body;
+    assert!(body.contains("data-dt-fmt>1234.5</td>") && body.contains(">Open<"), "{body}");
+}
+
+#[test]
 fn data_table_virtual_and_remote_structure() {
     // A virtual table: its rows are a keyed list the behaviour fills, between spacers.
     let rows: Vec<Json> = (0..100).map(|i| json!({ "id": i })).collect();
@@ -1511,15 +1534,22 @@ fn countdown_structure_and_mistakes() {
 
     // Working time: the hours as minutes into the day; mistakes said at render.
     let hours = plain(&render_with(json!({ "type": "ui-countdown", "props": { "to": "+1d", "workdays": [1, 2, 3], "hours": "9:00 – 17:30", "holidays": ["2026-12-25"] } }), json!({}), json!({})).unwrap().body);
-    assert!(hours.contains("&quot;hours&quot;:[540,1050]") && hours.contains("&quot;workdays&quot;:[1,2,3]") && hours.contains("&quot;holidays&quot;:[&quot;2026-12-25&quot;]"), "{hours}");
+    assert!(hours.contains("&quot;hours&quot;:[[540,1050]]") && hours.contains("&quot;workdays&quot;:[1,2,3]") && hours.contains("&quot;holidays&quot;:[&quot;2026-12-25&quot;]"), "{hours}");
     for h in ["17:00-17:00", "9-17", "09:60-10:00", "25:00-26:00"] {
         assert!(err(json!({ "to": "+1h", "hours": h })).contains("`hours` must be a start and an end"), "{h}");
     }
     // A night shift ends the next day; hours by weekday name or number.
     let night = |h: Json| plain(&render_with(json!({ "type": "ui-countdown", "props": { "to": "+1d", "hours": h } }), json!({}), json!({})).unwrap().body);
-    assert!(night(json!("22:00-06:00")).contains("&quot;hours&quot;:[1320,1800]"));
-    assert!(night(json!({ "Mon": "09:00-17:00", "6": "10:00-14:00" })).contains("&quot;hours&quot;:{&quot;1&quot;:[540,1020],&quot;6&quot;:[600,840]}"));
+    assert!(night(json!("22:00-06:00")).contains("&quot;hours&quot;:[[1320,1800]]"));
+    assert!(night(json!({ "Mon": "09:00-17:00", "6": "10:00-14:00" })).contains("&quot;hours&quot;:{&quot;1&quot;:[[540,1020]],&quot;6&quot;:[[600,840]]}"));
     assert!(err(json!({ "to": "+1h", "hours": { "funday": "09:00-17:00" } })).contains("takes `sun` to `sat`"));
+    // Several stretches a day, in order; and a zone of its own.
+    assert!(night(json!("09:00-12:30, 13:30-17:30")).contains("&quot;hours&quot;:[[540,750],[810,1050]]"));
+    assert!(night(json!(["09:00-12:30", "13:30-17:30"])).contains("&quot;hours&quot;:[[540,750],[810,1050]]"));
+    assert!(err(json!({ "to": "+1h", "hours": "13:00-17:00, 09:00-12:00" })).contains("go in order through the day"));
+    assert!(err(json!({ "to": "+1h", "hours": "22:00-06:00, 07:00-08:00" })).contains("go in order through the day"));
+    assert!(err(json!({ "to": "+1h", "timeZone": "Not a zone" })).contains("`timeZone` is a time zone's name"));
+    assert!(plain(&render_with(json!({ "type": "ui-countdown", "props": { "to": "+1d", "timeZone": "Asia/Kolkata" } }), json!({}), json!({})).unwrap().body).contains("&quot;timeZone&quot;:&quot;Asia/Kolkata&quot;"));
     assert!(err(json!({ "to": "+1h", "workdays": [1, 7] })).contains("`workdays` must be `true` or weekdays"));
     assert!(err(json!({ "to": "+1h", "holidays": "2026-12-25" })).contains("`holidays` must be a list of dates"));
 }
@@ -1566,7 +1596,17 @@ fn iframe_structure_and_mistakes() {
     let refused = |props: Json| render(json!({ "type": "ui-iframe", "props": props })).unwrap_err();
     assert!(refused(json!({ "src": "http://example.com" })).contains("`src` is an `https:` address"));
     assert!(refused(json!({ "src": "/local" })).contains("`src` is an `https:` address"));
-    assert!(refused(json!({ "src": "{{ url }}" })).contains("not one from state"));
+    // From state: drawn while it's allowed, left out while it isn't; marked for the runtime to check again.
+    let live = render(json!({ "type": "ui-iframe", "props": { "src": "{{ url }}" } })).unwrap();
+    assert!(live.contains(r#"<iframe src="https://example.com" "#) && live.contains(r#" data-i-frame="*""#), "{live}");
+    let bad = |url: &str| {
+        let ir = untrusted.load(&json!({ "version": 1, "state": { "url": url }, "root": { "type": "ui-iframe", "props": { "src": "{{ url }}" } } }).to_string(), Format::Json).unwrap();
+        plain(&untrusted.render(&ir, &json!({})).unwrap().body)
+    };
+    for url in ["http://example.com", "javascript:alert(1)", "/local"] {
+        let b = bad(url);
+        assert!(b.contains("<iframe title=") && !b.contains(" src=") && b.contains(r#"data-i-frame="*""#), "{url}: {b}");
+    }
     assert!(refused(json!({ "src": "https://example.com", "sandbox": false })).contains("`sandbox: false` isn't allowed"));
     assert!(refused(json!({ "src": "https://example.com", "sandbox": ["scripts", "same-origin"] })).contains("can't allow `same-origin` under this policy"));
     assert!(refused(json!({ "src": "https://example.com", "sandbox": ["top-navigation-by-user-activation"] })).contains("under this policy"));
@@ -1579,6 +1619,19 @@ fn iframe_structure_and_mistakes() {
         assert!(e.contains(&format!("`{name}` can't be set in `attrs`")), "{name}: {e}");
     }
     assert!(render(json!({ "type": "ui-iframe", "props": { "src": "https://example.com" }, "attrs": { "name": "docs" } })).unwrap().contains(r#"name="docs""#));
+
+    // With a list of sites: a fixed address off it is refused, one from state left out.
+    untrusted.policy = irender_core::Policy::untrusted().with_frame_sites(["example.com", "*.maps.org"]);
+    let render = |src: &str, url: &str| -> Result<String, String> {
+        let ir = untrusted.load(&json!({ "version": 1, "state": { "url": url }, "root": { "type": "ui-iframe", "props": { "src": src } } }).to_string(), Format::Json).map_err(|d| d.to_string())?;
+        untrusted.render(&ir, &json!({})).map(|p| plain(&p.body)).map_err(|e| e.to_string())
+    };
+    assert!(render("https://tiles.maps.org/x", "").unwrap().contains(r#"src="https://tiles.maps.org/x""#));
+    let off = render("https://evil.example/", "").unwrap_err();
+    assert!(off.contains("shows only these sites: *.maps.org, example.com"), "{off}");
+    let listed = render("{{ url }}", "https://example.com/a").unwrap();
+    assert!(listed.contains(r#"src="https://example.com/a""#) && listed.contains(r#"data-i-frame="*.maps.org example.com""#), "{listed}");
+    assert!(!render("{{ url }}", "https://maps.org/").unwrap().contains(" src="));
 }
 
 #[test]
@@ -1633,7 +1686,9 @@ fn sortable_list_structure_and_mistakes() {
     assert!(nested.contains(r#"<ol data-sl-items data-sl-inner aria-label="Alpha">"#) && nested.contains(r#"<span data-sl-place aria-hidden="true">1.1</span>"#), "{nested}");
     let nerr = |props: Json, state: Json| render_with(json!({ "type": "ui-sortable-list", "props": props }), state, json!({})).unwrap_err().to_string();
     assert!(nerr(json!({ "bind": "k", "childrenField": "children", "maxDepth": 1 }), tree.clone()).contains("deeper than `maxDepth` (1)"));
-    assert!(nerr(json!({ "bind": "k", "childrenField": "children", "group": "g" }), tree.clone()).contains("can't share a `group`"));
+    // In a group: marked for the others, and the keys for it said.
+    let grouped = plain(&render_with(json!({ "type": "ui-sortable-list", "props": { "bind": "k", "childrenField": "children", "group": "g" } }), tree.clone(), json!({})).unwrap().body);
+    assert!(grouped.contains(r#"data-sl-group="g""#) && grouped.contains("Shift and left or right to the other lists"), "{grouped}");
     assert!(nerr(json!({ "bind": "k", "childrenField": "children" }), json!({ "k": [{ "id": "a", "children": [{ "id": "a" }] }] })).contains("two items have the `id` `a`"));
     assert!(nerr(json!({ "bind": "k", "childrenField": "children" }), json!({ "k": [{ "id": "a", "children": [{ "label": "x" }] }] })).contains("every item, at any depth"));
     assert!(nerr(json!({ "bind": "k", "childrenField": "children", "maxDepth": 9 }), tree).contains("`maxDepth` is a whole number"));

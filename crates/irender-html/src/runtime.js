@@ -31,6 +31,19 @@
   const CSS_WIDE = /^\s*(inherit|initial|unset|revert|revert-layer)\s*$/i;
   const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "cite", "data", "xlink:href"]);
   const safeUrl = (u) => !/^\s*(javascript|vbscript|data):/i.test(u);
+  // A frame under the policy's sandboxed frames (`data-i-frame`: its sites, or `*`) shows
+  // only an `https:` address on one of them, as the server checks it (Policy::frame_src_allowed).
+  const frameOk = (el, u) => {
+    const m = /^https:\/\/([^/?#\\]*)/i.exec(String(u).trim());
+    if (!m || m[1].includes("@")) return false;
+    let host = m[1];
+    const port = /^(.*):(\d*)$/.exec(host);
+    if (port && (port[1].endsWith("]") || !port[1].includes(":"))) host = port[1];
+    host = host.replace(/\.+$/, "").toLowerCase();
+    if (!host || !/^[a-z0-9.\-\[\]:]+$/.test(host)) return false;
+    const sites = el.getAttribute("data-i-frame").split(/\s+/).filter(Boolean);
+    return sites.includes("*") || sites.some((s) => (s.startsWith("*.") ? host.length > s.length - 1 && host.endsWith(s.slice(1)) : s.replace(/\.+$/, "") === host));
+  };
 
   const fin = (n) => (Number.isFinite(n) ? n : null);
   const toNum = (v) =>
@@ -334,7 +347,7 @@
             // ARIA states are "true" / "false"; other booleans follow HTML boolean attributes.
             const aria = /^aria-/i.test(b.n) && typeof v === "boolean";
             const s = aria ? String(v) : v === true ? "" : str(v);
-            if (v === null || (v === false && !aria) || (URL_ATTRS.has(b.n) && !safeUrl(s))) el.removeAttribute(b.n);
+            if (v === null || (v === false && !aria) || (URL_ATTRS.has(b.n) && !safeUrl(s)) || (b.n === "src" && el.hasAttribute("data-i-frame") && !frameOk(el, s))) el.removeAttribute(b.n);
             // Only when it changes: setting an iframe's `src` (or a media element's) again,
             // even to the same address, loads it again.
             else if (el.getAttribute(b.n) !== s) el.setAttribute(b.n, s);

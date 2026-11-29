@@ -31,6 +31,8 @@ const PROPS: &[PropDef] = &[
     PropDef::new("creatable", PropKind::Bool, "Dragging over a free stretch makes a booking, an event `create` and, with `bindEvents`, a new one"),
     PropDef::new("newEvent", PropKind::Any, "What a new booking starts with, e.g. `{ title: New booking }`"),
     PropDef::new("moveResources", PropKind::Bool, "Bookings can be moved to another row (default true)"),
+    PropDef::new("seriesMoves", PropKind::Enum(&["day", "series"]), "Moving or stretching one day of a repeating booking: `day` (default) moves that day on its own, `series` moves them all by as much (and the days it leaves out with them)"),
+    PropDef::new("deletable", PropKind::Bool, "Delete or Backspace on a booking takes it out (with `bindEvents`), and fires `delete`; on a repeating one, only that day"),
     PropDef::new("bindClashes", PropKind::StateKey, "State key that gets the ids of bookings that clash"),
     PropDef::new("rowLabel", PropKind::Any, "The heading over the rows, e.g. `Room`"),
     PropDef::new("rowHeight", PropKind::Number, "A row's least height in px (default 52)"),
@@ -111,7 +113,7 @@ impl Component for Scheduler {
         ComponentInfo { doc: "Bookings against time, a row per person, room, vehicle or machine: moved, stretched and made by dragging or the keys, with clashes marked.", props: PROPS, parts: &[], children: false, open_props: false }
     }
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        let mut config = widget::config(cx, node, &["resources", "events", "now", "from", "to"], &["view", "views", "snap", "overlap", "newEvent", "rowLabel", "rowHeight"], &["bindEvents", "bindEvent", "bindDate", "bindView", "bindClashes"])?;
+        let mut config = widget::config(cx, node, &["resources", "events", "now", "from", "to"], &["view", "views", "snap", "overlap", "newEvent", "rowLabel", "rowHeight", "seriesMoves", "deletable"], &["bindEvents", "bindEvent", "bindDate", "bindView", "bindClashes"])?;
         config.insert("creatable".into(), json!(flag(cx, node, "creatable", false)));
         config.insert("moveResources".into(), json!(flag(cx, node, "moveResources", true)));
         config.insert("locale".into(), json!(crate::locale(cx, node)));

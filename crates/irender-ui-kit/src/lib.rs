@@ -65,6 +65,7 @@ mod agent;
 mod calendar;
 mod color;
 mod gauge;
+mod numfmt;
 mod sortable;
 mod form_builder;
 mod countdown;
@@ -405,7 +406,6 @@ const BG_SHEET: &str = "var(--color-sheet, var(--color-dialog, var(--color-surfa
 /// The background an element sits on: the nearest card's, popover's, dialog's or
 /// sheet's, otherwise the page's.
 const BG_UNDER: &str = "var(--ui-bg, var(--color-background, var(--color-surface)))";
-const DESTRUCTIVE: &str = "var(--color-destructive, #dc2626)";
 
 /// Text on a background of its own: while `color.on-<name>` is set with `color.<name>`
 /// (a custom background the theme's text wouldn't read on, or the theme's own), the
@@ -440,6 +440,7 @@ const ON_PAGE: &str = "html[data-on-background][data-on-background] { --color-te
     --color-subtle: color-mix(in srgb, var(--color-on-background) 8%, var(--color-background)); \
     --color-secondary: color-mix(in srgb, var(--color-on-background) 8%, var(--color-background)); \
     --color-on-secondary: var(--color-on-background); --color-surface: var(--color-background); }";
+const DESTRUCTIVE: &str = "var(--color-destructive, #dc2626)";
 const ON_DESTRUCTIVE: &str = "var(--color-on-destructive, #ffffff)";
 /// The message variants alerts and toasts share: name, colour and icon (the inside of
 /// a 24×24 stroked SVG, drawn by `notice_icon`).

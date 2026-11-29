@@ -1,7 +1,7 @@
 # Block: a price list edited in the table, as in a spreadsheet, for a retail range.
 # - Cells with `edit` are moved through with the arrow keys and edited with Enter, F2, a
 #   double click or by typing; Tab goes to the next one. Ranges are picked with Shift,
-#   copied, pasted (from a spreadsheet too), filled down with Ctrl+D and cleared.
+#   copied, pasted (from a spreadsheet too), filled down with Ctrl+D or by the corner (a series, such as SKUs or prices by a step, goes on) and cleared.
 # - `required`, `min`, `unique` and `pattern` mark what's wrong, and the red button shows
 #   only those rows. ⌘Z and Ctrl+Z take edits back.
 # - `bindChanges` says what changed, so the form around the table knows its unsaved

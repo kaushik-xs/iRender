@@ -126,9 +126,9 @@ const PROPS: &[PropDef] = &[
     PropDef::new(
         "draw",
         PropKind::Any,
-        "With `bindShapes`: buttons to draw shapes by hand, `true` for all or a list of `line`, `area`, `circle`. Corners are clicked on the map, Enter or a double click finishes (an area also by its first corner); a circle is its middle then its edge. A drawn shape clicked is picked, and Delete takes it away",
+        "With `bindShapes`: buttons to draw shapes by hand, `true` for all or a list of `line`, `area`, `circle`. Corners are clicked on the map, Enter or a double click finishes (an area also by its first corner); a circle is its middle then its edge. A drawn shape clicked is picked, with handles on its corners (and between them, to add one; a circle's middle and edge) to drag or move with the arrow keys, and Delete takes it away",
     ),
-    PropDef::new("bindShapes", PropKind::StateKey, "With `draw`: the state key the drawn shapes are in (give `shapes` the same, `{{ key }}`); each is added as `{ id, type, points }` or `{ id, type: circle, center, radius }`, and `draw` and `erase` fire"),
+    PropDef::new("bindShapes", PropKind::StateKey, "With `draw`: the state key the drawn shapes are in (give `shapes` the same, `{{ key }}`); each is added as `{ id, type, points }` or `{ id, type: circle, center, radius }`, and `draw`, `reshape` and `erase` fire"),
     PropDef::new("cluster", PropKind::Any, "Groups markers closer than this many px (`true`: 56), with how many there are; clicking a group zooms to it"),
     PropDef::new("bind", PropKind::StateKey, "State key with the selected marker's id (null when none). Setting it selects that marker and brings it into view"),
     PropDef::new("bindMarker", PropKind::StateKey, "State key with the selected marker itself, or null"),
@@ -502,6 +502,13 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
             "& [data-map-vertex]",
             pairs(&[("position", "absolute"), ("left", "-5px"), ("top", "-5px"), ("width", "10px"), ("height", "10px"), ("border-radius", "50%"), ("background", SURFACE), ("border", "2px solid var(--color-primary, #18181b)"), ("pointer-events", "none")]),
         )
+        // A picked shape's handles: its corners, a smaller + between them, a circle's middle and edge.
+        .nest(
+            "& [data-map-handle]",
+            pairs(&[("position", "absolute"), ("left", "-7px"), ("top", "-7px"), ("width", "14px"), ("height", "14px"), ("margin", "0"), ("padding", "0"), ("border-radius", "50%"), ("background", SURFACE), ("border", "2px solid var(--color-primary, #18181b)"), ("cursor", "move"), ("touch-action", "none"), ("box-sizing", "border-box")]),
+        )
+        .nest("& [data-map-handle=mid]", pairs(&[("left", "-5px"), ("top", "-5px"), ("width", "10px"), ("height", "10px"), ("opacity", "0.7"), ("cursor", "copy")]))
+        .nest("& [data-map-handle]:focus-visible", pairs(&[("outline", RING), ("outline-offset", "2px")]))
         .nest("&[data-sketching] [data-map-canvas]", pairs(&[("cursor", "crosshair")]))
         .nest("& [data-map-pin][data-dragging]", pairs(&[("cursor", "grabbing")]))
         .nest("& :is([data-map-pin], [data-map-cluster]):focus-visible", pairs(&[("outline", RING), ("outline-offset", "2px"), ("border-radius", "999px")]))

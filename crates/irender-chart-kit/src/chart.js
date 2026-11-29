@@ -35,6 +35,11 @@
     light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
     dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"],
   };
+  // Tones a line can be coloured by, as the UI kit's tokens, with a hue of the palette if the page has none.
+  const TONES = {
+    primary: "var(--color-primary, #2a78d6)", success: "var(--color-success, #1baf7a)", warning: "var(--color-warning, #eda100)",
+    danger: "var(--color-destructive, #e34948)", info: "var(--color-info, #2a78d6)", muted: "var(--color-muted, #888)",
+  };
   let ctx;
   // Any colour the browser understands (color-mix, oklch, …) as rgba(), which
   // ECharts can parse and fade.
@@ -85,9 +90,16 @@
     // Sequential: the first hue, receding into the surface at the low end.
     const low = color(`color-mix(in oklab, ${palette[0]} 12%, ${surface})`);
     probe.remove();
+    // Any colour the page writes (a tone, a token, a CSS colour), resolved as `el` sees it.
+    const paint = (css) => {
+      el.append(probe);
+      const c = color(css);
+      probe.remove();
+      return c;
+    };
     // The theme's text size and padding (`font.scale`, `space.scale` × `space.inset`), as at `el`.
     const scale = (name) => parseFloat(cs.getPropertyValue(name)) || 1;
-    return { text, muted, border, surface, palette, seq: [low, palette[0]], dark, font: cs.fontFamily, fontScale: scale("--font-scale"), inset: scale("--space-scale") * scale("--space-inset") };
+    return { text, muted, border, surface, palette, paint, seq: [low, palette[0]], dark, font: cs.fontFamily, fontScale: scale("--font-scale"), inset: scale("--space-scale") * scale("--space-inset") };
   }
 
   // A font size in px that follows the theme's `font.scale`.
@@ -324,7 +336,7 @@
             other[f] = tidy(other[f] + c[f]);
             for (const [sk, v] of Object.entries(c.__by)) other.__by[sk] = tidy((other.__by[sk] ?? 0) + v);
           }
-          list = [...list.slice(0, limit), other];
+          list = p.other === "first" ? [other, ...list.slice(0, limit)] : [...list.slice(0, limit), other];
           if (p.other === "sorted") list = sortRows(list, { field: f, order: "desc" });
         }
         const stack = [...totals].sort((a, b) => b[1] - a[1]).map(([k]) => k);
@@ -334,8 +346,9 @@
       if (limit && rows.length > limit) {
         const rest = rows.slice(limit);
         // Other holds what went into it, for `bindRow` and `change`.
-        rows = [...rows.slice(0, limit), { [x]: L("Other"), [f]: tidy(rest.reduce((a, r) => a + Number(at(r, f)), 0)), rows: rest }];
-        // `other: sorted`: in among the rest by its size, rather than last.
+        const other = { [x]: L("Other"), [f]: tidy(rest.reduce((a, r) => a + Number(at(r, f)), 0)), rows: rest };
+        rows = p.other === "first" ? [other, ...rows.slice(0, limit)] : [...rows.slice(0, limit), other];
+        // `other: sorted`: in among the rest by its size, rather than last (`first`: before them all).
         if (p.other === "sorted") rows = sortRows(rows, { field: f, order: "desc" });
       }
       return { ...out, rows, x, y: blank(y) ? f : y };
@@ -995,7 +1008,7 @@
       const few = past < 0 ? rows.length : past + 1;
       // More lines on the percent axis (`targets`): each names the bar the total reaches it at.
       const targets = (Array.isArray(p.targets) ? p.targets : isNum(p.targets) ? [p.targets] : [])
-        .map((g) => (isNum(g) ? { value: Number(g) } : g && isNum(g.value) ? { value: Number(g.value), label: g.label } : null))
+        .map((g) => (isNum(g) ? { value: Number(g) } : g && isNum(g.value) ? { value: Number(g.value), label: g.label, color: g.color, line: g.line } : null))
         .filter((g) => g && g.value >= 0 && g.value <= 100)
         .map((g) => {
           const i = cum.findIndex((c) => c >= g.value);
@@ -1046,7 +1059,12 @@
             silent: true, symbol: "none",
             data: [
               ...(limit === null ? [] : [across ? { xAxis: limit } : { yAxis: limit }]),
-              ...targets.map((g) => ({ ...(across ? { xAxis: g.value } : { yAxis: g.value }), lineStyle: { type: "dotted", color: t.palette[2 % t.palette.length] }, label: { formatter: g.text, color: t.palette[2 % t.palette.length] } })),
+              ...targets.map((g) => {
+                // A target's own `color` (a tone such as `danger`, or any CSS colour) and `line`.
+                const c = blank(g.color) ? t.palette[2 % t.palette.length] : t.paint(TONES[g.color] ?? String(g.color));
+                const type = ["solid", "dashed", "dotted"].includes(g.line) ? g.line : "dotted";
+                return { ...(across ? { xAxis: g.value } : { yAxis: g.value }), lineStyle: { type, color: c }, label: { formatter: g.text, color: c } };
+              }),
             ],
             lineStyle: { type: "dashed", color: t.muted }, label: { position: across ? "end" : "insideEndTop", formatter: `${limit}%`, color: t.muted },
           },

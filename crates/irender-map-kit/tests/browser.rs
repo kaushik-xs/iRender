@@ -404,6 +404,26 @@ fn google_maps_in_chrome() {
     );
 }
 
+/// A shape drawn on a Google map is reshaped the same way: its handles are held at places
+/// like the pins, so a corner dragged moves by the map's own projection.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn google_shapes_are_reshaped() {
+    let doc = json!({ "version": 1,
+        "state": { "s": [{ "id": "area-1", "type": "area", "points": [[10, 20], [10, 21], [11, 21]] }] },
+        "root": { "type": "ui-map", "attrs": { "id": "g" }, "props": { "provider": "google", "center": [10, 20], "zoom": 8, "draw": true, "bindShapes": "s", "shapes": "{{ s }}" } } });
+    let driver = r##"
+      await ready("g"); await wait(200);
+      const poly = () => window.__drawn.filter((d) => d.constructor === google.maps.Polygon && d.o.map).at(-1);
+      poly().click({ latLng: new google.maps.LatLng(10.2, 20.8) }); await wait(50);
+      log("handles", $$("g", "[data-map-handle]").map((h) => h.dataset.mapHandle).join(","));
+      drag($("g", '[data-map-handle=corner][data-n="0"]'), 100, -100); await wait(100);
+      log("moved", JSON.stringify(S().s[0].points[0]), S().s[0].points.length, $$("g", "[data-map-handle]").length);
+    "##;
+    let Some(lines) = run("google-reshape", doc, GOOGLE, driver) else { return };
+    check(lines, &["handles corner,corner,corner,mid,mid,mid", "moved [11,21] 3 6"]);
+}
+
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn a_map_that_cannot_load_lists_its_places() {
@@ -478,6 +498,32 @@ fn same_spot_markers_spread_and_shapes_drawn_by_hand() {
       const path = $$("d", ".leaflet-overlay-pane path")[0], pr = path.getBoundingClientRect();
       path.dispatchEvent(new MouseEvent("click", { bubbles: true, view: window, clientX: pr.left + 2, clientY: pr.top + 2 })); await wait(50);
       log("shape picked", $("d", "[data-map-note]").textContent);
+      // Reshaped: a handle on each corner and a + between them; a corner dragged moves it.
+      const handles = () => $$("d", "[data-map-handle]").map((h) => h.dataset.mapHandle).join(",");
+      const line = () => S().drawn.find((x) => x.id === "line-1");
+      log("handles", handles(), $("d", "[data-map-handle=corner]").getAttribute("aria-label"));
+      const was = line().points.map((q) => q.slice());
+      drag($("d", '[data-map-handle=corner][data-n="0"]'), 0, 40); await wait(100);
+      log("dragged", line().points[0][0] < was[0][0], line().points[0][1] === was[0][1], line().points.length, handles().split(",").length);
+      // A + clicked: a corner there, between the first two.
+      $("d", '[data-map-handle=mid][data-n="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); await wait(100);
+      log("added", line().points.length, $("d", "[data-map-live]").textContent);
+      // From the keys: → moves the focused corner, which keeps the focus; Delete takes it away.
+      const c2 = $("d", '[data-map-handle=corner][data-n="2"]'); c2.focus(); key(c2, "ArrowRight"); await wait(100);
+      log("keys", line().points[2][1] > was[1][1], document.activeElement?.dataset.mapHandle + document.activeElement?.dataset.n);
+      key(document.activeElement, "Delete"); await wait(100);
+      log("corner gone", line().points.length, S().drawn.length, $("d", "[data-map-live]").textContent);
+      // The circle: its edge dragged out makes it bigger.
+      $("d", '[data-map-handle=corner]').focus(); key(document.activeElement, "Escape"); await wait(30);
+      log("let go", $$("d", "[data-map-handle]").length);
+      const circ = $$("d", ".leaflet-overlay-pane path").at(-1), cr = circ.getBoundingClientRect(), r0 = S().drawn[2].radius;
+      circ.dispatchEvent(new MouseEvent("click", { bubbles: true, view: window, clientX: cr.left + cr.width / 2, clientY: cr.top + cr.height / 2 })); await wait(50);
+      log("circle handles", handles());
+      drag($("d", "[data-map-handle=edge]"), 40, 0); await wait(100);
+      log("bigger", S().drawn[2].radius > r0, JSON.stringify(S().drawn[2].center) === JSON.stringify(c.center));
+      key(document.getElementById("d"), "Escape"); await wait(30);
+      const path2 = $$("d", ".leaflet-overlay-pane path")[0], pr2 = path2.getBoundingClientRect();
+      path2.dispatchEvent(new MouseEvent("click", { bubbles: true, view: window, clientX: pr2.left + pr2.width / 2, clientY: pr2.top + 2 })); await wait(50);
       key(document.getElementById("d"), "Delete"); await wait(100);
       log("removed", S().drawn.map((s) => s.id).join(","), $$("d", ".leaflet-overlay-pane path").length);
     "##;
@@ -496,7 +542,15 @@ fn same_spot_markers_spread_and_shapes_drawn_by_hand() {
             "back 1",
             "short A line needs two corners or more 2",
             "circle circle-3 circle 2 true",
-            "shape picked Shape picked: Delete takes it away",
+            "shape picked Shape picked: drag its handles to reshape it, Delete takes it away",
+            "handles corner,corner,corner,mid,mid Corner 1 of 3",
+            "dragged true true 3 5",
+            "added 4 Corner added",
+            "keys true corner2",
+            "corner gone 3 3 Corner removed",
+            "let go 0",
+            "circle handles middle,edge",
+            "bigger true true",
             "removed area-2,circle-3 2",
         ],
     );

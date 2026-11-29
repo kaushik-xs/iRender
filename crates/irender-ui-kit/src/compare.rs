@@ -22,7 +22,7 @@ const PROPS: &[PropDef] = &[
         PropKind::Any,
         "In place of `before` and `after`: two to four pictures, `{ src, alt, label }`, side by side with a divider between each two (e.g. before, during, after)",
     ),
-    PropDef::new("zoom", PropKind::Any, "Magnify all the pictures together: `true` (up to 4×) or the most, 2–10. Ctrl or ⌘ and the wheel, a pinch, a double click, the + and − keys or the buttons; dragging moves the view, and a divider when it's near one"),
+    PropDef::new("zoom", PropKind::Any, "Magnify all the pictures together: `true` (up to 4×) or the most, 2–10. Ctrl or ⌘ and the wheel, a pinch, a double click, the + and − keys or the buttons; dragging moves the view, and a divider when it's near one; Shift and the arrows move the view too"),
     PropDef::new("bindZoom", PropKind::StateKey, "With `zoom`: state key holding how much it's magnified (1 is not at all), both ways"),
     PropDef::new("beforeAlt", PropKind::Any, "What the first picture shows, for screen readers"),
     PropDef::new("afterAlt", PropKind::Any, "What the second picture shows, for screen readers"),

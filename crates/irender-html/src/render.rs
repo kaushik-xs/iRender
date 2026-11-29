@@ -40,6 +40,8 @@ pub struct Element<'n> {
     classes: Vec<Val>,
     styles: Vec<(Cow<'n, StyleBlock>, Layer)>,
     text: Option<Cow<'n, Val>>,
+    /// How the server writes the text's value, when not as it is (the browser keeps its own way).
+    shown: Option<Shown<'n>>,
     on: Option<&'n IndexMap<String, Vec<Action>>>,
     bind: Option<String>,
     /// A list the browser rebuilds.
@@ -48,6 +50,18 @@ pub struct Element<'n> {
     options: Option<&'n Val>,
     /// A client behaviour to start on this element, and its configuration.
     behavior: Option<(&'static str, Json)>,
+}
+
+/// See [`Element::text_shown`].
+#[derive(Clone)]
+struct Shown<'n>(std::rc::Rc<ShowFn<'n>>);
+
+type ShowFn<'n> = dyn Fn(&Json) -> Option<String> + 'n;
+
+impl std::fmt::Debug for Shown<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Shown")
+    }
 }
 
 impl<'n> Element<'n> {
@@ -60,6 +74,7 @@ impl<'n> Element<'n> {
             classes: Vec::new(),
             styles: Vec::new(),
             text: None,
+            shown: None,
             on: None,
             bind: None,
             list: None,
@@ -108,6 +123,14 @@ impl<'n> Element<'n> {
     /// Text content, escaped. Reactive templates update in place.
     pub fn text(&mut self, value: impl Into<Cow<'n, Val>>) -> &mut Self {
         self.text = Some(value.into());
+        self
+    }
+
+    /// With [`Element::text`]: how the server writes its value (`None`: as it is), for
+    /// a component whose script shows it its own way in the browser, such as a formatted
+    /// number. Its binding, if it has one, still gives the browser the value itself.
+    pub fn text_shown(&mut self, f: impl Fn(&Json) -> Option<String> + 'n) -> &mut Self {
+        self.shown = Some(Shown(std::rc::Rc::new(f)));
         self
     }
 
@@ -179,6 +202,8 @@ pub struct RenderCx<'a> {
     styles: StyleCompiler<'a>,
     out: String,
     interactive: bool,
+    /// Opening an `iframe` under the policy's sandboxed frames: its `src` is checked.
+    policed_frame: bool,
     /// Client behaviour scripts, by name, in first-use order.
     scripts: IndexMap<&'static str, &'static str>,
     /// Scripts that run before the content is shown (see [`RenderCx::early_js`]).
@@ -216,6 +241,7 @@ impl<'a> RenderCx<'a> {
             },
             out: String::new(),
             interactive: false,
+            policed_frame: false,
             scripts: IndexMap::new(),
             early: registry.early_scripts().clone(),
             parallel_min_items,
@@ -375,13 +401,18 @@ impl<'a> RenderCx<'a> {
     }
 
     /// [`RenderCx::open`] for an `iframe` the component has policed itself, under
-    /// [`Policy::allow_sandboxed_frames`]: an `https:` address fixed in the document and
-    /// a sandbox it can't widen. Refused like any `iframe` when the policy doesn't allow it.
+    /// [`Policy::allow_sandboxed_frames`]: a sandbox it can't widen, and an `https:`
+    /// address on [`Policy::frame_sites`]. One from state is left out while it isn't, and
+    /// the runtime checks it again each time it changes (`data-i-frame` holds the sites).
+    /// Refused like any `iframe` when the policy doesn't allow it.
     pub fn open_sandboxed_frame(&mut self, el: &Element<'_>, node: &Node) -> Result<(), RenderError> {
         if el.tag != "iframe" || !self.policy.frames_policed() {
             return self.open(el, node);
         }
-        self.open_checked(el)
+        self.policed_frame = true;
+        let opened = self.open_checked(el);
+        self.policed_frame = false;
+        opened
     }
 
     fn open_checked(&mut self, el: &Element<'_>) -> Result<(), RenderError> {
@@ -491,7 +522,16 @@ impl<'a> RenderCx<'a> {
                 bindings.push('}');
             }
             let value = self.eval(v);
+            if self.policed_frame && name == "src" && !self.policy.frame_src_allowed(&stringify(&value)) {
+                continue;
+            }
             self.write_attr(name, &value);
+        }
+        if self.policed_frame {
+            let sites = self.policy.frame_sites.as_ref().map(|s| s.iter().map(String::as_str).collect::<Vec<_>>().join(" "));
+            self.out.push_str(" data-i-frame=\"");
+            escape::push_attr(&mut self.out, sites.as_deref().unwrap_or("*"));
+            self.out.push('"');
         }
         if let Some(on) = el.on.filter(|on| !on.is_empty()) {
             let mut js = String::from("{");
@@ -570,9 +610,10 @@ impl<'a> RenderCx<'a> {
         if let Some(t) = text
             && !el.is_void()
         {
-            match &t {
-                Json::String(s) => escape::push_text(&mut self.out, s),
-                other => escape::push_text(&mut self.out, &stringify(other)),
+            match (el.shown.as_ref().and_then(|f| (f.0)(&t)), &t) {
+                (Some(s), _) => escape::push_text(&mut self.out, &s),
+                (None, Json::String(s)) => escape::push_text(&mut self.out, s),
+                (None, other) => escape::push_text(&mut self.out, &stringify(other)),
             }
         }
         Ok(())
@@ -655,6 +696,18 @@ impl<'a> RenderCx<'a> {
     /// such as a list's `key`.
     pub fn item_val_js(&mut self, v: &Val, item: &str, index: &str) -> Json {
         self.in_client_item(item, index, |cx| Ok(cx.val_js(v))).unwrap_or(Json::Null)
+    }
+
+    /// The client-side form of `v` with `names` in scope as values only the browser knows
+    /// (a component's own, such as a pivot cell's sums).
+    pub fn client_val_js(&mut self, v: &Val, names: &[&str]) -> Json {
+        let n = self.scopes.len();
+        for name in names {
+            self.scopes.push(Scope { name: name.to_string(), value: Json::Null, client: true, index: false });
+        }
+        let js = self.val_js(v);
+        self.scopes.truncate(n);
+        js
     }
 
     /// Runs `f` with `item` and `index` in scope as names only the browser knows.

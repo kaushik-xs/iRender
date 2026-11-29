@@ -8473,6 +8473,47 @@ fn file_browser_in_chrome() {
     );
 }
 
+/// The data table's cells as the server formats them read the same as the browser's
+/// `Intl` writes them, in American, British and Indian English, German and French.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_server_formats_match_the_browser_in_chrome() {
+    let rows = serde_json::json!([
+        { "n": 1234567.5, "p": 0.125, "d": "2026-03-04", "t": "2026-03-04T09:05", "q": 42, "m": -0.004, "y": 1234.5 },
+        { "n": 0.5, "p": 1, "d": "2026-12-25", "t": "2026-12-25T23:59:30", "q": 1500.25, "m": 99.999, "y": -7 }
+    ]);
+    let cols = serde_json::json!([
+        { "field": "n", "format": "currency", "currency": "EUR" }, { "field": "p", "format": "percent" }, { "field": "d", "format": "date" },
+        { "field": "t", "format": "datetime" }, { "field": "q", "format": "number" }, { "field": "m", "format": "currency", "currency": "INR" },
+        { "field": "y", "format": "currency", "currency": "JPY" }
+    ]);
+    let locales = ["en-US", "en-GB", "de-DE", "fr-FR", "en-IN"];
+    let tables: Vec<serde_json::Value> = locales.iter().map(|l| serde_json::json!({ "type": "ui-data-table", "attrs": { "id": l }, "props": { "rows": rows, "columns": cols, "locale": l } })).collect();
+    let doc = serde_json::json!({ "version": 1, "root": { "type": "stack", "children": tables } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let page = engine.render(&ir, &serde_json::json!({})).unwrap();
+    // The server's text of each formatted cell, in the page's order.
+    let server: Vec<String> = page.body.split("data-dt-fmt>").skip(1).map(|c| c[..c.find('<').unwrap()].replace("&amp;", "&")).collect();
+    // Dates with a time are left to the browser: two in each table stay raw.
+    assert_eq!(server.len(), locales.len() * 14, "{}", page.body);
+    assert!(server.iter().filter(|c| c.contains('T') && c.starts_with("2026-")).count() == locales.len() * 2, "{server:?}");
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      const cells = [...document.querySelectorAll("td[data-dt-fmt]")].map((c) => c.textContent);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = cells.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let html = page.document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("fmt-parity", &html) else { return };
+    let browser: Vec<String> = result.lines().map(|l| l.replace("&nbsp;", "\u{a0}")).collect();
+    let differ: Vec<String> = server.iter().zip(&browser).filter(|(a, b)| a != b && !(a.contains('T') && a.starts_with("2026-"))).map(|(a, b)| format!("server {a:?} browser {b:?}")).collect();
+    assert!(browser.len() == server.len() && differ.is_empty(), "{differ:#?}\n{result}");
+}
+
 /// `ui-virtual-list` as a grid of cards (a row of them at a time), `scrollTo` from state
 /// landing on an item of very uneven ones, and the group of the items at the top.
 #[test]
@@ -8504,11 +8545,18 @@ fn virtual_list_grid_scroll_to_and_groups_in_chrome() {
         const letters = "ABCDEFGHIJ";
         api.set("uneven", Array.from({ length: 2000 }, (_, i) => ({ id: `U${i}`, h: i % 10 === 0 ? 300 : 20, letter: letters[Math.floor(i / 200)] }))); await frames();
         log("group", u.querySelector("[data-vl-sticky]").textContent);
+        // A heading where each group starts, and none in a grid.
+        const heads = () => [...u.querySelectorAll("[data-vl-head]")].map((h) => h.textContent + "@" + h.parentElement.getAttribute("aria-posinset")).join(",");
+        log("heads", heads(), g.querySelectorAll("[data-vl-head]").length);
         api.set("to", "U1234"); await frames(); await frames();
         const top = drawn(u).find((d) => d.getBoundingClientRect().bottom > u.getBoundingClientRect().top + u.querySelector("[data-vl-sticky]").offsetHeight + 1);
         log("to", top?.textContent, u.querySelector("[data-vl-sticky]").textContent);
         api.set("to", 5); await frames(); await frames();
         log("to place", drawn(u).find((d) => d.getBoundingClientRect().bottom > u.getBoundingClientRect().top + u.querySelector("[data-vl-sticky]").offsetHeight + 1)?.textContent);
+        // To the first of a group: its heading under the one over the list, the item just below.
+        api.set("to", "U400"); await frames(); await frames();
+        const h = u.querySelector("[data-vl-head]"), top400 = drawn(u).find((d) => d.getAttribute("aria-posinset") === "401");
+        log("to group", heads().includes("C@401"), Math.round(top400.getBoundingClientRect().top + h.offsetHeight - u.getBoundingClientRect().top - u.querySelector("[data-vl-sticky]").offsetHeight) === 0, u.querySelector("[data-vl-sticky]").textContent);
       } catch (e) { log("EXCEPTION", e.stack); }
       const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
     });
@@ -8521,7 +8569,7 @@ fn virtual_list_grid_scroll_to_and_groups_in_chrome() {
     let Some(result) = drive("virtual-grid", &html) else { return };
     assert_eq!(
         result.lines().collect::<Vec<_>>(),
-        ["grid true true 1 true", "grid middle true true", "group A", "to U1234 G", "to place U5"],
+        ["grid true true 1 true", "grid middle true true", "group A", "heads A@1 0", "to U1234 G", "to place U5", "to group true true C"],
         "\n{result}"
     );
 }
@@ -9891,6 +9939,61 @@ fn iframe_in_chrome() {
     );
 }
 
+/// Under the untrusted policy's sandboxed frames, an address from state is shown only
+/// while it's `https:` and on the policy's sites; the runtime checks each change as the
+/// server checked the first.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn iframe_from_state_under_the_policy_in_chrome() {
+    // Far down the page, so the lazy frames never load anything.
+    let doc = serde_json::json!({ "version": 1, "state": { "url": "https://example.invalid/a", "bad": "http://example.invalid/" },
+        "root": { "type": "stack", "children": [
+            { "type": "element", "style": { "height": 5000 } },
+            { "type": "ui-iframe", "attrs": { "id": "a" }, "props": { "src": "{{ url }}" } },
+            { "type": "ui-iframe", "attrs": { "id": "b" }, "props": { "src": "{{ bad }}" } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const api = document.querySelector("[data-i-root]").__irender;
+      const a = document.getElementById("a"), b = document.getElementById("b");
+      try {
+        log("drawn", a.getAttribute("src"), b.hasAttribute("src"), a.getAttribute("data-i-frame"));
+        const tries = ["https://x.test.invalid/p", "http://example.invalid/", "https://evil.invalid/", "javascript:alert(1)", "https://example.invalid@evil.invalid/",
+          "https://evil.invalid/example.invalid", "https://test.invalid/", "HTTPS://Example.Invalid:8443/b", "https://evilexample.invalid/"];
+        for (const u of tries) { api.set("url", u); await wait(20); log(u, a.getAttribute("src") ?? "-"); }
+        api.set("bad", "https://example.invalid/now"); await wait(20);
+        log("fixed", b.getAttribute("src"));
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::untrusted();
+    engine.policy = irender_core::Policy::untrusted().with_frame_sites(["example.invalid", "*.test.invalid"]);
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("iframe-policed", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "drawn https://example.invalid/a false *.test.invalid example.invalid",
+            "https://x.test.invalid/p https://x.test.invalid/p",
+            "http://example.invalid/ -",
+            "https://evil.invalid/ -",
+            "javascript:alert(1) -",
+            "https://example.invalid@evil.invalid/ -",
+            "https://evil.invalid/example.invalid -",
+            "https://test.invalid/ -",
+            "HTTPS://Example.Invalid:8443/b HTTPS://Example.Invalid:8443/b",
+            "https://evilexample.invalid/ -",
+            "fixed https://example.invalid/now",
+        ],
+        "\n{result}"
+    );
+}
+
 /// `ui-iframe` tells when its page has loaded, or not in time; with `height: auto` it's
 /// as tall as its page says, and messages go both ways.
 #[test]
@@ -10142,6 +10245,7 @@ fn data_sources_join_records_in_chrome() {
 /// A source named in `expand` (or a query's `source`) that nothing declares fails once the
 /// page has loaded, rather than waiting, and is fetched when it's declared after all; a
 /// `submit` with `invalidates` has the records it names fetched again once it succeeds
+/// (its ids, the answer's through `into`, or every record of a source), and one that
 /// fails doesn't.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
@@ -10462,7 +10566,7 @@ fn data_queries_ask_with_their_etag_in_chrome() {
 }
 
 /// What's kept on the device is let go when it was kept for another `version` or longer
-/// ago than `maxAge`, a source keeps at most `maxRecords`, and a query at most `keep`
+/// ago than `maxAge`, a source keeps at most `maxRecords` (or `maxBytes`), and a query at
 /// most `keep` answers for its `url`, the oldest going first.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
@@ -10659,7 +10763,7 @@ fn data_sources_join_records_in_turn_in_chrome() {
 }
 
 /// A query whose rows are a source's `records` shows what's written to them at once: a
-/// change, a deletion and a record made here, before and after they're saved; loaded
+/// change, a deletion and a record made here, before and after they're saved, with
 /// `total` following; loaded again, the rows are the server's.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
@@ -11458,6 +11562,8 @@ fn data_sources_sync_what_changed_in_chrome() {
 /// Changes made here (`write`): shown at once and queued (kept on the device) while
 /// there's no connection, two edits sent as one; a server that changed other fields
 /// meanwhile is merged with; `ask` waits for `ui-data-conflicts`; a refused change goes
+/// back; a record made here takes the server's id; a `submit` button goes the same way;
+/// a change naming a record made here waits for it to be saved, and is sent with its id,
 /// or is refused with it.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]

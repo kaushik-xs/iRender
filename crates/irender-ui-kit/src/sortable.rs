@@ -25,7 +25,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new("bind", PropKind::StateKey, "State key holding the list, in order: plain values or objects").required(),
     PropDef::new("itemKey", PropKind::String, "With objects, the field that tells them apart (default `id`)"),
     PropDef::new("labelField", PropKind::String, "With objects, the field shown and read out for each (default `label`)"),
-    PropDef::new("group", PropKind::String, "Lists with the same group take items from each other: dragged across, or picked up and moved with ←/→ (`transfer` fires on both)"),
+    PropDef::new("group", PropKind::String, "Lists with the same group take items from each other: dragged across, or picked up and moved with ←/→ (Shift+←/→ in a list of lists, which share only with lists of lists; `transfer` fires on both)"),
     PropDef::new(
         "childrenField",
         PropKind::String,
@@ -214,9 +214,6 @@ impl Component for SortableList {
             if !objects {
                 return Err(RenderError::new(node, "`childrenField` needs the items to be objects"));
             }
-            if group.is_some() {
-                return Err(RenderError::new(node, "a list with `childrenField` can't share a `group`: its ← and → move items in and out"));
-            }
             if !node.children.is_empty() {
                 return Err(RenderError::new(node, "a list with `childrenField` shows each item's label (`labelField`): it takes no children"));
             }
@@ -232,17 +229,23 @@ impl Component for SortableList {
             let mut root = cx.element("div", node);
             root.base_style_ref(&LIST).attr("data-sl-nested", true).behavior(
                 "ui-sortable-list",
-                json!({ "bind": key, "childrenField": kids, "maxDepth": depth, "itemKey": item_key, "labelField": label_field, "numbered": numbered, "removable": removable }),
+                json!({ "bind": key, "group": group, "childrenField": kids, "maxDepth": depth, "itemKey": item_key, "labelField": label_field, "numbered": numbered, "removable": removable }),
             );
+            if let Some(g) = &group {
+                root.attr("data-sl-group", g.clone());
+            }
             if let Some(d) = node.prop("disabled") {
                 root.attr("data-disabled", d.clone());
             }
             cx.open(&root, node)?;
             let help = instance_help_id(cx, node);
             let mut h = Element::new("span");
-            h.attr("id", help.clone()).attr("data-sl-help", true).text(lit(cx.label(
-                "Space picks it up; the up and down arrow keys move it, right puts it inside the item before, left takes it out; Space puts it down, Escape puts it back. Alt and the arrow keys move it straight away.",
-            )));
+            let help_text = if group.is_some() {
+                cx.label("Space picks it up; the up and down arrow keys move it, right puts it inside the item before, left takes it out, Shift and left or right to the other lists; Space puts it down, Escape puts it back. Alt and the arrow keys move it straight away.")
+            } else {
+                cx.label("Space picks it up; the up and down arrow keys move it, right puts it inside the item before, left takes it out; Space puts it down, Escape puts it back. Alt and the arrow keys move it straight away.")
+            };
+            h.attr("id", help.clone()).attr("data-sl-help", true).text(lit(help_text));
             cx.open(&h, node)?;
             cx.close("span");
             let mut svg = Element::new("template");

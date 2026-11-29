@@ -161,6 +161,10 @@ fn misplaced_children_are_errors() {
         { "type": "ui-flow-node", "props": { "type": "a b" } }] }))
     .contains("fixed name"));
     assert!(err(json!({ "type": "ui-flow", "props": { "nodes": 3 } })).contains("`nodes` must evaluate to an array"));
+    // New ids by a pattern: one with a number or a UUID in it, so each is its own.
+    assert!(err(json!({ "type": "ui-flow", "props": { "nodes": [], "idPattern": "{type}-node" } })).contains("`idPattern` needs `{n}` or `{uuid}`"));
+    let page = render(json!({ "type": "ui-flow", "props": { "nodes": [], "idPattern": "{type}-{uuid}" } }), json!({})).unwrap();
+    assert_eq!(config(&page)["idPattern"], "{type}-{uuid}");
 }
 
 #[test]

@@ -736,6 +736,50 @@ fn edge_labels_keep_clear_of_each_other() {
     check(&lines, &["apart true", "onEdge true", "firstMid true"]);
 }
 
+/// `layout: layered` keeps a lane for an edge that skips ranks: it runs through a
+/// stand-in in each rank it skips, clear of the nodes there, until an end is dragged;
+/// and `idPattern` names new nodes.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn layered_lanes_for_long_edges_and_id_patterns() {
+    let step = json!({ "type": "ui-flow-node", "props": { "type": "step" }, "children": [
+        { "type": "text", "props": { "value": "{{ node.data.label }}" } },
+        { "type": "ui-flow-port", "props": { "type": "target" } },
+        { "type": "ui-flow-port", "props": { "type": "source" } } ] });
+    let n = |id: &str| json!({ "id": id, "type": "step", "data": { "label": id.to_uppercase() } });
+    let doc = json!({ "version": 1,
+        "state": { "nodes": [n("a"), n("b"), n("c"), n("d")],
+            "edges": [ { "id": "ab", "source": "a", "target": "b" }, { "id": "bc", "source": "b", "target": "c" }, { "id": "cd", "source": "c", "target": "d" }, { "id": "ad", "source": "a", "target": "d", "type": "smoothstep" } ] },
+        "root": { "type": "ui-flow", "attrs": { "id": "f" },
+            "props": { "nodes": "{{ nodes }}", "edges": "{{ edges }}", "layout": "layered", "direction": "TB", "editable": true, "draggable": true,
+                       "bindNodes": "nodes", "bindEdges": "edges", "idPattern": "{type}-{uuid}", "height": 700 },
+            "children": [step] } });
+    let driver = r##"
+        const f = "f", fl = flow(f);
+        // A → D skips B's and C's ranks: its path goes round them, not through them.
+        const path = edge(f, "ad").querySelector("path"), len = path.getTotalLength(), m = path.getScreenCTM();
+        const pts = Array.from({ length: 40 }, (_, i) => { const p = path.getPointAtLength((len * (i + 1)) / 41); return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }; });
+        const inside = (id) => { const r = node(f, id).getBoundingClientRect(); return pts.some((p) => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom); };
+        log("lane", inside("b"), inside("c"), (path.getAttribute("d").match(/[LQ]/g) || []).length > 2);
+        // The short edges are as before: one curve.
+        log("short", (edge(f, "ab").querySelector("path").getAttribute("d").match(/C/g) || []).length);
+        // D dragged: the lane is let go, A → D routed on its own again.
+        const turns = () => (edge(f, "ad").querySelector("path").getAttribute("d").match(/[LQ]/g) || []).length, was = turns();
+        const d = node(f, "d"), r = d.getBoundingClientRect();
+        pointer(d, "pointerdown", r.left + 10, r.top + 10);
+        for (const k of [5, 20, 40]) pointer(fl, "pointermove", r.left + 10 + k, r.top + 10);
+        pointer(fl, "pointerup", r.left + 50, r.top + 10); await wait(50);
+        log("dragged", turns() < was);
+        // A copy of A, pasted: its id by the pattern.
+        click(node(f, "a")); await wait(10); fl.focus();
+        fl.dispatchEvent(new KeyboardEvent("keydown", { key: "c", metaKey: true, bubbles: true }));
+        fl.dispatchEvent(new KeyboardEvent("keydown", { key: "v", metaKey: true, bubbles: true })); await wait(50);
+        log("id", /^step-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(S().nodes.at(-1).id), S().nodes.length);
+    "##;
+    let Some(lines) = run("lanes", doc, driver) else { return };
+    check(&lines, &["lane false false true", "short 1", "dragged true", "id true 5"]);
+}
+
 /// An edge's end dragged to another port moves it there (not to one the rules refuse),
 /// a node with `extent: parent` stays inside its container, pasted copies get new ids in
 /// their `data` too, and without the script, edges are straight lines between the nodes.

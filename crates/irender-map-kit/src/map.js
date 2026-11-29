@@ -1036,13 +1036,108 @@
       sketchMode(null);
       live.textContent = L({ line: "Line added", area: "Area added", circle: "Circle added" }[kind]);
     }
-    // A drawn shape picked (by its id), shown in the primary colour; null lets go.
-    // Labels: "Shape picked: Delete takes it away", "Shape removed"
-    function pickShape(id) {
+    // A drawn shape picked (by its id), shown in the primary colour with handles to
+    // reshape it; null lets go.
+    // Labels: "Shape picked: drag its handles to reshape it, Delete takes it away", "Shape removed"
+    function pickShape(id, quiet) {
       shapePicked = id;
       const primary = colorOf({ tone: "primary" });
       drawn.forEach((d) => d.handle.paint(id !== null && str(d.s.id) === str(id) ? primary : colorOf(d.s)));
-      if (id !== null) say(L("Shape picked: Delete takes it away"), true);
+      drawHandles();
+      if (id !== null && !quiet) say(L("Shape picked: drag its handles to reshape it, Delete takes it away"), true);
+    }
+
+    // ---- reshaping a drawn shape: once it's picked, a handle on each corner (dragged, or
+    // the arrow keys while it has focus, Shift for a pixel at a time; Delete takes the
+    // corner away), a + between each two that adds a corner there (dragged, or clicked),
+    // and a circle's middle (moving it) and edge (its size). Each change is written to
+    // `bindShapes` when the handle is let go.
+    let handles = [], refocus = null;
+    const pairOf = (p) => [Math.round(p.lat * 1e6) / 1e6, Math.round(p.lng * 1e6) / 1e6];
+    // Corners of a row drawn here, as places; null for one that isn't (rings of rings).
+    const cornersOf = (row) => (Array.isArray(row.points) && !(Array.isArray(row.points[0]) && typeof row.points[0][0] === "object") ? row.points.map(place) : null);
+    function reshape(row, next, done, focus) {
+      const rows = ownRows().map((r) => (r === row || str(r?.id) === str(row.id) ? next : r));
+      if (!done) {
+        // While it's dragged: only the drawing follows.
+        const d = drawn.find((x) => str(x.s.id) === str(row.id)), sh = shape(next, 0);
+        if (d && sh) (d.handle.remove(), (d.handle = map.draw(sh, colorOf({ tone: "primary" }), null)));
+        return;
+      }
+      refocus = focus ?? null;
+      api.set(cfg.bindShapes, rows);
+      api.emit("reshape", { id: row.id, row: next });
+    }
+    // Labels: "Corner {n} of {total}", "Add a corner after {n}", "Middle of the circle", "Edge of the circle", "Corner removed", "Corner added", "A line needs two corners or more", "An area needs three corners or more"
+    function drawHandles() {
+      handles.forEach((h) => h.remove());
+      handles = [];
+      const row = shapePicked === null || !map ? null : ownRows().find((r) => str(r?.id) === str(shapePicked));
+      if (!row) return;
+      const add = (p, kind, n, label, moved, extra) => {
+        const at = make("div", { "data-map-at": "" });
+        const b = make("button", { type: "button", "data-map-handle": kind, "data-n": n, "aria-label": label, title: label, style: "pointer-events:auto" });
+        at.append(b);
+        let cur = p;
+        const held = map.hold(at, p, true);
+        drags(b, () => cur, () => true, (to, done) => ((cur = to), held.move(to), moved(to, done)));
+        b.addEventListener("keydown", (e) => {
+          const by = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+          if (by && !e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            const k = e.shiftKey ? 1 : 10, q = map.project(cur);
+            cur = round(map.unproject(q.x + by[0] * k, q.y + by[1] * k));
+            held.move(cur);
+            return moved(cur, true);
+          }
+          extra?.(e);
+        });
+        b.addEventListener("click", (e) => (e.stopPropagation(), e.detail === 0 || kind !== "mid" ? null : moved(cur, true)));
+        handles.push({ remove: () => held.remove(), b });
+      };
+      if (row.type === "circle") {
+        const c = place(row.center ?? row), r = num(row.radius);
+        if (!c || !(r > 0)) return;
+        const east = (m) => ({ lat: c.lat, lng: c.lng + m / (111320 * Math.cos((c.lat * Math.PI) / 180) || 1) });
+        add(c, "middle", 0, L("Middle of the circle"), (to, done) => reshape(row, { ...row, center: pairOf(to) }, done, ["middle", 0]));
+        add(east(r), "edge", 0, L("Edge of the circle"), (to, done) => reshape(row, { ...row, radius: Math.max(1, Math.round(metres(c, to))) }, done, ["edge", 0]));
+      } else {
+        const pts = cornersOf(row);
+        if (!pts || pts.some((p) => !p)) return;
+        const area = row.type === "area", least = area ? 3 : 2;
+        const write = (list) => ({ ...row, points: list.map(pairOf) });
+        pts.forEach((p, i) => {
+          add(p, "corner", i, L("Corner {n} of {total}", { n: i + 1, total: pts.length }), (to, done) => reshape(row, write(pts.map((q, j) => (j === i ? to : q))), done, ["corner", i]), (e) => {
+            if (e.key !== "Delete" && e.key !== "Backspace") return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (pts.length <= least) return say(area ? L("An area needs three corners or more") : L("A line needs two corners or more"), true);
+            reshape(row, write(pts.filter((_, j) => j !== i)), true, ["corner", Math.min(i, pts.length - 2)]);
+            live.textContent = L("Corner removed");
+          });
+        });
+        // Between each two corners (and the last and first of an area): a + to add one.
+        for (let i = 0; i < pts.length - (area ? 0 : 1); i++) {
+          const a = pts[i], z = pts[(i + 1) % pts.length], mid = { lat: (a.lat + z.lat) / 2, lng: (a.lng + z.lng) / 2 };
+          add(mid, "mid", i, L("Add a corner after {n}", { n: i + 1 }), (to, done) => {
+            reshape(row, write([...pts.slice(0, i + 1), to, ...pts.slice(i + 1)]), done, ["corner", i + 1]);
+            if (done) live.textContent = L("Corner added");
+          }, (e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.stopPropagation();
+            reshape(row, write([...pts.slice(0, i + 1), mid, ...pts.slice(i + 1)]), true, ["corner", i + 1]);
+            live.textContent = L("Corner added");
+          });
+        }
+      }
+      // After a change, focus goes back to the handle it was on.
+      if (refocus) {
+        const [kind, n] = refocus;
+        refocus = null;
+        handles.find((h) => h.b.dataset.mapHandle === kind && Number(h.b.dataset.n) === n)?.b.focus({ preventScroll: true });
+      }
     }
     function removeShape() {
       if (shapePicked === null) return false;
@@ -1050,7 +1145,7 @@
       if (!gone) return false;
       api.set(cfg.bindShapes, rows.filter((r) => r !== gone));
       api.emit("erase", { kind: gone.type, row: gone });
-      shapePicked = null;
+      pickShape(null, true);
       say("");
       live.textContent = L("Shape removed");
       return true;
@@ -1264,7 +1359,7 @@
           alarms();
           if (!same(before.shapes, props.shapes) || !same(before.geojson, props.geojson)) {
             drawShapes();
-            if (shapePicked !== null) pickShape(shapes.some((x) => str(x.id) === str(shapePicked)) ? shapePicked : null);
+            if (shapePicked !== null) pickShape(shapes.some((x) => str(x.id) === str(shapePicked)) ? shapePicked : null, true);
           }
         }
         if (redraw) {

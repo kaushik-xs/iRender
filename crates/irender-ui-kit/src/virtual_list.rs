@@ -35,7 +35,8 @@ const PROPS: &[PropDef] = &[
     PropDef::new("columns", PropKind::Number, "Items side by side, as cards in a grid: this many a row"),
     PropDef::new("minItemWidth", PropKind::Number, "Cards in a grid, as many a row as fit at this width in px (instead of `columns`)"),
     PropDef::new("scrollTo", PropKind::Any, "Brings an item to the top when this changes: its key (`itemKey`) or its place, e.g. `{{ picked }}`"),
-    PropDef::new("groupBy", PropKind::String, "A field whose value for the items at the top stays over them as they scroll, e.g. `letter` (items in its order)"),
+    PropDef::new("groupBy", PropKind::String, "A field whose value for the items at the top stays over them as they scroll, e.g. `letter` (items in its order); a heading starts each group in the list"),
+    PropDef::new("groupHeaders", PropKind::Bool, "With `groupBy`: a heading where each group starts (default true; not in a grid); false keeps only the one over the list"),
 ];
 
 fn pairs(p: &[(&str, &str)]) -> StyleBlock {
@@ -72,6 +73,18 @@ static LIST: LazyLock<StyleBlock> = LazyLock::new(|| {
         ]),
     )
     .nest("& [data-vl-sticky][hidden]", pairs(&[("display", "none")]))
+    // A group's heading in the list: as the one over it, which covers it at the top.
+    .nest(
+        "& [data-vl-head]",
+        pairs(&[
+            ("padding", pad!(6, 12)),
+            ("background", "var(--color-surface)"),
+            ("border-bottom", "var(--border-width, 1px) solid var(--color-border)"),
+            ("color", MUTED),
+            ("font-size", fs!(12)),
+            ("font-weight", "600"),
+        ]),
+    )
     .nest("& [data-vl-pad]", pairs(&[("flex", "none")]))
     .nest("& [data-vl-empty]", pairs(&[("margin", "0"), ("padding", pad!(24)), ("color", MUTED), ("text-align", "center")]))
     .nest("& [data-vl-items]:has(> [data-vl-item]) + [data-vl-empty], & [data-vl-empty][hidden]", pairs(&[("display", "none")]))
@@ -117,6 +130,7 @@ impl Component for VirtualList {
         config.insert("endThreshold".into(), json!(widget::number(cx, node, "endThreshold").unwrap_or(10.0)));
         let grid = config.contains_key("columns") || config.contains_key("minItemWidth");
         let grouped = config.contains_key("groupBy");
+        config.insert("groupHeaders".into(), json!(widget::flag(cx, node, "groupHeaders", true)));
         widget::kit(cx);
         cx.global_js("ui-virtual-list", SCRIPT);
 

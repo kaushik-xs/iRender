@@ -22,7 +22,8 @@ const PROPS: &[PropDef] = &[
     PropDef::new("variant", PropKind::Enum(&["inline", "tiles"]), "`inline` (default: text with a dot in its tone) or `tiles` (days, hours, minutes and seconds in boxes)"),
     PropDef::new("paused", PropKind::Any, "While true (e.g. `{{ ticket.status == 'waiting' }}`), the time left stands still and it says Paused; on resuming the deadline moves out by the pause. A new `to` from the page replaces the moved one"),
     PropDef::new("workdays", PropKind::Any, "Count working time only: `true` for Monday to Friday, or the weekdays that work (0 is Sunday), e.g. `[0, 1, 2, 3, 4]`"),
-    PropDef::new("hours", PropKind::Any, "Working hours each working day, e.g. `09:00-17:30` (local time), or a shift past midnight, `22:00-06:00`; outside them it stands still. Alone, every day works. Or hours by weekday, `{ mon: 09:00-17:00, sat: 10:00-14:00 }` (also `0`–`6`, 0 Sunday): the days not named don't work"),
+    PropDef::new("hours", PropKind::Any, "Working hours each working day, e.g. `09:00-17:30` (local time), several with a break between, `09:00-12:30, 13:30-17:30` (or a list), or a shift past midnight, `22:00-06:00`; outside them it stands still. Alone, every day works. Or hours by weekday, `{ mon: 09:00-17:00, sat: 10:00-14:00 }` (also `0`–`6`, 0 Sunday): the days not named don't work"),
+    PropDef::new("timeZone", PropKind::String, "The time zone the working hours, the dates off and a `to` or `from` without one are in, e.g. `Asia/Kolkata` (default the browser's)"),
     PropDef::new("holidays", PropKind::Any, "Dates that don't count either, e.g. `[\"2026-12-25\"]`"),
     PropDef::new("bindLeft", PropKind::StateKey, "State key that gets the seconds left (below zero once overdue), every second"),
     PropDef::new("bindStatus", PropKind::StateKey, "State key that gets `ok`, `warning`, `danger` or `over` as it changes"),
@@ -121,7 +122,7 @@ impl Component for Countdown {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        let mut config = widget::config(cx, node, &["to", "from", "paused"], &["format", "variant", "workdays", "holidays"], &["bindLeft", "bindStatus"])?;
+        let mut config = widget::config(cx, node, &["to", "from", "paused"], &["format", "variant", "workdays", "holidays", "timeZone"], &["bindLeft", "bindStatus"])?;
         let mut limit = |name: &str| -> Result<Option<f64>, RenderError> {
             match cx.prop(node, name).filter(|v| !v.is_null()) {
                 Some(v) => {
@@ -148,13 +149,19 @@ impl Component for Countdown {
                     let Some(day) = day else {
                         return Err(RenderError::new(node, format!("`hours` by weekday takes `sun` to `sat` (or 0 to 6), not `{k}`")));
                     };
-                    by.insert(day.to_string(), json!(hours(node, &expr::stringify(&v))?));
+                    by.insert(day.to_string(), json!(stretches(node, &v)?));
                 }
                 config.insert("hours".into(), Json::Object(by));
             }
             Some(h) => {
-                config.insert("hours".into(), json!(hours(node, &expr::stringify(&h))?));
+                config.insert("hours".into(), json!(stretches(node, &h)?));
             }
+        }
+        // A zone's name, as `Intl` takes it: `Europe/Berlin`, `UTC`, `Etc/GMT+5`.
+        if let Some(z) = config.get("timeZone").and_then(Json::as_str)
+            && (z.is_empty() || !z.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c)))
+        {
+            return Err(RenderError::new(node, format!("`timeZone` is a time zone's name, e.g. `Europe/Berlin` or `UTC`, not `{z}`")));
         }
         if let Some(d) = config.get("workdays").filter(|d| !matches!(d, Json::Bool(_))) {
             let ok = d.as_array().is_some_and(|l| !l.is_empty() && l.iter().all(|n| n.as_f64().is_some_and(|n| n.fract() == 0.0 && (0.0..=6.0).contains(&n))));
@@ -235,6 +242,29 @@ impl Component for Countdown {
 /// `hours` as minutes into the day it starts and ends, `09:00-17:30` → `[540, 1050]`.
 /// Weekdays by name, Sunday first.
 const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/// A day's working hours: one stretch or several (`09:00-12:30, 13:30-17:30`, or a list),
+/// in order, none overlapping the next; only the last may run past midnight.
+fn stretches(node: &Node, v: &Json) -> Result<Vec<[u32; 2]>, RenderError> {
+    let parts: Vec<String> = match v {
+        Json::Array(l) => l.iter().map(expr::stringify).collect(),
+        v => expr::stringify(v).split(',').map(str::to_string).collect(),
+    };
+    let mut out: Vec<[u32; 2]> = Vec::new();
+    for p in parts {
+        let h = hours(node, &p)?;
+        if let Some(last) = out.last()
+            && (h[0] < last[1] || last[1] > 1440)
+        {
+            return Err(RenderError::new(node, format!("`hours` stretches go in order through the day without overlapping, e.g. `09:00-12:30, 13:30-17:30`; `{}` doesn't", p.trim())));
+        }
+        out.push(h);
+    }
+    if out.is_empty() {
+        return Err(RenderError::new(node, "`hours` needs at least one stretch, e.g. `09:00-17:30`"));
+    }
+    Ok(out)
+}
 
 /// A start and an end in minutes; an end before the start is the next day's (a night shift).
 fn hours(node: &Node, h: &str) -> Result<[u32; 2], RenderError> {

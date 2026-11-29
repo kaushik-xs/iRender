@@ -74,6 +74,7 @@ root:
                     from: "09:00"
                     to: "18:00"
                     creatable: true
+                    deletable: true
                     newEvent: { title: New booking, color: "#64748b" }
                     rowLabel: Who or where
                     now: "2026-11-23T10:50"

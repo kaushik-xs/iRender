@@ -1114,9 +1114,11 @@ fn pareto_in_chrome() {
         { "type": "ui-chart", "attrs": { "id": "c" }, "props": { "type": "pareto", "data": tickets, "x": "reason", "aggregate": "count", "limit": 2, "threshold": false, "bindRow": "row" } },
         { "type": "ui-chart", "attrs": { "id": "h" }, "props": { "type": "pareto", "data": "{{ defects }}", "x": "cause", "y": "n", "horizontal": true, "labels": true } },
         { "type": "ui-chart", "attrs": { "id": "s" }, "props": { "type": "pareto", "data": by_shift, "x": "cause", "y": "n", "series": "shift", "limit": 2 } },
-        { "type": "ui-chart", "attrs": { "id": "o" }, "props": { "type": "pareto", "data": tickets, "x": "reason", "aggregate": "count", "limit": 1, "other": "sorted", "targets": [50, { "value": 95, "label": "Goal" }, 120] } } ] } });
+        { "type": "ui-chart", "attrs": { "id": "o" }, "props": { "type": "pareto", "data": tickets, "x": "reason", "aggregate": "count", "limit": 1, "other": "sorted", "targets": [50, { "value": 95, "label": "Goal" }, 120] } },
+        { "type": "ui-chart", "attrs": { "id": "f" }, "props": { "type": "pareto", "data": tickets, "x": "reason", "aggregate": "count", "limit": 2, "other": "first", "threshold": false,
+          "targets": [{ "value": 50, "color": "danger", "line": "solid" }, { "value": 90, "color": "#00ff00", "line": "dashed" }, { "value": 99, "line": "wavy" }] } } ] } });
     let body = r##"
-    await ready(["p", "c", "h", "s", "o"]);
+    await ready(["p", "c", "h", "s", "o", "f"]);
     const faded = (id) => opt(id).series[0].data.map((v) => (v?.itemStyle ? "f" : "-")).join("");
     const show = (id) => [opt(id).xAxis[0].data.join(","), opt(id).series[0].data.map((v) => v?.value ?? v).join(","), opt(id).series[1].data.join(","), faded(id),
       opt(id).series[1].yAxisIndex, opt(id).yAxis[1].max, JSON.stringify(opt(id).series[1].markLine?.data?.[0]?.yAxis ?? null)].join(" | ");
@@ -1142,6 +1144,11 @@ fn pareto_in_chrome() {
     // Other sorted in by its size; the targets as more lines, each naming the bar it's reached at.
     const o = opt("o");
     log("sorted", o.xAxis[0].data.join(","), o.series[1].markLine.data.map((m) => m.yAxis + ":" + (m.label?.formatter ?? "-")).join(" / "));
+    // Other first; each target its own colour (a tone, a CSS colour, or the default) and line.
+    const f = opt("f"), lines = f.series[1].markLine.data, dflt = opt("o").series[1].markLine.data[1].lineStyle.color;
+    const destructive = getComputedStyle(el("f")).getPropertyValue("--color-destructive").trim() !== "";
+    log("first", f.xAxis[0].data.join(","), f.series[1].data.join(","), lines.map((m) => m.lineStyle.type).join(","),
+      destructive && lines[0].lineStyle.color !== dflt, lines[1].lineStyle.color, lines[1].label.color === lines[1].lineStyle.color, lines[2].lineStyle.color === dflt);
 "##;
     let Some(lines) = run("pareto", &engine, doc, &driver(body)) else { return };
     assert_eq!(
@@ -1160,6 +1167,7 @@ fn pareto_in_chrome() {
             "stacked Scratches,Dents,Other Night:pareto:10/20/6 Day:pareto:20/5/4 Cumulative %:-:46.2/84.6/100",
             // Other (5) before Login (3); 120 is off the axis and left out.
             "sorted Other,Login 80:- / 50:50% at Other / 95:Goal 95% at Login",
+            "first Other,Login,Billing 37.5,75,100 solid,dashed,dotted true rgba(0,255,0,1) true true",
         ],
         "\n{}",
         lines.join("\n")

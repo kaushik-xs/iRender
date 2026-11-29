@@ -177,9 +177,9 @@ const CHART_PROPS: &[PropDef] = &[
     PropDef::new(
         "targets",
         PropKind::Any,
-        "Pareto: more lines on the percent axis, apart from the threshold, as numbers or `{ value, label }`, e.g. `[{ value: 95, label: Goal }]`; each says which bar the line reaches it at",
+        "Pareto: more lines on the percent axis, apart from the threshold, as numbers or `{ value, label, color, line }`, e.g. `[{ value: 95, label: Goal, color: success }]`; each says which bar the line reaches it at. `color` is a tone (`primary`, `success`, `warning`, `danger`, `info`, `muted`) or any CSS colour, `line` is `dotted` (default), `dashed` or `solid`",
     ),
-    PropDef::new("other", PropKind::Enum(&["last", "sorted"]), "Pareto with `limit`: the Other bar `last` (default) or `sorted` in among the others by its size"),
+    PropDef::new("other", PropKind::Enum(&["last", "first", "sorted"]), "Pareto with `limit`: the Other bar `last` (default), `first`, or `sorted` in among the others by its size"),
     PropDef::new("stack", PropKind::Bool, "Stack the series"),
     PropDef::new("smooth", PropKind::Bool, "Smooth lines"),
     PropDef::new("horizontal", PropKind::Bool, "Bars along the x axis"),

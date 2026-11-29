@@ -9,6 +9,34 @@
   const cfg = api.config, K = window.__irenderKit, L = (t, v) => window.__irender.label(t, v);
   const text = el.querySelector("[data-cd-text]"), bar = el.querySelector("[data-cd-bar]");
   const live = el.querySelector("[data-cd-live]"), tiles = el.querySelector("[data-cd-tiles]");
+  // `timeZone`: the zone working time and times without one are read in (else the browser's).
+  let zone = typeof cfg.timeZone === "string" ? cfg.timeZone : null;
+  try {
+    if (zone) new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    zone = null;
+  }
+  const fmt = zone && new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+  // A moment's date and time on the zone's clock: [year, month 0–11, day].
+  const dayOf = (t) => {
+    if (!zone) {
+      const d = new Date(t);
+      return [d.getFullYear(), d.getMonth(), d.getDate()];
+    }
+    const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, Number(x.value)]));
+    return [p.year, p.month - 1, p.day];
+  };
+  // How far the zone's clock is ahead of UTC at `t`, in ms.
+  const ahead = (t) => {
+    const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000;
+  };
+  // The moment a day's clock shows `min` minutes past its midnight (past 1440: the next day's).
+  const wall = (y, m, d, min, sec = 0) => {
+    if (!zone) return new Date(y, m, d, 0, min, sec).getTime();
+    const guess = Date.UTC(y, m, d, 0, min, sec), first = guess - ahead(guess), second = guess - ahead(first);
+    return second;
+  };
   // A time from a date and time, a date, milliseconds, or `+7h 40m` / `-30m` from when the
   // page opened; null if it isn't one.
   const opened = Date.now();
@@ -22,6 +50,9 @@
       for (const [, n, u] of rel[2].matchAll(/(\d+(?:\.\d+)?)\s*([dhms])/gi)) s += Number(n) * UNIT[u.toLowerCase()];
       return opened + (rel[1] === "-" ? -s : s) * 1000;
     }
+    // Without a zone of its own, in `timeZone`'s.
+    const local = zone && /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(String(v).trim());
+    if (local) return wall(Number(local[1]), Number(local[2]) - 1, Number(local[3]), Number(local[4] ?? 0) * 60 + Number(local[5] ?? 0), Number(local[6] ?? 0));
     const t = Date.parse(v);
     return isNaN(t) ? null : t;
   };
@@ -55,32 +86,31 @@
   // Working time: the weekdays, the minutes of the day and the dates off; null when every
   // second counts.
   const ALL = [0, 1, 2, 3, 4, 5, 6];
-  // Hours by weekday (`{ "1": [540, 1020] }`) work those days only; an end past 1440 is
-  // the next morning's.
+  // A day's hours are stretches, `[[540, 750], [810, 1050]]`; by weekday (`{ "1": [...] }`)
+  // they work those days only; an end past 1440 is the next morning's.
   const byDay = cfg.hours && !Array.isArray(cfg.hours) ? cfg.hours : null;
+  const list = (h) => (Array.isArray(h) && typeof h[0] === "number" ? [h] : h);
   const cal = cfg.workdays || cfg.hours || cfg.holidays?.length
     ? {
         days: new Set(byDay ? Object.keys(byDay).map(Number) : cfg.workdays === true ? [1, 2, 3, 4, 5] : Array.isArray(cfg.workdays) ? cfg.workdays : ALL),
-        hours: (day) => (byDay ? byDay[day] : cfg.hours) ?? [0, 1440],
+        hours: (day) => list(byDay ? byDay[day] : cfg.hours) ?? [[0, 1440]],
         off: new Set((cfg.holidays ?? []).map(String)),
       }
     : null;
-  const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-  // Working milliseconds from `a` to `b`, below zero when `b` is earlier; local days.
+  // Working milliseconds from `a` to `b`, below zero when `b` is earlier; days on the
+  // zone's clock (the browser's, without `timeZone`).
   function worked(a, b) {
     if (b < a) return -worked(b, a);
     let sum = 0;
     // From the day before: a night shift that started then runs on into `a`'s day.
-    const d = new Date(a);
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() - 1);
-    for (let n = 0; d.getTime() < b && n < 3700; n++) {
-      if (cal.days.has(d.getDay()) && !cal.off.has(ymd(d))) {
-        const [h0, h1] = cal.hours(d.getDay());
-        const start = new Date(d).setHours(0, h0), end = new Date(d).setHours(0, h1);
-        sum += Math.max(0, Math.min(end, b) - Math.max(start, a));
+    const [y, m, d0] = dayOf(a);
+    for (let n = -1; n < 3700; n++) {
+      // The calendar day, as a date with no zone: its weekday and its name.
+      const day = new Date(Date.UTC(y, m, d0 + n)), Y = day.getUTCFullYear(), M = day.getUTCMonth(), D = day.getUTCDate();
+      if (wall(Y, M, D, 0) >= b) break;
+      if (cal.days.has(day.getUTCDay()) && !cal.off.has(`${Y}-${p2(M + 1)}-${p2(D)}`)) {
+        for (const [h0, h1] of cal.hours(day.getUTCDay())) sum += Math.max(0, Math.min(wall(Y, M, D, h1), b) - Math.max(wall(Y, M, D, h0), a));
       }
-      d.setDate(d.getDate() + 1);
     }
     return sum;
   }
@@ -116,7 +146,7 @@
     el.setAttribute("data-status", next);
     el.setAttribute("data-tone", { ok: "neutral", warning: "warning", danger: "danger", over: "danger" }[next]);
     const shown = cfg.format === "clock" ? clock(s) : units(s);
-    if (left > 0) text.textContent = tiles ? L("Until {when}", { when: new Date(due).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "medium", timeStyle: "short" }) }) : shown;
+    if (left > 0) text.textContent = tiles ? L("Until {when}", { when: new Date(due).toLocaleString(document.documentElement.lang || undefined, { dateStyle: "medium", timeStyle: "short", ...(zone ? { timeZone: zone } : {}) }) + (zone ? ` (${zone})` : "") }) : shown;
     else if (cfg.overdue) text.textContent = L("{time} overdue", { time: shown });
     else text.textContent = cfg.endText;
     // Labels: "Paused"

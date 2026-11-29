@@ -43,7 +43,7 @@
   }
   // This list's handle, for the others in its group; and theirs, in the page's order.
   el.__sl = { cfg, api, el, list, keyOf, nameOf, take: (it, to) => take(it, to) };
-  const group = () => (cfg.group ? [...document.querySelectorAll("[data-sl-group]")].filter((x) => x.getAttribute("data-sl-group") === cfg.group && x.__sl) : [el]);
+  const group = () => (cfg.group ? [...document.querySelectorAll("[data-sl-group]")].filter((x) => x.getAttribute("data-sl-group") === cfg.group && x.__sl && !x.__sl.nested) : [el]);
   // An item from another list of the group, put in at place `to`.
   function take(it, to) {
     const all = list(), next = all.slice();
@@ -295,7 +295,9 @@
 // lists of labels. Dragged, an item goes between the rows it's over, and as far in as the
 // pointer is to the right (a level every 24 px, no deeper than the row above allows);
 // picked up, ↑/↓ move it among its siblings, → into the one before it (last), ← out of its
-// parent (after it). Alt and the arrows do the same straight away.
+// parent (after it). Alt and the arrows do the same straight away. In a `group` of lists
+// of lists, an item (with what's in it) is dragged across to another, or, picked up,
+// Shift+←/→ takes it to the one before or after, at its foot.
 function nestedList(el, api) {
   const cfg = api.config, kids = cfg.childrenField, deepest = cfg.maxDepth ?? 3;
   const L = (text, vars) => window.__irender.label(text, vars);
@@ -365,6 +367,41 @@ function nestedList(el, api) {
       const [rest] = without(tree(), key), at = (p.parent === null ? rest : inside(flat(rest).find((x) => x.key === p.parent).v)).findIndex((v) => keyOf(v) === p.key);
       return moveTo(key, p.parent, at + 1);
     }
+  }
+
+  // ---- a group: lists of lists sharing items, in the page's order
+  const group = () => (cfg.group ? [...document.querySelectorAll("[data-sl-group]")].filter((x) => x.getAttribute("data-sl-group") === cfg.group && x.__sl?.nested) : [el]);
+  const listName = () => root.getAttribute("aria-label") ?? cfg.bind;
+  // An item from another list, put in `parent` (null: the top) at `at`.
+  // Labels: "{name} moved to {list}, {n} of {total}"
+  function takeAt(it, parent, at) {
+    const next = put(tree(), it, parent, at), r = flat(next).find((x) => x.key === keyOf(it));
+    api.set(cfg.bind, next);
+    api.emit("change", { value: next, added: it, parent, at });
+    draw();
+    say(L("{name} moved to {list}, {n} of {total}", { name: nameOf(it), list: listName(), n: r.i + 1, total: r.n }));
+  }
+  // Picked up here after coming across from another list.
+  function pick(key) {
+    const r = find(key), li = root.querySelector(`[data-sl-item="${CSS.escape(key)}"]`);
+    if (!r || !li) return;
+    picked = key;
+    pickedAt = { parent: r.parent, at: r.i };
+    li.setAttribute("data-sl-picked", "");
+    li.querySelector(":scope > [data-sl-row] > [data-sl-grip]")?.focus();
+  }
+  // The item `key` (and what's in it) across to `other`, into `parent` at `at`.
+  // Labels: "{name} has too many levels for {list}"
+  function across(key, other, parent, at) {
+    const [rest, it] = without(tree(), key);
+    if (!it) return false;
+    if (height(it) > other.deepest) return say(L("{name} has too many levels for {list}", { name: nameOf(it), list: other.name() })), false;
+    api.set(cfg.bind, rest);
+    api.emit("change", { value: rest, removed: it, to: other.cfg.bind });
+    draw();
+    other.takeAt(it, parent, at);
+    for (const x of [api, other.api]) x.emit("transfer", { item: it, from: cfg.bind, to: other.cfg.bind, parent, at });
+    return true;
   }
 
   // ---- drawing, from state
@@ -454,6 +491,16 @@ function nestedList(el, api) {
       moveTo(key, pickedAt.parent, pickedAt.at);
       return say(L("{name} put back", { name: nameOf(r.v) }));
     }
+    if ((how === "in" || how === "out") && e.shiftKey && cfg.group && (picked === key || e.altKey)) {
+      // To the list before or after in the group, at its foot, still picked up there.
+      e.preventDefault();
+      const lists = group(), other = lists[lists.indexOf(el) + (how === "in" ? 1 : -1)]?.__sl;
+      if (!other) return;
+      const was = picked === key;
+      picked = null;
+      if (across(key, other, null, other.tree().length) && was) other.pick(key);
+      return;
+    }
     if (how && (picked === key || e.altKey)) return e.preventDefault(), step(key, how);
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       // Between the grips, in the order shown.
@@ -472,14 +519,18 @@ function nestedList(el, api) {
   // ---- dragging: where it'd go, from the rows it's between and how far right the pointer is
   const INDENT = 24;
   let drag = null;
-  function project(e) {
+  // `d` is the drag, here or from another list of the group (`foreign`), whose rows'
+  // depth is then read from where the pointer is across this list.
+  function project(e, d = drag, foreign = false) {
+    const drag = d;
     const rows = flat().filter((r) => r.key !== drag.key && !drag.inner.has(r.key));
     const rects = rows.map((r) => root.querySelector(`[data-sl-item="${CSS.escape(r.key)}"] > [data-sl-row]`).getBoundingClientRect());
     let p = rects.findIndex((b) => e.clientY < b.top + b.height / 2);
     if (p < 0) p = rows.length;
     const prev = rows[p - 1], next = rows[p];
     const most = Math.min(prev ? prev.depth + 1 : 0, deepest - drag.height), least = next ? next.depth : 0;
-    const depth = Math.max(least, Math.min(most, drag.depth + Math.round((e.clientX - drag.x) / INDENT)));
+    const want = foreign ? Math.round((e.clientX - root.getBoundingClientRect().left - drag.offset) / INDENT) : drag.depth + Math.round((e.clientX - drag.x) / INDENT);
+    const depth = Math.max(least, Math.min(most, want));
     // Its parent and place: the nearest row above at this depth is the sibling it follows;
     // one a level out is its parent, which it starts.
     let parent = null, at = 0;
@@ -496,13 +547,32 @@ function nestedList(el, api) {
       }
     }
     // Its place counts the item itself when it's in the same list, before it.
-    const me = find(drag.key);
-    if (me.parent === parent && me.i < at) at -= 1;
+    const me = foreign ? null : find(drag.key);
+    if (me && me.parent === parent && me.i < at) at -= 1;
     return { parent, at, depth, mark: prev ?? next, after: !!prev, p };
   }
   function unmark() {
     for (const n of root.querySelectorAll("[data-sl-drop]")) n.removeAttribute("data-sl-drop"), n.style.removeProperty("--sl-indent");
   }
+  // A line where it'd land, set in as far as its depth.
+  function mark(to) {
+    const m = to.mark && root.querySelector(`[data-sl-item="${CSS.escape(to.mark.key)}"] > [data-sl-row]`);
+    if (m) {
+      m.setAttribute("data-sl-drop", to.after ? "after" : "before");
+      m.style.setProperty("--sl-indent", `${(to.depth - (to.mark.depth ?? 0)) * INDENT}px`);
+    }
+  }
+  // This list's handle, for the others in its group.
+  el.__sl = {
+    nested: true, el, api, cfg, deepest, tree, name: listName, takeAt, pick, unmark,
+    // Where a drag from another list would land here, marked.
+    place: (e, d) => {
+      unmark();
+      const to = project(e, d, true);
+      mark(to);
+      return to;
+    },
+  };
   el.addEventListener("pointerdown", (e) => {
     const g = e.target.closest?.("[data-sl-grip]");
     if (!g || off() || g.disabled || (e.pointerType === "mouse" && e.button !== 0)) return;
@@ -510,7 +580,9 @@ function nestedList(el, api) {
     g.focus({ preventScroll: true });
     const key = g.closest("[data-sl-item]").getAttribute("data-sl-item"), r = find(key);
     const inner = new Set(flat(inside(r.v)).map((x) => x.key));
-    drag = { key, id: e.pointerId, x: e.clientX, y: e.clientY, depth: r.depth, height: height(r.v), inner, moved: false, to: null };
+    drag = { key, id: e.pointerId, x: e.clientX, y: e.clientY, depth: r.depth, height: height(r.v), inner, moved: false, to: null, into: null };
+    // How far in from its own list's edge the pointer is, its depth aside: kept over another list.
+    drag.offset = e.clientX - root.getBoundingClientRect().left - r.depth * INDENT;
     try { g.setPointerCapture(e.pointerId); } catch { /* not a pointer it tracks */ }
   });
   el.addEventListener("pointermove", (e) => {
@@ -524,13 +596,12 @@ function nestedList(el, api) {
     }
     if (li) li.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`;
     unmark();
-    drag.to = project(e);
-    // A line where it'd land, set in as far as its depth.
-    const m = drag.to.mark && root.querySelector(`[data-sl-item="${CSS.escape(drag.to.mark.key)}"] > [data-sl-row]`);
-    if (m) {
-      m.setAttribute("data-sl-drop", drag.to.after ? "after" : "before");
-      m.style.setProperty("--sl-indent", `${(drag.to.depth - (drag.to.mark.depth ?? 0)) * INDENT}px`);
-    }
+    // Over another list of the group: it'd go there, by its rows.
+    const over = cfg.group ? group().find((x) => x !== el && (() => { const b = x.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; })()) : null;
+    for (const x of group()) if (x !== el && x !== over) x.__sl.unmark();
+    drag.into = over?.__sl ?? null;
+    if (drag.into) drag.to = drag.into.place(e, drag);
+    else mark((drag.to = project(e)));
   });
   function end(e, done) {
     if (!drag || e.pointerId !== drag.id) return;
@@ -541,7 +612,9 @@ function nestedList(el, api) {
     const li = root.querySelector(`[data-sl-item="${CSS.escape(d.key)}"]`);
     li?.removeAttribute("data-sl-dragging");
     if (li) li.style.transform = "";
-    if (done && d.moved && d.to) {
+    for (const x of group()) if (x !== el) x.__sl.unmark();
+    if (done && d.moved && d.to && d.into) across(d.key, d.into, d.to.parent, d.to.at);
+    else if (done && d.moved && d.to) {
       const r = find(d.key);
       if (r.parent !== d.to.parent || r.i !== d.to.at) moveTo(d.key, d.to.parent, d.to.at);
     }

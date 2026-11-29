@@ -1,7 +1,7 @@
 // irender-ui-kit: `ui-data-table`'s editable cells, used by data_table.js when a column
 // has `edit`. Cells are moved through with the arrow keys and edited in place with Enter,
 // F2, a double click or by typing; ranges are picked with Shift, copied and pasted as a
-// spreadsheet does, filled down (⌘D, or by dragging the picked cells' corner) and cleared. Edits go to the state the rows come from
+// spreadsheet does, filled down (⌘D, or by dragging the picked cells' corner, which goes on with a series) and cleared. Edits go to the state the rows come from
 // (or, with `url`, to the rows loaded), each with a `celledit` event; undo takes them back.
 // The editor floats over its cell, since the runtime writes the cell's own text.
 window.__irenderTableEdit = (t) => {
@@ -455,17 +455,62 @@ window.__irenderTableEdit = (t) => {
     [filling.p0, filling.p1] = p > r.r1 ? [r.r1 + 1, p] : p < r.r0 ? [p, r.r0 - 1] : [r.r0, r.r1];
     draw();
   });
+  // A column's picked values as a series that goes on, when there are two or more and each
+  // is the one before and the same step: numbers (1, 2, 3), days or times (2026-01-05,
+  // 2026-01-12) and text ending in a number (Room 1, Room 2; below 0 it repeats instead).
+  // `null` when they aren't one.
+  const DAY = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/;
+  function series(vals) {
+    if (vals.length < 2) return null;
+    const step = (ns) => {
+      const d = Math.round((ns[1] - ns[0]) * 1e9) / 1e9;
+      return ns.every((n, k) => !k || Math.abs(n - ns[k - 1] - d) < 1e-9) ? d : null;
+    };
+    if (vals.every((v) => typeof v === "number" && Number.isFinite(v))) {
+      const d = step(vals);
+      return d === null ? null : (k) => Math.round((vals[0] + d * k) * 1e9) / 1e9;
+    }
+    if (vals.every((v) => typeof v === "string" && DAY.test(v))) {
+      const timed = vals[0].length > 10;
+      if (!vals.every((v) => v.length > 10 === timed)) return null;
+      // As minutes, the day's wall-clock time treated as UTC so a day is always 1440 of them.
+      const ns = vals.map((v) => {
+        const m = DAY.exec(v);
+        return Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)) / 60000;
+      });
+      const d = step(ns);
+      if (d === null) return null;
+      return (k) => new Date((ns[0] + d * k) * 60000).toISOString().slice(0, timed ? 16 : 10);
+    }
+    const parts = vals.map((v) => (typeof v === "string" ? /^(.*?)(\d+)$/.exec(v) : null));
+    if (parts.every((m) => m && m[1] === parts[0][1])) {
+      const ns = parts.map((m) => Number(m[2])), d = step(ns), width = parts[0][2].length;
+      if (d === null) return null;
+      return (k) => {
+        const n = ns[0] + d * k;
+        return n < 0 ? undefined : parts[0][1] + String(n).padStart(width, "0");
+      };
+    }
+    return null;
+  }
   const fillEnd = (e) => {
     if (!filling || e.pointerId !== filling.id) return;
     const { r, p0, p1 } = filling, h = r.r1 - r.r0 + 1, list = [];
     filling = null;
     if (p0 >= r.r0 && p1 <= r.r1) return draw();
-    // The picked rows repeat, in order, away from them: down from the first, up from the last.
+    // A series goes on, by its step (Alt let go with it repeats it instead); anything else,
+    // the picked rows repeat, in order, away from them: down from the first, up from the last.
+    const runs = new Map();
+    for (let x = r.c0; x <= r.c1; x++) {
+      const c = columns.get(r.ks[x]);
+      if (c && !e.altKey) runs.set(x, series([...Array(h)].map((_, k) => at(t.data()[t.shown()[r.r0 + k]], c.field))));
+    }
     for (let p = p0; p <= p1; p++) {
       const from = t.shown()[p > r.r1 ? r.r0 + ((p - r.r1 - 1) % h) : r.r1 - ((r.r0 - 1 - p) % h)], i = t.shown()[p];
       for (let x = r.c0; x <= r.c1; x++) {
-        const c = columns.get(r.ks[x]);
-        if (c && may(i)) list.push({ i, c, value: at(t.data()[from], c.field) ?? null });
+        const c = columns.get(r.ks[x]), run = runs.get(x);
+        const next = run?.(p - r.r0);
+        if (c && may(i)) list.push({ i, c, value: next !== undefined ? next : at(t.data()[from], c.field) ?? null });
       }
     }
     write(list);

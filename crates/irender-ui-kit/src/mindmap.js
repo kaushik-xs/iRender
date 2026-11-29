@@ -327,7 +327,7 @@
   const world = s("g");
   svg.append(world);
   stage.append(svg);
-  let view = null, boxes = new Map();
+  let view = null, boxes = new Map(), labelAt = new Map();
   const colorOf = (it) => (it.depth === 0 ? null : it.t.color ?? (it.depth === 1 ? cfg.colors[it.branch % cfg.colors.length] : null));
   // A topic's colour: its own, else its first branch's.
   function branchColor(id, idx) {
@@ -395,8 +395,9 @@
       cross.append(s("path", { "data-mm-link": key, d: dd, fill: "none", stroke: on ? "var(--color-primary)" : l.color ?? ink, "stroke-width": on ? 2.5 : 1.5, "stroke-dasharray": "6 5", opacity: on ? 1 : 0.6, "marker-end": `url(#${cfg.id}-arrow)` }));
       // A wider, unseen line over it to click.
       if (!cfg.readOnly) cross.append(s("path", { "data-mm-link-hit": key, d: dd, fill: "none", stroke: "transparent", "stroke-width": 14, style: "cursor: pointer" }));
-      if (l.label) {
-        const t = s("text", { x: (ax + 2 * mx + zx) / 4, y: (ay + 2 * my + zy) / 4, "text-anchor": "middle", "font-size": 12, fill: ink, opacity: 0.8, stroke: paper, "stroke-width": 4, "paint-order": "stroke" });
+      labelAt.set(key, { x: (ax + 2 * mx + zx) / 4, y: (ay + 2 * my + zy) / 4 });
+      if (l.label && linkEditing !== key) {
+        const t = s("text", { "data-mm-link-text": key, style: cfg.readOnly ? null : "cursor: pointer", x: (ax + 2 * mx + zx) / 4, y: (ay + 2 * my + zy) / 4, "text-anchor": "middle", "font-size": 12, fill: ink, opacity: 0.8, stroke: paper, "stroke-width": 4, "paint-order": "stroke" });
         t.textContent = String(l.label);
         cross.append(t);
       }
@@ -489,6 +490,7 @@
     if (z) z.textContent = `${Math.round(view.zoom * 100)}%`;
     paintSelection();
     if (editing) placeEditor();
+    if (linkEditing) placeLinkEditor();
   }
   function setView(v) {
     view = { x: v.x, y: v.y, zoom: clamp(v.zoom, 0.2, 4) };
@@ -697,6 +699,47 @@
     if (keep && it && label && label !== it.t.label) commit(change(map(), id, (t) => ({ ...t, label })), L("Renamed to {name}", { name: label }));
   }
 
+  // ---- a line's label, written on the map: an input where the label goes
+  let linkEditing = null, linkEditor = null;
+  function placeLinkEditor() {
+    const p = labelAt.get(linkEditing);
+    if (!p || !linkEditor) return;
+    Object.assign(linkEditor.style, { left: `${(p.x - view.x) * view.zoom - 80}px`, top: `${(p.y - view.y) * view.zoom - 14}px`, width: "160px", height: "28px" });
+  }
+  // Labels: "Line label"
+  function editLink(key) {
+    if (cfg.readOnly || !linksOf(map()).some((l) => linkKey(l) === key)) return;
+    finishEdit(true);
+    finishLinkEdit(true);
+    linkEditing = key;
+    draw();
+    const l = linksOf(map()).find((x) => linkKey(x) === key);
+    linkEditor = h("input", { type: "text", "data-mm-edit": true, "data-mm-link-edit": key, "aria-label": L("Line label"), value: l?.label ?? "" });
+    stage.append(linkEditor);
+    placeLinkEditor();
+    linkEditor.focus();
+    linkEditor.select();
+    linkEditor.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" || e.key === "Escape") {
+        e.preventDefault();
+        finishLinkEdit(e.key === "Enter");
+        stage.focus();
+      }
+    });
+    linkEditor.addEventListener("blur", () => finishLinkEdit(true));
+  }
+  function finishLinkEdit(keep) {
+    if (!linkEditing || !linkEditor) return;
+    const key = linkEditing, label = linkEditor.value.trim(), ed = linkEditor;
+    linkEditing = null;
+    linkEditor = null;
+    ed.remove();
+    const l = linksOf(map()).find((x) => linkKey(x) === key);
+    if (keep && l && label !== (l.label ?? "")) relabel(key, label);
+    else draw();
+  }
+
   // ---- the keys
   stage.addEventListener("keydown", (e) => {
     if (e.target !== stage) return;
@@ -723,6 +766,7 @@
     if (e.altKey && e.code === "KeyL" && !mod) return e.preventDefault(), linking ? stopLink() : startLink();
     if (pickedLink && (e.key === "Delete" || e.key === "Backspace")) return e.preventDefault(), unlink(pickedLink);
     if (pickedLink && e.key === "Escape") return e.preventDefault(), (pickedLink = null), draw();
+    if (pickedLink && (e.key === "Enter" || e.key === "F2")) return e.preventDefault(), editLink(pickedLink);
     // Alt and the arrows along the siblings: the topic moves among them.
     const along = cfg.layout === "down" ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
     if (e.altKey && along[e.key]) return e.preventDefault(), reorder(selected, along[e.key]);
@@ -803,13 +847,13 @@
     const id = e.target.closest?.("[data-mm-topic]")?.getAttribute("data-mm-topic");
     const { sx, sy } = local(e);
     if (linking && id) return select(id, true), joinTo(id);
-    const line = e.target.closest?.("[data-mm-link-hit]")?.getAttribute("data-mm-link-hit");
+    const hitLine = e.target.closest?.("[data-mm-link-hit], [data-mm-link-text]"), line = hitLine?.getAttribute("data-mm-link-hit") ?? hitLine?.getAttribute("data-mm-link-text");
     if (line) {
       // A line clicked: picked (Delete removes it), and its first topic selected, which lists it.
       select(line.split(">")[0], true);
       pickedLink = line;
-      // Labels: "Line picked: Delete removes it"
-      say(L("Line picked: Delete removes it"));
+      // Labels: "Line picked: Enter labels it, Delete removes it"
+      say(L("Line picked: Enter labels it, Delete removes it"));
       return draw();
     }
     if (pickedLink) {
@@ -852,11 +896,16 @@
     drag.target = ok ? target : null;
     drag.zone = "into";
     if (ok) {
-      // Its first or last quarter (across, going down): before or after it, as a sibling;
-      // the middle: into it.
+      // Its first or last quarter (across, going down; along the ring, clockwise, round the
+      // middle): before or after it, as a sibling; the middle: into it.
       const tb = boxes.get(target), tg = index(map()).get(target);
       const r = world.querySelector(`[data-mm-topic="${CSS.escape(target)}"] rect:not([data-mm-ring])`).getBoundingClientRect();
-      const f = cfg.layout === "down" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
+      const ring = cfg.layout === "radial" && tb.angle !== undefined ? { tx: -Math.sin(tb.angle), ty: Math.cos(tb.angle) } : null;
+      // How far the box goes along the ring through its middle.
+      if (ring) ring.span = 2 * Math.min(tb.w / 2 / Math.max(1e-6, Math.abs(ring.tx)), tb.h / 2 / Math.max(1e-6, Math.abs(ring.ty)));
+      const f = ring
+        ? 0.5 + ((sx / view.zoom + view.x - (tb.x + tb.w / 2)) * ring.tx + (sy / view.zoom + view.y - (tb.y + tb.h / 2)) * ring.ty) / Math.max(1, ring.span)
+        : cfg.layout === "down" ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height;
       drag.zone = tg.parent && f < 0.25 ? "before" : tg.parent && f > 0.75 ? "after" : "into";
       if (drag.zone === "into") {
         const ring = world.querySelector(`[data-mm-topic="${CSS.escape(target)}"] [data-mm-ring]`);
@@ -865,7 +914,11 @@
       } else {
         // A bar where it would go.
         const down = cfg.layout === "down", before = drag.zone === "before";
-        const bar = down
+        // Round the middle: a bar across the ring, at the side it goes.
+        const at = ring && ring.span / 2 + 7, cx = ring && tb.x + tb.w / 2 + (before ? -at : at) * ring.tx, cy = ring && tb.y + tb.h / 2 + (before ? -at : at) * ring.ty, half = ring && Math.min(tb.w, tb.h) / 2;
+        const bar = ring
+          ? s("line", { "data-mm-slot": true, x1: cx - half * ring.ty, y1: cy + half * ring.tx, x2: cx + half * ring.ty, y2: cy - half * ring.tx, stroke: "var(--color-primary)", "stroke-width": 4, "stroke-linecap": "round" })
+          : down
           ? s("rect", { "data-mm-slot": true, x: before ? tb.x - 9 : tb.x + tb.w + 5, y: tb.y, width: 4, height: tb.h, rx: 2, fill: "var(--color-primary)" })
           : s("rect", { "data-mm-slot": true, x: tb.x, y: before ? tb.y - 8 : tb.y + tb.h + 4, width: tb.w, height: 4, rx: 2, fill: "var(--color-primary)" });
         world.append(bar);
@@ -893,7 +946,10 @@
   stage.addEventListener("pointercancel", end);
   stage.addEventListener("dblclick", (e) => {
     const id = e.target.closest?.("[data-mm-topic]")?.getAttribute("data-mm-topic");
-    if (id) edit(id, null);
+    if (id) return edit(id, null);
+    // A line, or its label: its label written in place.
+    const line = e.target.closest?.("[data-mm-link-hit], [data-mm-link-text]");
+    if (line) editLink(line.getAttribute("data-mm-link-hit") ?? line.getAttribute("data-mm-link-text"));
   });
   stage.addEventListener("wheel", (e) => {
     e.preventDefault();

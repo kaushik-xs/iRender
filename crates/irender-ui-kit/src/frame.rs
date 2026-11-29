@@ -2,9 +2,10 @@
 //! `title` follow state through the runtime's attribute bindings, which drop an unsafe URL
 //! as they do for any `src`; `frame.js` tells when it's loaded (or failed), sizes it to
 //! its page with `height: auto`, and passes messages both ways. Under the untrusted
-//! policy it's refused, unless the policy allows sandboxed frames: then its address is a
-//! fixed `https:` one, its sandbox can't take `same-origin` or a way out of it, and it
-//! may use only a few features.
+//! policy it's refused, unless the policy allows sandboxed frames: then its address is an
+//! `https:` one (on the policy's sites, if it lists them), checked again in the browser
+//! when it comes from state, its sandbox can't take `same-origin` or a way out of it, and
+//! it may use only a few features.
 
 use crate::{BG_UNDER, BORDER, choice, lit, server_array, widget};
 use irender_core::{ComponentInfo, Node, PropDef, PropKind, StyleBlock, StyleValue, Val, expr};
@@ -44,7 +45,7 @@ const POLICED_ATTRS: &[&str] = &["sandbox", "allow", "allowfullscreen", "allowpa
 const POLICED_FEATURES: &[&str] = &["fullscreen", "picture-in-picture", "autoplay", "encrypted-media"];
 
 const PROPS: &[PropDef] = &[
-    PropDef::new("src", PropKind::Any, "The page's address; may use state (under the untrusted policy, with sandboxed frames allowed: a fixed `https:` one)").required(),
+    PropDef::new("src", PropKind::Any, "The page's address; may use state (under the untrusted policy, with sandboxed frames allowed: an `https:` one, on the policy's sites if it lists them; one from state that isn't leaves the frame empty)").required(),
     PropDef::new("title", PropKind::Any, "Names the frame for screen readers (default `Embedded page`)"),
     PropDef::new("height", PropKind::Any, "Number (px) or CSS length (default 400), or `auto`: as tall as its page says, by a message `{ height }` from it (a page of this site is measured); ignored with `ratio`"),
     PropDef::new("minHeight", PropKind::Number, "With `height: auto`: the height before its page says, and at least (default 150)"),
@@ -138,10 +139,17 @@ impl Component for Iframe {
         // address is fixed and `https:`, and the sandbox and features narrowed.
         let policed = cx.policy().frames_policed();
         if policed {
-            match src {
-                Val::Lit(Json::String(u)) if u.trim().get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) && u.trim().len() > 8 => {}
-                Val::Lit(_) => return Err(RenderError::new(node, "under this policy a frame's `src` is an `https:` address")),
-                Val::Tpl(_) => return Err(RenderError::new(node, "under this policy a frame's `src` is a fixed `https:` address, not one from state")),
+            // One from state is checked as it's drawn and again in the browser each time it
+            // changes: while it isn't allowed the frame is left empty.
+            if let Val::Lit(v) = src {
+                let u = expr::stringify(v);
+                if irender_core::policy::https_host(&u).is_none() {
+                    return Err(RenderError::new(node, "under this policy a frame's `src` is an `https:` address"));
+                }
+                if !cx.policy().frame_src_allowed(&u) {
+                    let sites = cx.policy().frame_sites.iter().flatten().map(String::as_str).collect::<Vec<_>>().join(", ");
+                    return Err(RenderError::new(node, format!("under this policy a frame shows only these sites: {sites}")));
+                }
             }
             // `attrs` go on the `<iframe>` too: none of them may widen what the props allow.
             if let Some(bad) = node.attrs.keys().find(|k| POLICED_ATTRS.contains(&k.to_ascii_lowercase().as_str())) {

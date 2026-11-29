@@ -66,6 +66,27 @@
     flush();
     return out;
   }
+  // With `reviewBy: words`: a changed line as its words, kept (`same`) or changed (`del`
+  // for `ins`), or null when it's mostly different and so a change as a whole.
+  function wordRuns(a, b) {
+    const x = words(a), y = words(b), es = edits(x, y);
+    const same = es.filter((e) => e[0] === " ").reduce((n, e) => n + x[e[1]].trim().length, 0);
+    if (same < Math.max(a.replace(/\s/g, "").length, b.replace(/\s/g, "").length) * 0.3) return null;
+    const out = [];
+    let del = "", ins = "";
+    const flush = () => ((del || ins) && out.push({ del, ins }), (del = ins = ""));
+    for (const e of es) {
+      if (e[0] === "-") del += x[e[1]];
+      else if (e[0] === "+") ins += y[e[2]];
+      else {
+        flush();
+        if (out.length && out[out.length - 1].same !== undefined) out[out.length - 1].same += x[e[1]];
+        else out.push({ same: x[e[1]] });
+      }
+    }
+    flush();
+    return out;
+  }
   B["ui-diff"] = (el, api) => {
     const cfg = api.config, ctx = cfg.context ?? 3;
     let was = null, open = new Set(), local = cfg.view ?? "split";
@@ -136,6 +157,16 @@
         else {
           const d = [], p = [];
           while (i < es.length && es[i][0] !== " ") es[i][0] === "-" ? d.push(es[i++][1]) : p.push(es[i++][2]);
+          // Word by word, when each line removed has a like one added: a change a run of words.
+          const runs = cfg.review && cfg.reviewBy === "words" && d.length === p.length ? d.map((x, n) => wordRuns(a[x], b[p[n]])) : null;
+          if (runs && runs.every(Boolean)) {
+            d.forEach((x, n) => {
+              const segs = runs[n].map((g) => (g.same === undefined ? { ...g, h: h++ } : g));
+              rows.push({ k: "±", a: x, b: p[n], h: `w${x}`, segs });
+              merged.push(segs.map((g) => g.same ?? (decisions()[g.h] === "accepted" ? g.ins : g.del)).join(""));
+            });
+            continue;
+          }
           for (let n = 0; n < Math.max(d.length, p.length); n++) rows.push({ k: "±", a: d[n] ?? null, b: p[n] ?? null, h });
           merged.push(...(decisions()[h] === "accepted" ? p.map((x) => b[x]) : d.map((x) => a[x])));
           h++;
@@ -146,11 +177,22 @@
       if (cfg.review) put(merged.join("\n") + (merged.length && /\n$/.test(asText(before)) ? "\n" : ""));
       // Before each change, with `review`: its buttons, and how it was decided.
       let shownHunk = -1;
+      const bar1 = (n, ...what) => body.append(make("tr", { "data-d-hunk": "", "data-decision": decisions()[n] ?? null }, make("td", { colspan: v === "split" ? 4 : 3 }, make("span", null, L("Change {n}", { n: n + 1 })), ...what, verdict(n, hunks))));
       const hunkBar = (r) => {
+        // A line's word changes: a bar each, with what it changes.
+        if (r.segs) return r.segs.forEach((g) => g.h !== undefined && bar1(g.h, make("span", { "data-d-words": "" }, g.del ? make("del", null, g.del) : null, g.del && g.ins ? " → " : null, g.ins ? make("ins", null, g.ins) : null)));
         if (!cfg.review || r.h === undefined || r.h === shownHunk) return;
         shownHunk = r.h;
-        const d = decisions()[r.h] ?? null;
-        body.append(make("tr", { "data-d-hunk": "", "data-decision": d }, make("td", { colspan: v === "split" ? 4 : 3 }, make("span", null, L("Change {n}", { n: r.h + 1 })), verdict(r.h, hunks))));
+        bar1(r.h);
+      };
+      // A word-reviewed line: its kept words, and its changes each marked with their decision.
+      const wordCell = (segs, side) => {
+        const td = make("td", { "data-line": "" });
+        for (const g of segs) {
+          if (g.same !== undefined) td.append(g.same);
+          else if (g[side]) td.append(make(side, { "data-decision": decisions()[g.h] ?? null }, g[side]));
+        }
+        return td;
       };
       const near = rows.map((r) => r.k !== " ");
       const keep = rows.map((_, i) => { for (let j = Math.max(0, i - ctx); j <= Math.min(rows.length - 1, i + ctx); j++) if (near[j]) return true; return false; });
@@ -171,9 +213,9 @@
         const r = rows[i++];
         hunkBar(r);
         const pair = r.a !== null && r.b !== null && r.k !== " ";
-        const decided = r.h === undefined ? null : decisions()[r.h] ?? null;
+        const decided = r.h === undefined || r.segs ? null : decisions()[r.h] ?? null;
         if (v === "split") {
-          const side = (lines, html, n, other, tag, k) => (n === null ? [make("td", { "data-no": "", "data-k": "none" }), make("td", { "data-line": "", "data-k": "none" })] : [Object.assign(no(n)), cell(lines, html, n, other, tag)].map((c) => (k && c.setAttribute("data-k", k), c)));
+          const side = (lines, html, n, other, tag, k) => (n === null ? [make("td", { "data-no": "", "data-k": "none" }), make("td", { "data-line": "", "data-k": "none" })] : [Object.assign(no(n)), r.segs ? wordCell(r.segs, tag) : cell(lines, html, n, other, tag)].map((c) => (k && c.setAttribute("data-k", k), c)));
           body.append(make("tr", { "data-decision": decided }, side(a, ha, r.a, pair ? b[r.b] : null, "del", r.k === " " ? null : "del"), side(b, hb, r.b, pair ? a[r.a] : null, "ins", r.k === " " ? null : "add")));
         } else if (r.k === " ") {
           const c = cell(b, hb, r.b);
@@ -183,8 +225,8 @@
           // Removed lines together, then added ones (a change's own, with `review`).
           const run = [r];
           while (i < rows.length && rows[i].k !== " " && (!cfg.review || rows[i].h === r.h)) run.push(rows[i++]);
-          for (const x of run) if (x.a !== null) { const c = cell(a, ha, x.a, x.b !== null ? b[x.b] : null, "del"); c.prepend(sign("-")); body.append(make("tr", { "data-k": "del", "data-decision": decided }, no(x.a), no(null), c)); }
-          for (const x of run) if (x.b !== null) { const c = cell(b, hb, x.b, x.a !== null ? a[x.a] : null, "ins"); c.prepend(sign("+")); body.append(make("tr", { "data-k": "add", "data-decision": decided }, no(null), no(x.b), c)); }
+          for (const x of run) if (x.a !== null) { const c = x.segs ? wordCell(x.segs, "del") : cell(a, ha, x.a, x.b !== null ? b[x.b] : null, "del"); c.prepend(sign("-")); body.append(make("tr", { "data-k": "del", "data-decision": decided }, no(x.a), no(null), c)); }
+          for (const x of run) if (x.b !== null) { const c = x.segs ? wordCell(x.segs, "ins") : cell(b, hb, x.b, x.a !== null ? a[x.a] : null, "ins"); c.prepend(sign("+")); body.append(make("tr", { "data-k": "add", "data-decision": decided }, no(null), no(x.b), c)); }
         }
       }
       table.append(body);
@@ -452,6 +494,7 @@
     // is marked under the text, and the one picked is selected; Enter goes to the next,
     // Shift+Enter the one before, Escape closes and leaves it selected.
     // Labels: "Find", "Replace with", "Next match", "Previous match", "Match case", "Replace", "Replace all", "Close", "{n} of {total}", "No matches", "Replaced {n}"
+    // Labels: "Whole word", "Regular expression", "Not a valid pattern"
     let finder = null, hits = [], at = -1;
     const marks = make("pre", { "data-ce-marks": "", "aria-hidden": "true" });
     main.insertBefore(marks, area);
@@ -460,14 +503,18 @@
         const q = make("input", { type: "search", "data-ce-find": "", "aria-label": L("Find"), placeholder: L("Find"), spellcheck: "false" });
         const r = make("input", { type: "text", "data-ce-with": "", "aria-label": L("Replace with"), placeholder: L("Replace with"), spellcheck: "false" });
         const count = make("span", { "data-ce-count": "", role: "status" });
-        const kase = button({ "data-ce-case": "", "aria-pressed": "false", "aria-label": L("Match case"), title: L("Match case") }, "Aa");
+        const toggle = (attr, label, face) => {
+          const b = button({ [attr]: "", "aria-pressed": "false", "aria-label": L(label), title: L(label) }, face);
+          b.addEventListener("click", () => (b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")), seek(true)));
+          return b;
+        };
+        const kase = toggle("data-ce-case", "Match case", "Aa"), word = toggle("data-ce-word", "Whole word", "ab"), regex = toggle("data-ce-regex", "Regular expression", ".*");
         const bar = make("div", { "data-ce-findbar": "", role: "search" },
-          q, count, kase,
+          q, count, kase, word, regex,
           button({ "data-ce-prev": "", "aria-label": L("Previous match"), title: L("Previous match"), click: () => step(-1) }, icon("up", 14)),
           button({ "data-ce-next": "", "aria-label": L("Next match"), title: L("Next match"), click: () => step(1) }, icon("down", 14)),
           make("span", { "data-ce-replace": "" }, r, button({ "data-ce-one": "", click: () => replaceOne() }, L("Replace")), button({ "data-ce-all": "", click: () => replaceAll() }, L("Replace all"))),
           button({ "data-ce-close": "", "aria-label": L("Close"), title: L("Close"), click: () => closeFind() }, icon("x", 14)));
-        kase.addEventListener("click", () => (kase.setAttribute("aria-pressed", String(kase.getAttribute("aria-pressed") !== "true")), seek(true)));
         q.addEventListener("input", () => seek(true));
         for (const input of [q, r]) input.addEventListener("keydown", (e) => {
           if (e.key === "Enter") return e.preventDefault(), input === r && !e.shiftKey ? replaceOne() : step(e.shiftKey ? -1 : 1);
@@ -475,7 +522,7 @@
           if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "h")) e.preventDefault(), openFind(e.key === "h");
         });
         el.insertBefore(bar, el.firstChild);
-        finder = { bar, q, r, count, kase };
+        finder = { bar, q, r, count, kase, word, regex };
       }
       finder.bar.toggleAttribute("data-replacing", !!replace && !locked());
       // What's selected (on one line) is what's looked for.
@@ -494,14 +541,29 @@
       area.focus();
       if (at >= 0) cursor();
     }
-    // Every match of what's looked for, and the one nearest the caret (or kept).
+    // Every match of what's looked for, and the one nearest the caret (or kept). Text, or
+    // a regular expression; a whole word has no letter, digit or _ either side. A match of
+    // nothing (`^`, `x*`) isn't one: it couldn't be shown or replaced.
+    let bad = false;
     function seek(fromCaret) {
-      const want = finder.q.value, kase = finder.kase.getAttribute("aria-pressed") === "true", text = area.value;
+      const on = (b) => b.getAttribute("aria-pressed") === "true";
+      const want = finder.q.value, text = area.value;
       hits = [];
+      bad = false;
       if (want) {
-        const hay = kase ? text : text.toLowerCase(), needle = kase ? want : want.toLowerCase();
-        for (let i = hay.indexOf(needle); i >= 0 && hits.length < 10000; i = hay.indexOf(needle, i + Math.max(1, needle.length))) hits.push([i, i + want.length]);
+        let re = null;
+        try {
+          const src = on(finder.regex) ? want : want.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+          re = new RegExp(on(finder.word) ? `(?<![\\p{L}\\p{N}_])(?:${src})(?![\\p{L}\\p{N}_])` : src, `gu${on(finder.kase) ? "" : "i"}`);
+        } catch {
+          bad = true;
+        }
+        for (let m; re && hits.length < 10000 && (m = re.exec(text)); ) {
+          if (!m[0]) re.lastIndex += 1;
+          else hits.push([m.index, m.index + m[0].length, m]);
+        }
       }
+      finder.q.toggleAttribute("aria-invalid", bad);
       if (fromCaret) at = hits.findIndex((h) => h[0] >= area.selectionStart);
       if (at < 0 || at >= hits.length) at = hits.length ? 0 : -1;
       drawMarks();
@@ -516,7 +578,7 @@
       });
       kids.push(text.slice(from) || "\u200b");
       marks.replaceChildren(...kids);
-      if (finder) finder.count.textContent = !finder.q.value ? "" : hits.length ? L("{n} of {total}", { n: String(at + 1), total: String(hits.length) }) : L("No matches");
+      if (finder) finder.count.textContent = !finder.q.value ? "" : bad ? L("Not a valid pattern") : hits.length ? L("{n} of {total}", { n: String(at + 1), total: String(hits.length) }) : L("No matches");
     }
     // The match picked, selected in the text and scrolled to.
     function show(focus) {
@@ -534,9 +596,24 @@
       at = (at + by + hits.length) % hits.length;
       show(false);
     }
+    // What a match is replaced with: with a regular expression, `$1`, `$<name>`, `$&` and `$$` as JavaScript reads them.
+    const replacement = (m) => {
+      const w = finder.r.value;
+      if (finder.regex.getAttribute("aria-pressed") !== "true") return w;
+      const group = (n) => n >= 1 && n < m.length;
+      return w.replace(/\$(\$|&|<([^>]*)>|\d{1,2})/g, (all, t, name) => {
+        if (t === "$") return "$";
+        if (t === "&") return m[0];
+        if (name !== undefined) return m.groups ? (m.groups[name] ?? "") : all;
+        // `$12` is group 12 if there is one, else group 1 and a 2.
+        if (group(Number(t))) return m[Number(t)] ?? "";
+        if (t.length === 2 && group(Number(t[0]))) return (m[Number(t[0])] ?? "") + t[1];
+        return all;
+      });
+    };
     function replaceOne() {
       if (locked() || !finder || at < 0) return;
-      const [a, b] = hits[at], with_ = finder.r.value;
+      const [a, b, m] = hits[at], with_ = replacement(m);
       insert(with_, a, b);
       seek(false);
       // On to the next one after it.
@@ -547,9 +624,9 @@
     }
     function replaceAll() {
       if (locked() || !finder || !hits.length) return;
-      const n = hits.length, with_ = finder.r.value, text = area.value;
+      const n = hits.length, text = area.value;
       let out = "", from = 0;
-      for (const [a, b] of hits) (out += text.slice(from, a) + with_), (from = b);
+      for (const [a, b, m] of hits) (out += text.slice(from, a) + replacement(m)), (from = b);
       out += text.slice(from);
       // As one change, which undo takes back at once.
       insert(out, 0, text.length);

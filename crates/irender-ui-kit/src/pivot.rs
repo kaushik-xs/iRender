@@ -17,10 +17,10 @@ pub struct Pivot;
 
 const PROPS: &[PropDef] = &[
     PropDef::new("rows", PropKind::Any, "The rows to sum up; may use state").required(),
-    PropDef::new("fields", PropKind::Any, "The fields it can use: `[{ field, label, type, part }]` (default: those of the first row). `part` groups dates by `year`, `quarter`, `month`, `week` or `day`"),
+    PropDef::new("fields", PropKind::Any, "The fields it can use: `[{ field, label, type, part, bins }]` (default: those of the first row). `part` groups dates by `year`, `quarter`, `month`, `week` or `day`; `bins` groups numbers by range, a width (`10`: 0–10, 10–20, …) or the edges (`[0, 100, 500]`: under 0, 0–100, 100–500, 500 and over)"),
     PropDef::new("down", PropKind::Any, "Fields down the side, outermost first"),
     PropDef::new("across", PropKind::Any, "Fields across the top"),
-    PropDef::new("values", PropKind::Any, "What's in the cells: `[{ field, agg, label, format, currency, decimals, show, calc }]`; `agg`: sum (default), avg, min, max, count, distinct, median, first or last; `show`: value (default), row, column or total, as a share of it, or `running`, added to the ones above it in its group; `calc` (in place of `field`) works it out from the cell's sums, `{{ (sum.revenue - sum.cost) / sum.revenue }}`, `count` being its rows"),
+    PropDef::new("values", PropKind::Any, "What's in the cells: `[{ field, agg, label, format, currency, decimals, show, calc }]`; `agg`: sum (default), avg, min, max, count, distinct, median, first or last; `show`: value (default), row, column or total, as a share of it, or `running`, added to the ones above it in its group; `calc` (in place of `field`) works it out from the cell's sums, `{{ (sum.revenue - sum.cost) / sum.revenue }}`, its averages, least and most (`avg.price`, `min.price`, `max.price`), `count` being its rows"),
     PropDef::new("filter", PropKind::Any, "Filters from outside, e.g. a `ui-filters`' `bind`: `{ field: condition }`"),
     PropDef::new("bind", PropKind::StateKey, "State key for the layout people pick, `{ down, across, values, sort, closed }`, to keep it"),
     PropDef::new("editable", PropKind::Bool, "A panel to move fields between down, across and values, and pick how they're summed"),
@@ -108,14 +108,15 @@ impl Component for Pivot {
         };
         config.insert("export".into(), json!(export));
         // Calculated values, compiled for the browser: by their text, so a layout kept in
-        // state finds them too. They see the cell's sums by field (`sum`) and its rows (`count`).
+        // state finds them too. They see the cell's sums, averages, least and most by field
+        // (`sum`, `avg`, `min`, `max`) and its rows (`count`).
         let mut calcs = serde_json::Map::new();
         if let Some(Json::Array(vs)) = cx.prop(node, "values") {
             for v in vs {
                 let Some(Json::String(text)) = v.get("calc") else { continue };
                 let src = if text.contains("{{") { text.clone() } else { format!("{{{{ {text} }}}}") };
                 let t = irender_core::Template::parse(&src).map_err(|e| RenderError::new(node, format!("`calc` `{text}`: {e}")))?;
-                calcs.insert(text.clone(), cx.item_val_js(&irender_core::Val::Tpl(t), "sum", "count"));
+                calcs.insert(text.clone(), cx.client_val_js(&irender_core::Val::Tpl(t), &["sum", "count", "avg", "min", "max"]));
             }
         }
         config.insert("calcs".into(), Json::Object(calcs));

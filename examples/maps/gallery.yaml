@@ -169,7 +169,7 @@ root:
                 title: Where the stations are
                 height: 380
         - type: ui-card
-          props: { title: Drawn by hand, description: "draw and bindShapes: lines, areas and circles drawn on the map. Corners are clicked; Enter, a double click or (an area) the first corner finishes. A drawn shape clicked is picked, and Delete takes it away. Three markers on one spot fan out round it." }
+          props: { title: Drawn by hand, description: "draw and bindShapes: lines, areas and circles drawn on the map. Corners are clicked; Enter, a double click or (an area) the first corner finishes. A drawn shape clicked is picked: drag its handles to reshape it (or Tab to one and use the arrow keys; the small ones add a corner), and Delete takes it away. Three markers on one spot fan out round it." }
           children:
             - type: ui-map
               attrs: { id: drawing }

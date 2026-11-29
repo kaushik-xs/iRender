@@ -792,7 +792,7 @@ ui-sortable-list: A list in state put in order by dragging each item's grip, or 
   bind         statekey (required)  State key holding the list, in order: plain values or objects
   itemKey      string  With objects, the field that tells them apart (default `id`)
   labelField   string  With objects, the field shown and read out for each (default `label`)
-  group        string  Lists with the same group take items from each other: dragged across, or picked up and moved with ←/→ (`transfer` fires on both)
+  group        string  Lists with the same group take items from each other: dragged across, or picked up and moved with ←/→ (Shift+←/→ in a list of lists, which share only with lists of lists; `transfer` fires on both)
   childrenField string  Items inside items: the field holding each one's list (e.g. `children`). Dragged in and out (to the right goes in) or, picked up, → into the item before and ← out; each shows its label
   maxDepth     number  With `childrenField`: how many levels deep items may go, 1–8 (default 3)
   numbered     bool  Each item's place before it: 1, 2, 3 (1.1, 1.2 inside)
@@ -823,14 +823,15 @@ ui-countdown: The time left to a deadline, turning to warning and danger as thre
   variant      one of: inline, tiles  `inline` (default: text with a dot in its tone) or `tiles` (days, hours, minutes and seconds in boxes)
   paused       any  While true (e.g. `{{ ticket.status == 'waiting' }}`), the time left stands still and it says Paused; on resuming the deadline moves out by the pause. A new `to` from the page replaces the moved one
   workdays     any  Count working time only: `true` for Monday to Friday, or the weekdays that work (0 is Sunday), e.g. `[0, 1, 2, 3, 4]`
-  hours        any  Working hours each working day, e.g. `09:00-17:30` (local time), or a shift past midnight, `22:00-06:00`; outside them it stands still. Alone, every day works. Or hours by weekday, `{ mon: 09:00-17:00, sat: 10:00-14:00 }` (also `0`–`6`, 0 Sunday): the days not named don't work
+  hours        any  Working hours each working day, e.g. `09:00-17:30` (local time), several with a break between, `09:00-12:30, 13:30-17:30` (or a list), or a shift past midnight, `22:00-06:00`; outside them it stands still. Alone, every day works. Or hours by weekday, `{ mon: 09:00-17:00, sat: 10:00-14:00 }` (also `0`–`6`, 0 Sunday): the days not named don't work
+  timeZone     string  The time zone the working hours, the dates off and a `to` or `from` without one are in, e.g. `Asia/Kolkata` (default the browser's)
   holidays     any  Dates that don't count either, e.g. `["2026-12-25"]`
   bindLeft     statekey  State key that gets the seconds left (below zero once overdue), every second
   bindStatus   statekey  State key that gets `ok`, `warning`, `danger` or `over` as it changes
   label        any  What it counts down to, for screen readers, e.g. `First reply due`
   children: no
 ui-iframe: Another page shown inside this one: sandboxed, loaded as it nears the screen, at a height or a ratio.
-  src          any (required)  The page's address; may use state (under the untrusted policy, with sandboxed frames allowed: a fixed `https:` one)
+  src          any (required)  The page's address; may use state (under the untrusted policy, with sandboxed frames allowed: an `https:` one, on the policy's sites if it lists them; one from state that isn't leaves the frame empty)
   title        any  Names the frame for screen readers (default `Embedded page`)
   height       any  Number (px) or CSS length (default 400), or `auto`: as tall as its page says, by a message `{ height }` from it (a page of this site is measured); ignored with `ratio`
   minHeight    number  With `height: auto`: the height before its page says, and at least (default 150)
@@ -849,7 +850,7 @@ ui-compare-slider: Two pictures, before and after, one over the other, with a di
   before       any  The first picture's address (or use `pictures`)
   after        any  The second picture's address, the same size and framing
   pictures     any  In place of `before` and `after`: two to four pictures, `{ src, alt, label }`, side by side with a divider between each two (e.g. before, during, after)
-  zoom         any  Magnify all the pictures together: `true` (up to 4×) or the most, 2–10. Ctrl or ⌘ and the wheel, a pinch, a double click, the + and − keys or the buttons; dragging moves the view, and a divider when it's near one
+  zoom         any  Magnify all the pictures together: `true` (up to 4×) or the most, 2–10. Ctrl or ⌘ and the wheel, a pinch, a double click, the + and − keys or the buttons; dragging moves the view, and a divider when it's near one; Shift and the arrows move the view too
   bindZoom     statekey  With `zoom`: state key holding how much it's magnified (1 is not at all), both ways
   beforeAlt    any  What the first picture shows, for screen readers
   afterAlt     any  What the second picture shows, for screen readers
@@ -889,7 +890,8 @@ ui-virtual-list: A long list that keeps only the items in view in the page, so t
   columns      number  Items side by side, as cards in a grid: this many a row
   minItemWidth number  Cards in a grid, as many a row as fit at this width in px (instead of `columns`)
   scrollTo     any  Brings an item to the top when this changes: its key (`itemKey`) or its place, e.g. `{{ picked }}`
-  groupBy      string  A field whose value for the items at the top stays over them as they scroll, e.g. `letter` (items in its order)
+  groupBy      string  A field whose value for the items at the top stays over them as they scroll, e.g. `letter` (items in its order); a heading starts each group in the list
+  groupHeaders bool  With `groupBy`: a heading where each group starts (default true; not in a grid); false keeps only the one over the list
   children: yes
 ui-file-browser: Folders and files to browse one folder at a time, as a grid or a list: search, sort, select, rename, new folders, delete with undo, and move by dragging or a menu.
   bind         statekey (required)  State key holding the files and folders, a flat list: `{ id, name, parent, folder, size, modified, thumb, url }`; `parent` is the folder's `id` (none: the top), `folder: true` for a folder
@@ -1180,6 +1182,7 @@ ui-diff: Two versions compared: text or code line by line, with the words that c
   unchanged    bool  With `fields`: show fields that didn't change too
   wrap         bool  Wrap long lines (default true)
   review       bool  Each change (a run of lines, or a field) has Accept and Reject, and the bar Accept all and Reject all; `review` fires with each decision
+  reviewBy     one of: lines, words  With `review`: a change is a run of lines (default), or `words`: each run of words changed in a line that is mostly the same, decided on its own
   bindDecisions statekey  With `review`: state key holding the decisions, a change each, `accepted`, `rejected` or null, both ways
   bindResult   statekey  With `review`: state key that gets the version the decisions make: the earlier one with the accepted changes (text, or a record)
   title        any  Shown in the bar, e.g. a file or record's name
@@ -1261,10 +1264,10 @@ ui-code-scanner: Reads QR codes and barcodes with the camera in any browser, fro
   children: no
 ui-pivot: A pivot table: rows summed up by fields down and across, with subtotals that fold, shares, a heat tint, sorting, and the rows behind a cell.
   rows         any (required)  The rows to sum up; may use state
-  fields       any  The fields it can use: `[{ field, label, type, part }]` (default: those of the first row). `part` groups dates by `year`, `quarter`, `month`, `week` or `day`
+  fields       any  The fields it can use: `[{ field, label, type, part, bins }]` (default: those of the first row). `part` groups dates by `year`, `quarter`, `month`, `week` or `day`; `bins` groups numbers by range, a width (`10`: 0–10, 10–20, …) or the edges (`[0, 100, 500]`: under 0, 0–100, 100–500, 500 and over)
   down         any  Fields down the side, outermost first
   across       any  Fields across the top
-  values       any  What's in the cells: `[{ field, agg, label, format, currency, decimals, show, calc }]`; `agg`: sum (default), avg, min, max, count, distinct, median, first or last; `show`: value (default), row, column or total, as a share of it, or `running`, added to the ones above it in its group; `calc` (in place of `field`) works it out from the cell's sums, `{{ (sum.revenue - sum.cost) / sum.revenue }}`, `count` being its rows
+  values       any  What's in the cells: `[{ field, agg, label, format, currency, decimals, show, calc }]`; `agg`: sum (default), avg, min, max, count, distinct, median, first or last; `show`: value (default), row, column or total, as a share of it, or `running`, added to the ones above it in its group; `calc` (in place of `field`) works it out from the cell's sums, `{{ (sum.revenue - sum.cost) / sum.revenue }}`, its averages, least and most (`avg.price`, `min.price`, `max.price`), `count` being its rows
   filter       any  Filters from outside, e.g. a `ui-filters`' `bind`: `{ field: condition }`
   bind         statekey  State key for the layout people pick, `{ down, across, values, sort, closed }`, to keep it
   editable     bool  A panel to move fields between down, across and values, and pick how they're summed
@@ -1294,6 +1297,8 @@ ui-scheduler: Bookings against time, a row per person, room, vehicle or machine:
   creatable    bool  Dragging over a free stretch makes a booking, an event `create` and, with `bindEvents`, a new one
   newEvent     any  What a new booking starts with, e.g. `{ title: New booking }`
   moveResources bool  Bookings can be moved to another row (default true)
+  seriesMoves  one of: day, series  Moving or stretching one day of a repeating booking: `day` (default) moves that day on its own, `series` moves them all by as much (and the days it leaves out with them)
+  deletable    bool  Delete or Backspace on a booking takes it out (with `bindEvents`), and fires `delete`; on a repeating one, only that day
   bindClashes  statekey  State key that gets the ids of bookings that clash
   rowLabel     any  The heading over the rows, e.g. `Room`
   rowHeight    number  A row's least height in px (default 52)
@@ -2359,8 +2364,8 @@ ui-chart: A chart drawn by Apache ECharts, from rows (`type`, `data`, `x`, `y`) 
   snap         any  Gantt: the step a task with times of day moves and stretches by, in minutes or as `"15m"`, `"1h"` or `"1d"` (default a day); tasks in whole days move by days
   cascade      any  Gantt: moving or stretching a task moves on the tasks that wait on it, so they start after it ends; `"both"` also pulls them back to start when it ends
   threshold    any  Pareto: a dashed line at this cumulative percent, the bars past it faded (default 80; `false` for none)
-  targets      any  Pareto: more lines on the percent axis, apart from the threshold, as numbers or `{ value, label }`, e.g. `[{ value: 95, label: Goal }]`; each says which bar the line reaches it at
-  other        one of: last, sorted  Pareto with `limit`: the Other bar `last` (default) or `sorted` in among the others by its size
+  targets      any  Pareto: more lines on the percent axis, apart from the threshold, as numbers or `{ value, label, color, line }`, e.g. `[{ value: 95, label: Goal, color: success }]`; each says which bar the line reaches it at. `color` is a tone (`primary`, `success`, `warning`, `danger`, `info`, `muted`) or any CSS colour, `line` is `dotted` (default), `dashed` or `solid`
+  other        one of: last, first, sorted  Pareto with `limit`: the Other bar `last` (default), `first`, or `sorted` in among the others by its size
   stack        bool  Stack the series
   smooth       bool  Smooth lines
   horizontal   bool  Bars along the x axis
@@ -2426,6 +2431,7 @@ ui-flow: A diagram of nodes and edges in React Flow's JSON shape. Node and edge 
   connectable  any  Drag from a port to another to connect them; needs `bindEdges` (default: `editable`)
   deletable    any  Delete or Backspace removes the selection; needs `bindNodes` / `bindEdges` (default: `editable`)
   reconnectable any  With `connectable`: the picked edge shows its ends, each dragged to another port that fits the rules to move it there (`reconnect` fires); an edge with `reconnectable: false` keeps its ends (default true)
+  idPattern    string  How new nodes' ids are made (added, dropped or pasted): `{type}` (its type in snake_case), `{n}` (the first number free) and `{uuid}` (a random UUID), e.g. `{type}-{uuid}`; default `{type}_{n}`
   remapPasted  any  Pasting gives the ids of the nodes pasted, wherever they're named in a node's `data`, as the copies' new ids (default true)
   connect      any  Connection rules: `{ sameParent, self, unique, pairs: [{ source, target }] }` (node types)
   newEdge      any  Fields every new edge starts with, e.g. `{ type: smoothstep, markerEnd: arrowclosed }`
@@ -2513,8 +2519,8 @@ ui-map: A map, on OpenStreetMap or Google Maps, with markers, popups, shapes, cl
   maxZoom      number  How far in it zooms, and the closest it fits to
   fit          any  Fits the view to the markers and shapes when it opens (default: without a `center`); `always`: whenever they change
   spread       any  Markers on the same spot fan out round it, each on a line to where it is, so all can be seen and clicked (default true)
-  draw         any  With `bindShapes`: buttons to draw shapes by hand, `true` for all or a list of `line`, `area`, `circle`. Corners are clicked on the map, Enter or a double click finishes (an area also by its first corner); a circle is its middle then its edge. A drawn shape clicked is picked, and Delete takes it away
-  bindShapes   statekey  With `draw`: the state key the drawn shapes are in (give `shapes` the same, `{{ key }}`); each is added as `{ id, type, points }` or `{ id, type: circle, center, radius }`, and `draw` and `erase` fire
+  draw         any  With `bindShapes`: buttons to draw shapes by hand, `true` for all or a list of `line`, `area`, `circle`. Corners are clicked on the map, Enter or a double click finishes (an area also by its first corner); a circle is its middle then its edge. A drawn shape clicked is picked, with handles on its corners (and between them, to add one; a circle's middle and edge) to drag or move with the arrow keys, and Delete takes it away
+  bindShapes   statekey  With `draw`: the state key the drawn shapes are in (give `shapes` the same, `{{ key }}`); each is added as `{ id, type, points }` or `{ id, type: circle, center, radius }`, and `draw`, `reshape` and `erase` fire
   cluster      any  Groups markers closer than this many px (`true`: 56), with how many there are; clicking a group zooms to it
   bind         statekey  State key with the selected marker's id (null when none). Setting it selects that marker and brings it into view
   bindMarker   statekey  State key with the selected marker itself, or null

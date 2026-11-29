@@ -117,6 +117,22 @@
     const res = resources().find((y) => String(y.id) === r);
     const all = api.state[cfg.bindEvents] ?? [];
     // (`__of`: a day the series makes, not one already on its own.)
+    if (x.e.__of !== undefined && cfg.seriesMoves === "series") {
+      // The whole series moved (or stretched) as this day was: its start and end by the
+      // same, and the days it leaves out, and those moved on their own, by the same days.
+      const sid = String(x.e.__of), row = all.find((e) => String(e.id) === sid);
+      if (!row) return false;
+      const ds = s - x.s, dt = t - x.t, days = Math.floor(s / DAY) - Math.floor(x.s / DAY);
+      const shift = (d) => stamp(mins(d) + days * DAY).slice(0, 10);
+      const rep = isObj(row.repeat) ? row.repeat : { every: row.repeat };
+      const repeat = Array.isArray(rep.except) && days ? { ...rep, except: rep.except.map(shift) } : row.repeat;
+      const next = { ...row, resource: res ? res.id : row.resource, start: stamp(mins(row.start) + ds), end: stamp(mins(row.end) + dt), repeat };
+      api.set(cfg.bindEvents, all.map((e) => (String(e.id) === sid ? next : days && String(e.series) === sid && e.occurrence ? { ...e, occurrence: shift(e.occurrence) } : e)));
+      api.emit(event, { event: next, previous: row, series: row.id });
+      // Labels: "{title}: from {day}, {when}, every time"
+      K.say(el, L("{title}: from {day}, {when}, every time", { title: x.e.title ?? "", day: fmt(mins(next.start), { dateStyle: "medium" }), when: `${when(mins(next.start), mins(next.end))}${r !== x.r ? `, ${res?.title ?? r}` : ""}` }));
+      return true;
+    }
     if (x.e.__of !== undefined) {
       // One day of a repeating booking, moved on its own: the series leaves that day out
       // (`repeat.except`), and the day becomes a booking of its own (`series`, `occurrence`).
@@ -138,6 +154,36 @@
     api.emit(event, { event: next, previous: x.e });
     K.say(el, `${x.e.title ?? ""}: ${when(s, t)}${r !== x.r ? `, ${res?.title ?? r}` : ""}`);
     return true;
+  }
+  // Delete (or Backspace) on a booking, with `deletable`: it's taken out; one day of a
+  // repeating one is left out of the series (`repeat.except`), the rest kept.
+  function remove(id) {
+    const x = events().find((y) => y.id === id);
+    if (!x || !cfg.bindEvents) return;
+    const all = api.state[cfg.bindEvents] ?? [];
+    const at = [...el.querySelectorAll("[data-sc-event]")].findIndex((n) => n.getAttribute("data-sc-event") === id);
+    const { __of, ...ev } = x.e;
+    if (__of !== undefined) {
+      const sid = String(__of), day = x.e.occurrence;
+      api.set(cfg.bindEvents, all.map((e) => {
+        if (String(e.id) !== sid) return e;
+        const rep = isObj(e.repeat) ? e.repeat : { every: e.repeat };
+        return { ...e, repeat: { ...rep, except: [...new Set([...(Array.isArray(rep.except) ? rep.except : []), day])] } };
+      }));
+      api.emit("delete", { event: ev, series: __of, occurrence: day });
+      // Labels: "{title} removed on {day}"
+      K.say(el, L("{title} removed on {day}", { title: x.e.title ?? "", day: fmt(x.s, { dateStyle: "medium" }) }));
+    } else {
+      api.set(cfg.bindEvents, all.filter((e) => String(e.id) !== id));
+      api.emit("delete", { event: ev });
+      // Labels: "{title} removed"
+      K.say(el, L("{title} removed", { title: x.e.title ?? "" }));
+    }
+    if (selected === id) selected = null;
+    // Focus stays in the schedule: on the booking that took its place, else the last one.
+    draw(true);
+    const now = [...el.querySelectorAll("[data-sc-event]")];
+    now[Math.min(at, now.length - 1)]?.focus();
   }
   const when = (s, t) => (Math.floor(s / DAY) === Math.floor((t - 1) / DAY) ? `${fmt(s, { hour: "numeric", minute: "2-digit" })} – ${fmt(t, { hour: "numeric", minute: "2-digit" })}` : `${fmt(s, { dateStyle: "medium" })} – ${fmt(t, { dateStyle: "medium" })}`);
 
@@ -330,6 +376,7 @@
     const id = ev.getAttribute("data-sc-event"), x = events().find((y) => y.id === id);
     const k = K.rtl(el) ? { ArrowLeft: "ArrowRight", ArrowRight: "ArrowLeft" }[e.key] ?? e.key : e.key;
     if (e.key === "Enter" || e.key === " ") return e.preventDefault(), open(id);
+    if ((e.key === "Delete" || e.key === "Backspace") && cfg.deletable && x && may(x)) return e.preventDefault(), remove(id);
     if (!k.startsWith("Arrow") || !x) return;
     e.preventDefault();
     if (e.altKey && may(x)) {

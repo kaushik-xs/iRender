@@ -28,7 +28,8 @@ state:
     - { id: n5, type: note, x: 680, y: 70, w: 170, h: 110, text: "No-meeting Wednesday afternoons (Meera)", color: "#bfdbfe" }
     - { id: n6, type: note, x: 760, y: 210, w: 170, h: 110, text: "Reviewer of the day, on a rota (Ravi)", color: "#bfdbfe" }
     - { id: a1, type: arrow, x: 525, y: 125, points: [[0, 0], [150, 0]], color: "#1f2937" }
-    - { id: a2, type: arrow, x: 615, y: 265, points: [[0, 0], [140, 0]], color: "#1f2937" }
+    # Joined to its notes, with right-angled turns (`route: elbow`; or `curve`).
+    - { id: a2, type: arrow, x: 0, y: 0, points: [[615, 265], [755, 125]], from: n4, to: n5, route: elbow, color: "#1f2937" }
     - { id: p1, type: pen, x: 60, y: 380, points: [[0, 30], [25, 0], [50, 30], [75, 0], [100, 30], [125, 0], [150, 30]], color: "#16a34a" }
 root:
   type: stack

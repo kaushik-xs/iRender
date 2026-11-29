@@ -335,6 +335,36 @@ root:
     assert_eq!(result.lines().collect::<Vec<_>>(), ["6 6"], "\n{result}");
 }
 
+/// `ui-countdown` with a lunch break (two stretches a day) and in a time zone of its own,
+/// on a clock at 09:00 in Kolkata (03:30 UTC) on Wednesday 2026-12-02, whatever the
+/// browser's zone.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn countdown_counts_stretches_in_its_own_zone() {
+    let Some(result) = run_with(
+        "countdown-zone",
+        r##"
+state: { lunch: null, day: null, ny: null, utc: null }
+root:
+  type: stack
+  children:
+    - { type: ui-countdown, props: { to: "2026-12-02T17:30", hours: "09:00-12:30, 13:30-17:30", timeZone: Asia/Kolkata, bindLeft: lunch } }
+    - { type: ui-countdown, props: { to: "2026-12-02T17:30", hours: "09:00-17:30", timeZone: Asia/Kolkata, bindLeft: day } }
+    - { type: ui-countdown, attrs: { id: ny }, props: { to: "2026-12-03T10:00", workdays: true, hours: ["09:00-12:30", "13:30-17:30"], timeZone: America/New_York, bindLeft: ny } }
+    - { type: ui-countdown, props: { to: "2026-12-02T12:00:00Z", timeZone: Asia/Kolkata, bindLeft: utc } }
+"##,
+        r##"
+        // An hour's lunch off the day; New York's Wednesday and an hour of Thursday, closed
+        // now (22:30 on Tuesday there); a time with its own zone kept as it is.
+        log(S().lunch / 3600, S().day / 3600, S().ny / 3600, $("#ny").hasAttribute("data-closed"), S().utc / 3600);
+"##,
+        r#"<script>{ const start = Date.now(), at = Date.parse("2026-12-02T03:30:00Z"), now = Date.now.bind(Date); Date.now = () => at + (now() - start); }</script>"#,
+    ) else {
+        return;
+    };
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["7.5 8.5 8.5 true 8.5"], "\n{result}");
+}
+
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn stepper_keeps_the_furthest_step_reached() {
@@ -497,8 +527,31 @@ root: { type: ui-mindmap, attrs: { id: mm }, props: { bind: map, layout: radial,
         const hit = mm.querySelector("[data-mm-link-hit]"), len = hit.getTotalLength(), pt = hit.getPointAtLength(len / 2), m = hit.getScreenCTM();
         await press(hit, pt.x * m.a + pt.y * m.c + m.e, pt.x * m.b + pt.y * m.d + m.f);
         log("picked", mm.querySelector('[data-mm-link][stroke="var(--color-primary)"]')?.getAttribute("data-mm-link"), mm.querySelector("[data-mm-linklist] li[data-picked]")?.dataset.mmLine);
+        // Enter on a picked line: its label written on the map, where it shows.
+        stage.focus(); key("Enter"); await wait(10);
+        const ed = mm.querySelector("[data-mm-link-edit]");
+        log("on map", ed.value, document.activeElement === ed, !mm.querySelector("[data-mm-links] text"));
+        ed.value = "ships first"; ed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await wait(30);
+        log("relabelled", S().map.links[0].label, mm.querySelector("[data-mm-links] text")?.textContent, !mm.querySelector("[data-mm-link-edit]"), document.activeElement === stage);
+        // A double click on the label; Escape keeps it as it was.
+        mm.querySelector("[data-mm-links] text").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await wait(10);
+        const ed2 = mm.querySelector("[data-mm-link-edit]"); ed2.value = "no"; ed2.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(30);
+        log("kept", S().map.links[0].label);
+        await press(hit, pt.x * m.a + pt.y * m.c + m.e, pt.x * m.b + pt.y * m.d + m.f);
         stage.focus(); key("Delete"); await wait(30);
         log("removed", JSON.stringify(S().map.links), !!topic("a1"));
+        // Dropped on a topic's side round the middle: before it along the ring (anticlockwise).
+        {
+          const [bx, by] = mid("b"), ang = Math.atan2(by - ry, bx - rx), tx = -Math.sin(ang), ty = Math.cos(ang), bb = box("b");
+          const chord = 2 * Math.min(bb.width / 2 / Math.abs(tx), bb.height / 2 / Math.abs(ty)), d = -chord * 0.4;
+          const [x0, y0] = mid("a2"), x1 = bx + d * tx, y1 = by + d * ty;
+          const fire = (t, x, y) => topic("a2").dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
+          fire("pointerdown", x0, y0); fire("pointermove", (x0 + x1) / 2, (y0 + y1) / 2); fire("pointermove", x1, y1); await wait(10);
+          const slot = mm.querySelector("[data-mm-slot]");
+          log("slot", slot?.tagName);
+          fire("pointerup", x1, y1); await wait(30);
+          log("dropped", S().map.children.map((c) => c.id).join(","));
+        }
         // Escape stops a line half made.
         stage.dispatchEvent(new KeyboardEvent("keydown", { key: "¬", code: "KeyL", altKey: true, bubbles: true, cancelable: true })); key("Escape"); await wait(10);
         await press(topic("c"), ...mid("c"));
@@ -517,9 +570,14 @@ root: { type: ui-mindmap, attrs: { id: mm }, props: { bind: map, layout: radial,
             "again 1",
             "label [{\"from\":\"a1\",\"to\":\"b\",\"label\":\"ships\"}] ships → Ship",
             "picked a1>b a1>b",
+            "on map ships true true",
+            "relabelled ships first ships first true true",
+            "kept ships first",
             "removed [] true",
+            "slot line",
+            "dropped a,a2,b,c",
             "stopped 0",
-            "keys b r",
+            "keys a2 r",
         ],
     );
 }
@@ -649,6 +707,73 @@ root: { type: ui-whiteboard, attrs: { id: wb }, props: { bind: board, height: 40
         log(arrow().from ?? "-", arrow().to ?? "-", line());
 "##,
         &["a b 100,30,300,30 true", "95,60,317,208 true", "- - 95,90,317,238"],
+    );
+}
+
+/// `ui-whiteboard`: arrows with right-angled turns or curved, picked in the bar, and an
+/// arrow's ends joined and let go from the keys.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn whiteboard_arrow_routes_and_joins_from_the_keys() {
+    check(
+        "whiteboard-routes",
+        r##"
+state:
+  board:
+    - { id: a, type: rect, x: 0, y: 0, w: 100, h: 60, text: Start }
+    - { id: b, type: rect, x: 300, y: 200, w: 100, h: 60, text: End }
+    - { id: c, type: ellipse, x: 300, y: 400, w: 100, h: 60, text: Other }
+    - { id: x, type: arrow, x: 0, y: 0, points: [ [0, 0], [10, 0] ], from: a, to: b }
+root: { type: ui-whiteboard, attrs: { id: wb }, props: { bind: board, height: 600 } }
+"##,
+        r##"
+        const wb = $("#wb"), stage = wb.querySelector("[data-wb-stage]");
+        const r = () => stage.getBoundingClientRect(), pt = (x, y) => ({ clientX: r().left + x + 24, clientY: r().top + y + 24 });
+        const ev = (type, x, y, target) => (target ?? document.elementFromPoint(pt(x, y).clientX, pt(x, y).clientY) ?? stage).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons: 1, isPrimary: true, ...pt(x, y) }));
+        const key = (k, o = {}) => stage.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }));
+        const d = () => wb.querySelector("[data-wb-item=x] path:last-child").getAttribute("d");
+        const arrow = () => S().board.find((i) => i.id === "x"), said = () => $("[data-wb-live], [role=status]")?.textContent ?? "";
+        stage.focus(); ev("pointerdown", 200, 130); ev("pointerup", 200, 130, stage); await wait(10);
+        log($$("#wb [data-wb-route]").map((b) => b.dataset.wbRoute + ":" + b.getAttribute("aria-pressed")).join(","));
+        // Elbow: out of each shape's facing side, square to it, then across.
+        $("#wb [data-wb-route=elbow]").click(); await wait(10);
+        const pts = d().slice(1).split("L").map((p) => p.split(" ").map((n) => Math.round(Number(n))));
+        log(arrow().route, pts.map((p) => p.join(" ")).join(","), pts.every((p, i) => !i || p[0] === pts[i - 1][0] || p[1] === pts[i - 1][1]));
+        // Curved, then straight again (no `route` kept).
+        $("#wb [data-wb-route=curve]").click(); await wait(10);
+        log(arrow().route, /C/.test(d()));
+        $("#wb [data-wb-route=straight]").click(); await wait(10);
+        log("route" in arrow(), /^M[\d. -]+L[\d. -]+$/.test(d()));
+        // From the keys: Enter on it, Tab through the shapes, nearest its head first; Enter joins.
+        stage.focus(); key("Enter"); await wait(5);
+        log(said());
+        // It starts at the shape it's joined to: Tab goes on to the next nearest.
+        key("Tab"); await wait(5); log(said(), !!wb.querySelector("[data-wb-target]"));
+        key("Enter"); await wait(10);
+        log(arrow().from, arrow().to, said(), !wb.querySelector("[data-wb-target]"));
+        // Shift+Enter: its tail; Delete lets it go where it is.
+        key("Enter", { shiftKey: true }); key("Delete"); await wait(10);
+        log(arrow().from ?? "-", arrow().to, said());
+        // Escape stops without a change.
+        const was = JSON.stringify(arrow()); key("Enter"); key("Tab"); key("Escape"); await wait(10);
+        log(JSON.stringify(arrow()) === was, said());
+        // New arrows take the route picked with the Arrow tool.
+        key("a"); await wait(5); $("#wb [data-wb-route=curve]").click(); await wait(5);
+        ev("pointerdown", 500, 50); for (let k = 1; k <= 4; k++) ev("pointermove", 500 + k * 25, 50 + k * 25, stage); ev("pointerup", 600, 150, stage); await wait(10);
+        log(S().board.at(-1).type, S().board.at(-1).route);
+"##,
+        &[
+            "straight:true,elbow:false,curve:false",
+            "elbow 50 60,50 76,50 130,350 130,350 184,350 200 true",
+            "curve true",
+            "false true",
+            "Joining the arrow's head: Tab picks a shape, Enter joins it, Delete lets it go, Escape stops",
+            "Ellipse: Other, 2 of 2 true",
+            "a c Arrow joined to Other true",
+            "- c Arrow end let go",
+            "true Stopped",
+            "arrow curve",
+        ],
     );
 }
 
@@ -799,6 +924,15 @@ root:
         $("#z input").focus(); key("-"); await wait(20); log(bar());
         key("0"); await wait(20); log(bar(), zf.hasAttribute("data-zoomed"), S().z);
         root.__irender.set("z", 2); await wait(20); log(bar(), getComputedStyle(zf).getPropertyValue("--zx"));
+        // Shift and the arrows move the view a tenth of the frame, the divider staying put; never past the edge.
+        const view = () => ["--zx", "--zy"].map((v) => getComputedStyle(zf).getPropertyValue(v)).join(",") + " " + $("#z input").value;
+        $("#z input").focus(); log("view", view());
+        key("ArrowRight", { shiftKey: true }); await wait(10); log("right", view());
+        key("ArrowDown", { shiftKey: true }); await wait(10); log("down", view());
+        for (let i = 0; i < 12; i++) key("ArrowLeft", { shiftKey: true });
+        await wait(10); log("left", view());
+        // An arrow alone is the divider's (a synthetic one doesn't move a range input): the view stays.
+        key("ArrowRight"); await wait(10); log("arrow", view());
 "##,
         &[
             "inset(0px 0px 0px 33%) inset(0px 0px 0px 67%) 10,142,278 Divider 1:33,Divider 2:67 Comparison",
@@ -814,6 +948,11 @@ root:
             "200% out+ in+ reset+",
             "100% out- in+ reset- false 1",
             "200% out+ in+ reset+ -200",
+            "view -200,-100 25",
+            "right -240,-100 25",
+            "down -240,-120 25",
+            "left 0,-120 25",
+            "arrow 0,-120 25",
         ],
     );
 }
@@ -1587,6 +1726,52 @@ root: { type: ui-code-editor, attrs: { id: ce }, props: { bind: src, language: j
     );
 }
 
+/// `ui-code-editor`'s find: whole words only, and regular expressions (a bad one says
+/// so, a match of nothing isn't one), replaced with their groups.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn code_editor_finds_words_and_patterns() {
+    check(
+        "code-find-re",
+        r##"
+state: { src: "item items itemize item_x Item\nprice: 12, cost: 7\n" }
+root: { type: ui-code-editor, attrs: { id: ce }, props: { bind: src, language: text } }
+"##,
+        r##"
+        const area = $("#ce textarea"); area.focus(); area.setSelectionRange(0, 0);
+        key("h", { ctrlKey: true }); await wait(20);
+        const q = $("[data-ce-find]"), count = () => $("[data-ce-count]").textContent;
+        type(q, "item"); await wait(20); log("text", count());
+        $("[data-ce-word]").click(); await wait(10); log("word", count(), $("[data-ce-word]").getAttribute("aria-pressed"));
+        $("[data-ce-case]").click(); await wait(10); log("word case", count());
+        $("[data-ce-case]").click(); $("[data-ce-word]").click(); await wait(10);
+        // As a pattern: a bad one, then digits, then nothing matched by a match of nothing.
+        $("[data-ce-regex]").click(); await wait(10);
+        type(q, "(\\d+"); await wait(10); log("bad", count(), q.hasAttribute("aria-invalid"));
+        type(q, "\\d+"); await wait(10); log("digits", count(), q.hasAttribute("aria-invalid"), area.value.slice(area.selectionStart, area.selectionEnd));
+        type(q, "^"); await wait(10); log("empty", count());
+        type(q, "q*"); await wait(10); log("none", count());
+        // Groups in what it's replaced with.
+        type(q, "(?<name>\\w+): (\\d+)"); await wait(10);
+        const r = $("[data-ce-with]"); type(r, "$2=$<name>$$");
+        $("[data-ce-one]").click(); await wait(20); log("one", JSON.stringify(S().src.split("\n")[1]));
+        $("[data-ce-all]").click(); await wait(20); log("all", JSON.stringify(S().src.split("\n")[1]), count());
+"##,
+        &[
+            "text 1 of 5",
+            "word 1 of 2 true",
+            "word case 1 of 1",
+            "bad Not a valid pattern true",
+            "digits 1 of 2 false 12",
+            "empty No matches",
+            "none No matches",
+            // The match after the caret first (it's past `price: 12`).
+            r#"one "price: 12, 7=cost$""#,
+            r#"all "12=price$, 7=cost$" Replaced 1"#,
+        ],
+    );
+}
+
 /// `ui-pivot`: a calculated value from the cell's sums, and a running total down the
 /// rows that starts again in each outer group.
 #[test]
@@ -1618,6 +1803,56 @@ root:
 "##,
         &[
             "region / month|Revenue|So far|Margin|Per row ; North|350|350|37%|116.67 ; 2026-01|100|100|40%|100 ; 2026-02|200|300|25%|200 ; 2026-03|50|350|80%|50 ; South|500|850|60%|250 ; 2026-01|400|400|75%|400 ; 2026-02|100|500|0%|100 ; Total|850|850|51%|170",
+        ],
+    );
+}
+
+/// `ui-pivot`: numbers grouped by range (a width, or the edges), and a calculated value
+/// from the cell's averages, least and most.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn pivot_groups_by_range_and_averages() {
+    check(
+        "pivot-bins",
+        r##"
+state:
+  orders:
+    - { size: 3, amount: 40, price: 10 }
+    - { size: 7, amount: 80, price: 30 }
+    - { size: 12, amount: 120, price: 20 }
+    - { size: 18, amount: 650, price: 40 }
+    - { size: 25, amount: -5, price: 50 }
+    - { size: null, amount: 15, price: 5 }
+root:
+  type: stack
+  children:
+    - type: ui-pivot
+      attrs: { id: w }
+      props:
+        rows: "{{ orders }}"
+        fields: [ { field: size, label: Size, bins: 10 } ]
+        down: [size]
+        values:
+          - { field: amount, label: Amount }
+          - { label: Spread, calc: "max.price - min.price" }
+          - { label: Avg, calc: "avg.price" }
+    - type: ui-pivot
+      attrs: { id: e }
+      props:
+        rows: "{{ orders }}"
+        fields: [ { field: amount, label: Amount, bins: [0, 100, 500] } ]
+        down: [amount]
+        values: [ { agg: count, label: Orders } ]
+        totals: none
+"##,
+        r##"
+        const table = (id) => $$(`#${id} tr`).map((r) => [...r.cells].map((c) => c.textContent).join("|")).join(" ; ");
+        log(table("w"));
+        log(table("e"));
+"##,
+        &[
+            "Size|Amount|Spread|Avg ; 0–10|120|20|20 ; 10–20|770|20|30 ; 20–30|-5|0|50 ; (blank)|15|0|5 ; Total|900|45|25.83",
+            "Amount|Orders ; Under 0|1 ; 0–100|3 ; 100–500|1 ; 500 and over|1",
         ],
     );
 }
@@ -1657,6 +1892,92 @@ root: { type: ui-scheduler, props: { resources: "{{ rooms }}", events: "{{ book 
             "s@2026-11-25 Stand-up: 9:15 AM – 9:45 AM, this day only",
             "s@3",
             r#"2 r2 2026-11-25T09:15 ["2026-11-25"]"#,
+        ],
+    );
+}
+
+/// `ui-scheduler` with `seriesMoves: series`: one day moved moves them all, the days left
+/// out (and those moved on their own) with them; `deletable`: Delete takes a booking out,
+/// or only that day of a repeating one.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn scheduler_moves_a_series_and_deletes_a_day() {
+    check(
+        "scheduler-series-all",
+        r##"
+state:
+  rooms: [ { id: r1, title: Room 1 } ]
+  book:
+    - { id: s, resource: r1, title: Stand-up, start: "2026-11-23T09:00", end: "2026-11-23T09:30", repeat: { every: day, count: 3, except: ["2026-11-24"] } }
+    - { id: "s@2026-11-24", resource: r1, title: Stand-up, start: "2026-11-24T14:00", end: "2026-11-24T14:30", series: s, occurrence: "2026-11-24" }
+    - { id: x, resource: r1, title: Review, start: "2026-11-27T10:00", end: "2026-11-27T11:00" }
+  day: 2026-11-23
+root: { type: ui-scheduler, props: { resources: "{{ rooms }}", events: "{{ book }}", bindEvents: book, bindDate: day, now: false, view: week, seriesMoves: series, deletable: true } }
+"##,
+        r##"
+        const ids = () => $$("[data-sc-event]").map((e) => e.getAttribute("data-sc-event")).join();
+        const got = [];
+        root.addEventListener("delete", (e) => got.push(JSON.stringify(e.detail)));
+        log(ids());
+        // Alt and → in a week moves a day on: the series, its left-out day and the day moved on its own.
+        $('[data-sc-event="s@0"]').focus(); key("ArrowRight", { altKey: true }); await wait(30);
+        log(S().book[0].start, S().book[0].end, JSON.stringify(S().book[0].repeat), S().book[1].occurrence, S().book[1].start);
+        log(ids(), $("[role=status]")?.textContent ?? "");
+        // Delete on a day of the series: only that day.
+        $('[data-sc-event="s@2"]').focus(); key("Delete"); await wait(30);
+        log(JSON.stringify(S().book[0].repeat.except), ids(), $("[role=status]")?.textContent ?? "");
+        log(document.activeElement.getAttribute("data-sc-event"));
+        // On a booking of its own: it's gone.
+        $('[data-sc-event="x"]').focus(); key("Backspace"); await wait(30);
+        log(S().book.map((e) => e.id).join(), ids());
+        log(got.join(" "));
+"##,
+        &[
+            "s@0,s@2026-11-24,s@2,x",
+            r#"2026-11-24T09:00 2026-11-24T09:30 {"every":"day","count":3,"except":["2026-11-25"]} 2026-11-25 2026-11-24T14:00"#,
+            "s@0,s@2026-11-24,s@2,x Stand-up: from Nov 24, 2026, 9:00 AM – 9:30 AM, every time",
+            r#"["2026-11-25","2026-11-26"] s@0,s@2026-11-24,x Stand-up removed on Nov 26, 2026"#,
+            "x",
+            "s,s@2026-11-24 s@0,s@2026-11-24",
+            r#"{"event":{"id":"s@2","resource":"r1","title":"Stand-up","start":"2026-11-26T09:00","end":"2026-11-26T09:30","repeat":{"every":"day","count":3,"except":["2026-11-25"]},"series":"s","occurrence":"2026-11-26"},"series":"s","occurrence":"2026-11-26"} {"event":{"id":"x","resource":"r1","title":"Review","start":"2026-11-27T10:00","end":"2026-11-27T11:00"}}"#,
+        ],
+    );
+}
+
+/// `ui-diff` with `reviewBy: words`: each run of words changed in a line decided on its
+/// own; a line mostly rewritten stays one change.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn diff_reviews_word_by_word() {
+    check(
+        "diff-words",
+        r##"
+state:
+  a: "The quick brown fox\njumps over the dog\nkeep\n"
+  b: "The slow brown cat\njumps over the dog\nkeep\nnothing alike here at all\n"
+  out: null
+root:
+  type: stack
+  children:
+    - { type: ui-diff, attrs: { id: t }, props: { before: "{{ a }}", after: "{{ b }}", review: true, reviewBy: words, bindResult: out } }
+    - { type: ui-diff, attrs: { id: u }, props: { before: "{{ a }}", after: "{{ b }}", review: true, reviewBy: words, view: unified } }
+"##,
+        r##"
+        const t = $("#t"), bars = (e) => $$("[data-d-hunk]", e).map((r) => r.firstChild.firstChild.textContent + "=" + ($("[data-d-words]", r)?.textContent ?? "lines")).join(" | ");
+        log(bars(t), $("[data-d-left]", t).textContent);
+        log($$("del", $$("tbody tr:not([data-d-hunk])", t)[0]).map((n) => n.textContent).join(","), $$("ins", $$("tbody tr:not([data-d-hunk])", t)[0]).map((n) => n.textContent).join(","));
+        $$("[data-d-hunk] [data-d-decide=accepted]", t)[1].click(); await wait(30);
+        log(JSON.stringify(S().out), $$("ins[data-decision=accepted]", t).length);
+        $$("[data-d-hunk] [data-d-decide=accepted]", t)[2].click(); await wait(30);
+        log(JSON.stringify(S().out));
+        log(bars($("#u")), $$("tbody tr[data-k=del]", $("#u")).length);
+"##,
+        &[
+            "Change 1=quick → slow | Change 2=fox → cat | Change 3=lines 3 to review",
+            "quick,fox slow,cat",
+            r#""The quick brown cat\njumps over the dog\nkeep\n" 1"#,
+            r#""The quick brown cat\njumps over the dog\nkeep\nnothing alike here at all\n""#,
+            "Change 1=quick → slow | Change 2=fox → cat | Change 3=lines 1",
         ],
     );
 }
@@ -1845,6 +2166,65 @@ root: { type: ui-sortable-list, attrs: { id: t }, props: { bind: plan, childrenF
     );
 }
 
+/// `ui-sortable-list` with `childrenField` in a `group`: an item and what's in it taken
+/// to another list of lists by the keys (Shift+→) and by dragging, as deep as that list
+/// allows.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn sortable_lists_of_lists_share_items() {
+    check(
+        "sortable-nested-group",
+        r##"
+state:
+  one:
+    - { id: a, label: Alpha, children: [ { id: a1, label: One } ] }
+    - { id: b, label: Bravo }
+  two:
+    - { id: c, label: Charlie }
+  flat: [ x ]
+root:
+  type: stack
+  props: { direction: row, gap: 24 }
+  children:
+    - { type: ui-sortable-list, attrs: { id: p }, props: { bind: one, group: g, childrenField: children, label: First }, style: { width: 260px } }
+    - { type: ui-sortable-list, attrs: { id: q }, props: { bind: two, group: g, childrenField: children, maxDepth: 2, label: Second }, style: { width: 260px } }
+    - { type: ui-sortable-list, attrs: { id: f }, props: { bind: flat, group: g, label: Flat }, style: { width: 160px } }
+"##,
+        r##"
+        const shape = (l) => l.map((v) => v.id + (v.children?.length ? "(" + shape(v.children) + ")" : "")).join(",");
+        const both = () => shape(S().one) + " | " + shape(S().two) + " | " + S().flat.join(",");
+        const grip = (k) => $(`[data-sl-item="${k}"] > [data-sl-row] > [data-sl-grip]`);
+        const press = (k, key, o = {}) => grip(k).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o }));
+        // Bravo, picked up: Shift+→ to the next list of lists, at its foot, still picked up; → into Charlie.
+        grip("b").focus(); press("b", " "); press("b", "ArrowRight", { shiftKey: true }); await wait(20);
+        log("keys", both(), $("#q [data-sl-live]").textContent, document.activeElement === grip("b"), !!$('#q [data-sl-item="b"][data-sl-picked]'));
+        press("b", "ArrowRight"); await wait(20); press("b", " "); await wait(20);
+        log("in", both());
+        // No list of lists after it: the flat list doesn't take it.
+        grip("c").focus(); press("c", " "); press("c", "ArrowRight", { shiftKey: true }); await wait(20);
+        log("last", both());
+        press("c", "Escape"); await wait(20);
+        // Alpha, with One in it, dragged onto Second under Charlie: across, at the top level.
+        const g = grip("a"), from = g.getBoundingClientRect(), to = $('#q [data-sl-item="c"] > [data-sl-row]').getBoundingClientRect(), qr = $("#q [data-sl-items]").getBoundingClientRect();
+        const p = (type, x, y) => g.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 6, pointerType: "mouse", button: 0, clientX: x, clientY: y }));
+        p("pointerdown", from.left + 4, from.top + 4); p("pointermove", from.left + 20, from.top + 10);
+        // Too deep inside Charlie's child for Second's two levels: it stays at the top.
+        const below = $('#q [data-sl-item="b"] > [data-sl-row]').getBoundingClientRect();
+        p("pointermove", qr.left + 4 + 48, below.top + below.height * 0.75); await wait(10);
+        log("line", $$("#q [data-sl-drop]").map((r) => r.parentElement.dataset.slItem + ":" + r.dataset.slDrop + ":" + r.style.getPropertyValue("--sl-indent")).join(","), $$("#p [data-sl-drop]").length);
+        p("pointerup", qr.left + 4 + 48, below.top + below.height * 0.75); await wait(20);
+        log("dragged", both(), $("#q [data-sl-live]").textContent);
+"##,
+        &[
+            "keys a(a1) | c,b | x Bravo moved to Second, 2 of 2 true true",
+            "in a(a1) | c(b) | x",
+            "last a(a1) | c(b) | x",
+            "line b:after:-24px 0",
+            "dragged  | c(b),a(a1) | x Alpha moved to Second, 2 of 2",
+        ],
+    );
+}
+
 /// `ui-form-builder`: a group of conditions inside the conditions (`(a) && ((b) || (c))`),
 /// in the preview, in the inspector, written into the document and read back from it.
 #[test]
@@ -1899,6 +2279,15 @@ root: { type: ui-form-builder, attrs: { id: fb }, props: { bind: fields, bindDoc
         (function find(n) { if (n?.type === "if" && n.children?.[0]?.type === "ui-field") return (n.props.when = '{{ (kind == "Work") && !((urgent) || (size == "L")) }}'); (n?.children ?? []).forEach(find); })(neg.root);
         $("[id$=-load]").value = JSON.stringify(neg); $("[data-fb-load]").click(); await wait(30);
         log("none", JSON.stringify(S().fields[3].when));
+        // Turned round in the inspector too: the group's own choice.
+        $("[data-fb-tab=build]").click(); await wait(30);
+        $$("[data-fb-pick]")[3].click(); await wait(30);
+        const turn = () => $("[data-fb-group-not]");
+        log("turned", turn().value, turn().selectedOptions[0].textContent);
+        turn().value = "is"; turn().dispatchEvent(new Event("change", { bubbles: true })); await wait(30);
+        log("holds", "not" in S().fields[3].when.conditions[1], turn().value);
+        turn().value = "not"; turn().dispatchEvent(new Event("change", { bubbles: true })); await wait(30);
+        log("again", S().fields[3].when.conditions[1].not, S().doc.root.children[1].children.length > 0);
 "##,
         &[
             "kind,urgent,size,after",
@@ -1913,6 +2302,9 @@ root: { type: ui-form-builder, attrs: { id: fb }, props: { bind: fields, bindDoc
             r#"ungrouped ["kind","any2"]"#,
             "loaded same",
             r#"none {"match":"all","conditions":[{"field":"kind","value":"Work"},{"match":"any","conditions":[{"field":"urgent","value":true},{"field":"size","value":"L"}],"not":true}]}"#,
+            "turned not When these don't hold",
+            "holds false is",
+            "again true true",
         ],
     );
 }
@@ -2653,6 +3045,67 @@ root:
         log(await drag(2), sizes());
 "##,
         &["true", "false 0 0", "true 0 0", "3 S,M,S,M,S,- 5", "undo S,M,L,XL,XXL,-", "2 S,M,XXL,-,XXL,-"],
+    );
+}
+
+/// The fill handle goes on with a series: numbers, days and text ending in a number, by
+/// their step, down and up; one cell, or values that aren't one, repeat; Alt repeats.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_fill_goes_on_with_a_series() {
+    check(
+        "table-fill-series",
+        r##"
+state:
+  rows:
+    - { id: 1, qty: 2, day: "2026-01-05", room: R-08, size: S }
+    - { id: 2, qty: 4, day: "2026-01-12", room: R-09, size: M }
+    - { id: 3, qty: null, day: null, room: null, size: null }
+    - { id: 4, qty: null, day: null, room: null, size: null }
+    - { id: 5, qty: 10, day: "2026-03-01T09:30", room: R-1, size: L }
+    - { id: 6, qty: 7, day: "2026-03-01T10:00", room: R-2, size: XL }
+root:
+  type: ui-data-table
+  props: { rows: "{{ rows }}", columnsMenu: false }
+  children:
+    - { type: ui-data-table-column, props: { field: id } }
+    - { type: ui-data-table-column, props: { field: qty, edit: number } }
+    - { type: ui-data-table-column, props: { field: day, edit: text } }
+    - { type: ui-data-table-column, props: { field: room, edit: text } }
+    - { type: ui-data-table-column, props: { field: size, edit: text } }
+"##,
+        r##"
+        const cell = (r, c) => $$("[data-dt-body] > tr")[r].querySelector(`[data-dt-col=${c}]`), h = () => $("[data-dt-fill]");
+        const col = (f) => S().rows.map((r) => r[f] ?? "-").join(",");
+        const drag = async (toRow, alt) => {
+          await until(() => !h().hidden).catch(() => {});
+          const b = h().getBoundingClientRect(), x = b.left + 4, y = cell(toRow, "qty").getBoundingClientRect(), to = y.top + y.height / 2;
+          pointer("pointerdown", x, b.top + 4, h()); pointer("pointermove", x, to, h()); await wait(20);
+          h().dispatchEvent(new PointerEvent("pointerup", { clientX: x, clientY: to, pointerId: 1, button: 0, bubbles: true, altKey: !!alt })); await wait(30);
+        };
+        // Rows 1–2, every column, dragged down two rows: each goes on by its step; sizes repeat.
+        cell(0, "qty").click(); key("ArrowDown", { shiftKey: true }); for (let i = 0; i < 3; i++) key("ArrowRight", { shiftKey: true }); await wait(20);
+        await drag(3);
+        log(col("qty"), col("day"), col("room"), col("size"));
+        key("z", { ctrlKey: true }); await wait(20);
+        // With Alt they repeat.
+        cell(0, "qty").click(); key("ArrowDown", { shiftKey: true }); await wait(20);
+        await drag(3, true); log("alt", col("qty"));
+        key("z", { ctrlKey: true }); await wait(20);
+        // Up from rows 5–6: counting down, times by the half hour, the text never below 0 (it repeats there).
+        cell(4, "qty").click(); key("ArrowDown", { shiftKey: true }); key("ArrowRight", { shiftKey: true }); key("ArrowRight", { shiftKey: true }); await wait(20);
+        await drag(1);
+        log(col("qty"), col("day"), col("room"));
+        key("z", { ctrlKey: true }); await wait(20);
+        // One cell repeats.
+        cell(0, "qty").click(); await wait(20); await drag(2); log("one", col("qty"));
+"##,
+        &[
+            "2,4,6,8,10,7 2026-01-05,2026-01-12,2026-01-19,2026-01-26,2026-03-01T09:30,2026-03-01T10:00 R-08,R-09,R-10,R-11,R-1,R-2 S,M,S,M,L,XL",
+            "alt 2,4,2,4,10,7",
+            "2,19,16,13,10,7 2026-01-05,2026-03-01T08:00,2026-03-01T08:30,2026-03-01T09:00,2026-03-01T09:30,2026-03-01T10:00 R-08,R-2,R-1,R-0,R-1,R-2",
+            "one 2,2,2,-,10,7",
+        ],
     );
 }
 

@@ -74,7 +74,10 @@
     } else {
       pts = sy * (t.y - s.y) > 0 && tx * (s.x - t.x) > 0 ? [s, { x: s.x, y: t.y }, t] : [s, s0, { x: t0.x, y: s0.y }, t0, t];
     }
-    // Drop repeated and collinear points.
+    return tidy(pts);
+  }
+  // Drop repeated and collinear points.
+  function tidy(pts) {
     const out = [];
     for (const p of pts) {
       const a = out[out.length - 2], b = out[out.length - 1];
@@ -112,6 +115,33 @@
   function selfLoop(g) {
     const x = g.x + g.w, y = g.y, k = 36;
     return { d: `M${x - 24},${y} C${x - 24},${y - k * 1.4} ${x + k * 1.4},${y + 24} ${x},${y + 24}`, x: x + k * 0.55, y: y - k * 0.55 };
+  }
+
+  // An edge the layout kept a lane for, through the points of its lane (one a rank it
+  // skips): in `kind`'s way, its turns and curves along the rank axis.
+  function through(kind, s, lane, t, horizontal) {
+    const pts = [s, ...lane, t];
+    if (kind === "straight") return polyline(pts, 0);
+    if (kind === "step" || kind === "smoothstep") {
+      const out = [s];
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1], q = pts[i];
+        if (horizontal) { const mx = (p.x + q.x) / 2; out.push({ x: mx, y: p.y }, { x: mx, y: q.y }, q); }
+        else { const my = (p.y + q.y) / 2; out.push({ x: p.x, y: my }, { x: q.x, y: my }, q); }
+      }
+      return polyline(tidy(out), kind === "smoothstep" ? 8 : 0);
+    }
+    // Curves leaving and meeting each point along the rank axis, so they join smoothly.
+    let d = `M${s.x},${s.y}`, x = s.x, y = s.y;
+    const mid = Math.floor((pts.length - 1) / 2);
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i];
+      const c1 = horizontal ? { x: (p.x + q.x) / 2, y: p.y } : { x: p.x, y: (p.y + q.y) / 2 };
+      const c2 = horizontal ? { x: (p.x + q.x) / 2, y: q.y } : { x: q.x, y: (p.y + q.y) / 2 };
+      d += ` C${c1.x},${c1.y} ${c2.x},${c2.y} ${q.x},${q.y}`;
+      if (i - 1 === mid) (x = (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8), (y = (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8);
+    }
+    return { d, x, y };
   }
 
   function route(kind, s, t) {
@@ -182,12 +212,16 @@
   // A layered (Sugiyama-style) layout of the top-level nodes: cycles broken,
   // longest-path ranks, barycentre ordering, then positions that pull each node
   // towards its neighbours without letting nodes in a rank overlap. Components are
-  // laid out separately, then packed into rows, largest first. Returns top-left
-  // corners by id.
+  // laid out separately, then packed into rows, largest first. An edge that skips ranks
+  // gets a stand-in in each, ordered and placed like a narrow node, so its lane stays
+  // clear of nodes. Returns top-left corners by id, and the lanes' points by edge
+  // (`bends`, "source\0target", either way round).
   function layered(ids, links, size, dir, nodeGap, rankGap) {
     const horizontal = dir === "LR" || dir === "RL";
-    const along = (id) => (horizontal ? size(id).w : size(id).h); // rank axis
-    const across = (id) => (horizontal ? size(id).h : size(id).w);
+    const LANE = { w: 2, h: 2 }, stand = new Set(), lanes = [];
+    const sz = (id) => (stand.has(id) ? LANE : size(id));
+    const along = (id) => (horizontal ? sz(id).w : sz(id).h); // rank axis
+    const across = (id) => (horizontal ? sz(id).h : sz(id).w);
     const out = new Map(ids.map((id) => [id, []])), inn = new Map(ids.map((id) => [id, []]));
     const seen = new Set();
     for (const [a, b] of links) {
@@ -244,6 +278,29 @@
       for (const id of list) {
         if (pred.get(id).length || !succ.get(id).length) continue;
         rank.set(id, Math.min(...succ.get(id).map((m) => rank.get(m))) - 1);
+      }
+      // Long edges: a chain of stand-ins, one in each rank between their ends.
+      const long = [];
+      for (const a of list) for (const b of succ.get(a)) if (rank.get(b) - rank.get(a) > 1) long.push([a, b]);
+      for (const [a, b] of long) {
+        succ.set(a, succ.get(a).filter((m, i, l) => m !== b || l.indexOf(b) !== i));
+        pred.set(b, pred.get(b).filter((m, i, l) => m !== a || l.indexOf(a) !== i));
+        const chain = [];
+        let prev = a;
+        for (let r = rank.get(a) + 1; r < rank.get(b); r++) {
+          const d = `\u0001${lanes.length}:${r}`;
+          stand.add(d);
+          list.push(d);
+          rank.set(d, r);
+          succ.set(d, []);
+          pred.set(d, [prev]);
+          succ.get(prev).push(d);
+          chain.push(d);
+          prev = d;
+        }
+        succ.get(prev).push(b);
+        pred.get(b).push(prev);
+        lanes.push({ a, b, chain });
       }
       const ranks = [];
       for (const id of list) (ranks[rank.get(id)] ||= []).push(id);
@@ -319,9 +376,18 @@
     // RL and BT are LR and TB mirrored along the rank axis.
     if (dir === "RL" || dir === "BT") {
       let max = 0;
-      for (const [id, p] of pos) max = Math.max(max, horizontal ? p.x + size(id).w : p.y + size(id).h);
-      for (const [id, p] of pos) pos.set(id, horizontal ? { x: max - p.x - size(id).w, y: p.y } : { x: p.x, y: max - p.y - size(id).h });
+      for (const [id, p] of pos) max = Math.max(max, horizontal ? p.x + sz(id).w : p.y + sz(id).h);
+      for (const [id, p] of pos) pos.set(id, horizontal ? { x: max - p.x - sz(id).w, y: p.y } : { x: p.x, y: max - p.y - sz(id).h });
     }
+    // The lanes, as points, and the stand-ins out of the places.
+    const bends = new Map();
+    for (const { a, b, chain } of lanes) {
+      const pts = chain.map((d) => ({ x: pos.get(d).x + LANE.w / 2, y: pos.get(d).y + LANE.h / 2 }));
+      bends.set(a + "\u0000" + b, pts);
+      if (!bends.has(b + "\u0000" + a)) bends.set(b + "\u0000" + a, [...pts].reverse());
+    }
+    for (const d of stand) pos.delete(d);
+    pos.bends = bends;
     return pos;
   }
 
@@ -768,7 +834,9 @@
         }
         // A floating edge from a node to itself has no direction: a loop off its
         // top-right corner.
-        const p = s === t && (tc.floating || type === "floating") ? selfLoop(geo.get(s)) : route(kind, a, b);
+        // Laid out with a lane kept for it (until either end is dragged): through the lane.
+        const lane = laidOut.bends?.get(s + "\u0000" + t), bent = lane && s !== t && !(tc.floating || type === "floating") && !dragged.has(s) && !dragged.has(t);
+        const p = s === t && (tc.floating || type === "floating") ? selfLoop(geo.get(s)) : bent ? through(kind, a, lane, b, direction() === "LR" || direction() === "RL") : route(kind, a, b);
         const path = r.svg.querySelector("[data-flow-path]");
         path.setAttribute("d", p.d);
         // A wide, invisible copy of the path takes the clicks.
@@ -1033,14 +1101,18 @@
       const r = el.getBoundingClientRect();
       return { x: (e.clientX - r.left - el.clientLeft - view.x) / view.zoom, y: (e.clientY - r.top - el.clientTop - view.y) / view.zoom };
     };
-    // `base` in snake_case plus the first free number: `serviceCall` → `service_call_1`.
+    // `base` in snake_case plus the first free number: `serviceCall` → `service_call_1`;
+    // or `idPattern`'s way, `{type}`, `{n}` and `{uuid}` filled in.
+    const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
     function freshId(base, also) {
       base = str(base || "node").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9_-]/g, "_") || "node";
       const taken = new Set(rawNodes().filter(isObj).map((n) => str(n.id)));
       for (const id of also || []) taken.add(id);
-      let i = 1;
-      while (taken.has(`${base}_${i}`)) i++;
-      return `${base}_${i}`;
+      const pattern = typeof cfg.idPattern === "string" && /\{(n|uuid)\}/.test(cfg.idPattern) ? cfg.idPattern : "{type}_{n}";
+      const make = (i) => pattern.replace(/\{type\}/g, base).replace(/\{n\}/g, String(i)).replace(/\{uuid\}/g, uuid);
+      let i = 1, id = make(i);
+      while (taken.has(id) && i < 1e6) id = make(++i);
+      return id;
     }
     // Adds a node made from `template` (`type`, `data`, … ; `id` if it's free) with
     // its `position` at `at`.
@@ -1682,8 +1754,8 @@
       if (!clipboard || !writes("bindNodes", "paste nodes")) return;
       const map = new Map(), made = [];
       for (const n of clipboard.nodes) {
-        // Named after the original: `check_stock` → `check_stock_1`.
-        const id = freshId(str(n.id).replace(/_\d+$/, ""), made);
+        // Named after the original: `check_stock` → `check_stock_1` (with `idPattern`, by its type).
+        const id = freshId(cfg.idPattern ? n.type : str(n.id).replace(/_\d+$/, ""), made);
         made.push(id);
         map.set(str(n.id), id);
       }

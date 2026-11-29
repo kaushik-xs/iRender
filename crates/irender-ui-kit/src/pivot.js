@@ -55,21 +55,49 @@
     }
     return { k: d.toISOString().slice(0, 10), t: new Intl.DateTimeFormat(cfg.locale || undefined, { dateStyle: "medium", timeZone: "UTC" }).format(d) };
   }
+  // A number's range (`bins`): a width, or the edges. Keyed by its low end, to sort by.
+  function bin(v, bins) {
+    const n = Number(v), fmt = (x) => K.format(x, { locale: cfg.locale });
+    if (blank(v) || isNaN(n)) return null;
+    if (Array.isArray(bins)) {
+      const edges = bins.map(Number).filter((x) => !isNaN(x)).sort((a, b) => a - b);
+      if (!edges.length) return null;
+      // Labels: "Under {n}", "{n} and over", "{from}–{to}"
+      if (n < edges[0]) return { k: -Number.MAX_VALUE, t: L("Under {n}", { n: fmt(edges[0]) }) };
+      const i = edges.findLastIndex((e) => n >= e);
+      if (i === edges.length - 1) return { k: edges[i], t: L("{n} and over", { n: fmt(edges[i]) }) };
+      return { k: edges[i], t: L("{from}–{to}", { from: fmt(edges[i]), to: fmt(edges[i + 1]) }) };
+    }
+    const w = Number(bins);
+    if (!(w > 0)) return null;
+    const lo = Math.round(Math.floor(n / w) * w * 1e8) / 1e8;
+    return { k: lo, t: L("{from}–{to}", { from: fmt(lo), to: fmt(Math.round((lo + w) * 1e8) / 1e8) }) };
+  }
   const groupOf = (f, v) => {
     if (f?.part) return part(v, f.part) ?? { k: "￿", t: L("(blank)") };
+    if (f?.bins != null) return bin(v, f.bins) ?? { k: "￿", t: L("(blank)") };
     if (blank(v)) return { k: "￿", t: L("(blank)") };
     return { k: typeof v === "object" ? JSON.stringify(v) : v, t: f?.options?.find?.((o) => isObj(o) && o.value === v)?.label ?? (typeof v === "boolean" ? (v ? L("Yes") : L("No")) : String(v)) };
   };
 
   // ---- sums
   function agg(rows, v) {
-    // A calculated value: its expression over the rows' sums by field, and how many.
+    // A calculated value: its expression over the rows' sums by field, their averages,
+    // least and most (of the rows that have one), and how many rows.
     if (v.calc !== undefined) {
       const c = cfg.calcs?.[v.calc];
       if (!c) return null;
-      const sums = {};
-      for (const r of rows) for (const [f, x] of Object.entries(r ?? {})) if (typeof x === "number" || (!blank(x) && !isNaN(x) && typeof x !== "boolean")) sums[f] = Math.round(((sums[f] ?? 0) + Number(x)) * 1e8) / 1e8;
-      const x = window.__irender.evaluate(c, { sum: sums, count: rows.length });
+      const sums = {}, ns = {}, min = {}, max = {}, avg = {};
+      for (const r of rows) for (const [f, x] of Object.entries(r ?? {})) {
+        if (!(typeof x === "number" || (!blank(x) && !isNaN(x) && typeof x !== "boolean"))) continue;
+        const n = Number(x);
+        sums[f] = Math.round(((sums[f] ?? 0) + n) * 1e8) / 1e8;
+        ns[f] = (ns[f] ?? 0) + 1;
+        min[f] = Math.min(min[f] ?? n, n);
+        max[f] = Math.max(max[f] ?? n, n);
+      }
+      for (const f in sums) avg[f] = Math.round((sums[f] / ns[f]) * 1e8) / 1e8;
+      const x = window.__irender.evaluate(c, { sum: sums, count: rows.length, avg, min, max });
       return typeof x === "number" && Number.isFinite(x) ? Math.round(x * 1e8) / 1e8 : x === "" || x === undefined ? null : x;
     }
     if (v.agg === "count") return rows.length;

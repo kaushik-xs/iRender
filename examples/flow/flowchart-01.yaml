@@ -62,6 +62,8 @@ root:
             bindNodes: fcNodes
             bindEdges: fcEdges
             newNode: { type: step, data: { label: Step, shape: rounded } }
+            # New nodes' ids, as an app with UUIDs would want them: step-1b4e….
+            idPattern: "{type}-{uuid}"
             height: 560
           children:
             - type: ui-flow-node

@@ -87,6 +87,7 @@ const FLOW_PROPS: &[PropDef] = &[
     PropDef::new("connectable", PropKind::Any, "Drag from a port to another to connect them; needs `bindEdges` (default: `editable`)"),
     PropDef::new("deletable", PropKind::Any, "Delete or Backspace removes the selection; needs `bindNodes` / `bindEdges` (default: `editable`)"),
     PropDef::new("reconnectable", PropKind::Any, "With `connectable`: the picked edge shows its ends, each dragged to another port that fits the rules to move it there (`reconnect` fires); an edge with `reconnectable: false` keeps its ends (default true)"),
+    PropDef::new("idPattern", PropKind::String, "How new nodes' ids are made (added, dropped or pasted): `{type}` (its type in snake_case), `{n}` (the first number free) and `{uuid}` (a random UUID), e.g. `{type}-{uuid}`; default `{type}_{n}`"),
     PropDef::new("remapPasted", PropKind::Any, "Pasting gives the ids of the nodes pasted, wherever they're named in a node's `data`, as the copies' new ids (default true)"),
     PropDef::new("connect", PropKind::Any, "Connection rules: `{ sameParent, self, unique, pairs: [{ source, target }] }` (node types)"),
     PropDef::new("newEdge", PropKind::Any, "Fields every new edge starts with, e.g. `{ type: smoothstep, markerEnd: arrowclosed }`"),
@@ -173,8 +174,16 @@ impl Component for Flow {
             }
             node_types.insert(ty.clone().unwrap_or_default(), c.into());
         }
+        let id_pattern = cx.prop_string(node, "idPattern");
+        if let Some(p) = &id_pattern
+            && !p.contains("{n}")
+            && !p.contains("{uuid}")
+        {
+            return Err(RenderError::new(node, format!("`idPattern` needs `{{n}}` or `{{uuid}}` in it, so each new node's id is its own, e.g. `{{type}}-{{uuid}}`, not `{p}`")));
+        }
         let policy = cx.policy();
         let config = json!({
+            "idPattern": id_pattern,
             "props": props,
             "reactive": reactive,
             "edgeTypes": edge_types,

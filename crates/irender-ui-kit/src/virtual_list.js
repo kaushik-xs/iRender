@@ -5,7 +5,7 @@
 // fires `end`, once for each length of list, for the page to load more. With `columns`
 // (or `minItemWidth`) items are cards in a grid, a row at a time; `scrollTo` (a place or
 // an item's key, from state) brings an item to the top; with `groupBy` the group of the
-// items at the top stays over them.
+// items at the top stays over them, and a heading starts each group in the list.
 (window.__irenderBehaviors ||= {})["ui-virtual-list"] = (el, api) => {
   const cfg = api.config, K = window.__irenderKit;
   const list = el.querySelector("[data-vl-items]");
@@ -43,6 +43,7 @@
   }
   // Rows' real height, averaged over the ones drawn.
   function measure() {
+    if (landing) return;
     const drawn = [...list.children].filter((c) => c.hasAttribute("data-vl-item"));
     if (!drawn.length) return;
     const h = drawn.reduce((sum, c) => sum + c.getBoundingClientRect().height, 0) / drawn.length;
@@ -69,9 +70,26 @@
       if (held && !list.contains(document.activeElement)) el.focus({ preventScroll: true });
     }
     for (const c of list.children) if (c.hasAttribute("data-vl-item")) c.setAttribute("aria-setsize", String(n));
+    // A heading at the start of each group, in the item that starts it (not in a grid,
+    // where it would take a card's place).
+    if (cfg.groupBy && cfg.groupHeaders !== false && cols === 1) {
+      const key = (v) => (v === null || v === undefined ? "" : String(v));
+      for (const c of list.children) {
+        if (!c.hasAttribute("data-vl-item")) continue;
+        const i = Number(c.getAttribute("aria-posinset")) - 1, g = key(at(items[i], cfg.groupBy));
+        const starts = g !== "" && (i === 0 || key(at(items[i - 1], cfg.groupBy)) !== g);
+        let h = c.firstElementChild?.hasAttribute("data-vl-head") ? c.firstElementChild : null;
+        if (!starts) h?.remove();
+        else if (!h) c.prepend(K.make("div", { "data-vl-head": "" }, g));
+        else if (h.textContent !== g) h.textContent = g;
+      }
+    }
     if (sticky) {
       // The group of the first item at the top.
-      const first = items[Math.min(n - 1, Math.floor(el.scrollTop / est) * cols)];
+      // The first drawn item below its line, else by the average height.
+      const line = el.getBoundingClientRect().top + (sticky.hidden ? 0 : sticky.offsetHeight);
+      const seen = [...list.children].find((c) => c.hasAttribute("data-vl-item") && c.getBoundingClientRect().bottom > line + 1);
+      const first = items[seen ? Number(seen.getAttribute("aria-posinset")) - 1 : Math.min(n - 1, Math.floor(el.scrollTop / est) * cols)];
       const g = n ? at(first, cfg.groupBy) : null;
       sticky.hidden = g === null || g === undefined || g === "";
       if (!sticky.hidden && sticky.textContent !== String(g)) sticky.textContent = String(g);
@@ -118,13 +136,22 @@
   // few times, as what's drawn around it is measured).
   // Each step waits a turn: the items drawn for it may come in the next one.
   const turn = () => new Promise((r) => setTimeout(r));
-  let aiming = 0;
+  let aiming = 0, landing = false;
   async function scrollTo(i) {
     const n = all().length, me = ++aiming;
     if (!(i >= 0 && i < n)) return;
     const row = Math.floor(i / cols);
     el.scrollTop = Math.max(0, row * est);
     run();
+    // The average height held while it lands: measuring moves everything drawn.
+    landing = true;
+    try {
+      await land(i, me);
+    } finally {
+      if (me === aiming) landing = false;
+    }
+  }
+  async function land(i, me) {
     for (let k = 0; k < 8; k++) {
       await turn();
       if (me !== aiming) return;
@@ -132,7 +159,9 @@
       const item = drawn.find((c) => Number(c.getAttribute("aria-posinset")) === i + 1);
       const over = sticky && !sticky.hidden ? sticky.offsetHeight : 0;
       let d;
-      if (item) d = item.getBoundingClientRect().top - el.getBoundingClientRect().top - over;
+      // An item that starts a group lands with its heading under the one over the list.
+      const head = item?.firstElementChild?.hasAttribute("data-vl-head") ? item.firstElementChild.offsetHeight : 0;
+      if (item) d = item.getBoundingClientRect().top - el.getBoundingClientRect().top - over + Math.min(head, over);
       else {
         // Not drawn yet: from the nearest one drawn, by the rows between at their average.
         const near = drawn.reduce((b, c) => (Math.abs(Number(c.getAttribute("aria-posinset")) - 1 - i) < Math.abs(Number(b?.getAttribute("aria-posinset")) - 1 - i) || !b ? c : b), null);

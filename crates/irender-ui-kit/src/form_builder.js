@@ -355,7 +355,7 @@
       const first = (x) => (x.type === "checkbox" ? true : CHOICES.has(x.type) ? (x.options ?? [])[0] ?? "" : "");
       const fresh = () => ({ field: before.at(-1).id, value: first(before.at(-1)) });
       // Labels: "Show only when", "Always", "Add a condition", "is", "is not", "Remove this condition", "All of these", "Any of these"
-      // Labels: "Add a group", "Remove this group", "A group of conditions"
+      // Labels: "Add a group", "Remove this group", "A group of conditions", "When these hold", "When these don't hold"
       // One condition's row; `at` names it for the ids (`0`, `1-0` inside a group, …).
       const row = (g, k, at) => {
         const c = g.conditions[k], of = before.find((x) => x.id === c.field);
@@ -396,7 +396,15 @@
           if (!isGroup(c)) return out.push(row(g, k, here));
           c.match = matchOf(c);
           const x = h("button", { type: "button", "data-fb-button": true, "data-fb-ungroup": true, "aria-label": L("Remove this group"), onclick: () => (g.conditions.splice(k, 1), save()) }, "✕");
-          out.push(h("div", { "data-fb-group": true, role: "group", "aria-label": L("A group of conditions") }, h("div", { "data-fb-group-head": true }, h("span", { "data-fb-help": true }, c.not ? L("None of these") : L("A group of conditions")), x), ...group(c, depth + 1, here)));
+          // Turned round with `not`: shown when the group doesn't hold.
+          const turn = h("select", { id: n(`not${here}`), "aria-label": L("A group of conditions"), "data-fb-group-not": true },
+            h("option", { value: "is", selected: !c.not }, L("When these hold")), h("option", { value: "not", selected: !!c.not }, L("When these don't hold")));
+          turn.addEventListener("change", () => {
+            if (turn.value === "not") c.not = true;
+            else delete c.not;
+            save();
+          });
+          out.push(h("div", { "data-fb-group": true, role: "group", "aria-label": L("A group of conditions") }, h("div", { "data-fb-group-head": true }, turn, x), ...group(c, depth + 1, here)));
         });
         const add = h("button", { type: "button", "data-fb-button": true, "data-fb-add-cond": true, onclick: () => (g.conditions.push(fresh()), save()) }, L("Add a condition"));
         const buttons = [add];
