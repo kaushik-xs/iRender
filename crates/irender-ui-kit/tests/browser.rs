@@ -1718,6 +1718,98 @@ fn custom_backgrounds_and_gradients_in_chrome() {
     );
 }
 
+/// A custom background the theme's text wouldn't read on gets text of its own, with
+/// muted text, borders and controls to match; card style, sidebar and header tints and
+/// motion are theme options.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn card_style_tints_text_on_backgrounds_and_motion_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "open": true, "q": "" },
+        "root": { "type": "ui-sidebar-layout", "props": { "bind": "open" }, "children": [
+            { "type": "ui-sidebar", "attrs": { "id": "side" }, "children": [{ "type": "ui-sidebar-content", "children": [{ "type": "ui-sidebar-item", "props": { "label": "Home" } }] }] },
+            { "type": "element", "props": { "tag": "header" }, "attrs": { "id": "head" }, "children": [{ "type": "text", "props": { "value": "Head" } }] },
+            { "type": "ui-card", "props": { "title": "Card", "description": "Muted" }, "attrs": { "id": "card" }, "children": [
+                { "type": "ui-input", "props": { "bind": "q" }, "attrs": { "id": "field" } } ] },
+            { "type": "ui-card", "props": { "title": "Plain", "variant": "outline" }, "attrs": { "id": "outline" } } ] } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    irender_ui_kit::apply_theme(&mut doc);
+    let ir = engine.resolve(&doc).unwrap();
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      const tick = () => new Promise((r) => setTimeout(r, 50));
+      const theme = window.__irenderTheme, html = document.documentElement;
+      const css = (id, prop, sel) => getComputedStyle(sel ? document.querySelector(`#${id} ${sel}`) : document.getElementById(id))[prop];
+      const on = () => ["card", "sidebar", "header"].filter((n) => html.hasAttribute("data-on-" + n)).join(",") || "none";
+      theme.choose("light"); await tick();
+      out.push(`default ${css("card", "boxShadow") !== "none"} ${css("card", "backgroundColor")} ${on()}`);
+      theme.setOption("card-style", "flat"); await tick();
+      out.push(`flat ${css("card", "boxShadow")} ${css("card", "borderTopColor")} ${css("card", "backgroundColor")} outline ${css("outline", "backgroundColor")}`);
+      theme.setOption("card-style", null);
+      // A dark card in light mode: light text on it, and on what's inside.
+      theme.setOption("palette", "custom"); theme.setCustom("card", "#1e293b"); await tick();
+      out.push(`dark card ${on()} ${css("card", "color")} title ${css("card", "color", "h3")} field ${css("field", "color")}`);
+      out.push(`muted ${css("card", "color", "p")}`);
+      // In dark mode the theme's text reads on it already.
+      theme.choose("dark"); await tick();
+      theme.setCustom("card-dark", "#1e293b"); await tick();
+      out.push(`dark mode ${on()} ${html.style.getPropertyValue("--color-on-card") || "-"}`);
+      theme.choose("light"); theme.setCustom("card", null); await tick();
+      out.push(`cleared ${on()} ${css("card", "color")}`);
+      theme.setOption("sidebar", "contrast"); theme.setOption("header", "primary"); await tick();
+      out.push(`tints ${on()} side ${css("side", "backgroundColor")} ${css("side", "color")} head ${css("head", "backgroundColor")} ${css("head", "color")}`);
+      theme.setOption("sidebar", null); theme.setOption("header", null); await tick();
+      out.push(`untinted ${on()} head ${css("head", "backgroundColor")}`);
+      // Motion: a transition plays at 1 / the scale; none finishes it at once. Headless
+      // Chrome on virtual time draws no frames, so it sends no transition events: the
+      // test sends the one the browser would.
+      const run = async () => {
+        const box = document.createElement("div");
+        box.style.cssText = "width: 10px; transition: width 1s linear"; document.body.append(box);
+        getComputedStyle(box).width;
+        box.style.width = "20px";
+        getComputedStyle(box).width;
+        box.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "width", bubbles: true }));
+        await tick();
+        const a = box.getAnimations()[0];
+        return a ? `${a.playbackRate} ${a.playState}` : "done";
+      };
+      out.push(`motion default ${await run()}`);
+      theme.setOption("motion", "slow"); out.push(`slow ${await run()}`);
+      theme.setOption("motion", "fast"); out.push(`fast ${await run()}`);
+      theme.setOption("motion", "none"); out.push(`none ${await run()}`);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"##;
+    let html = engine.render(&ir, &serde_json::json!({ "open": true })).unwrap().document("test")
+        .replace("<head>", r#"<head><script>localStorage.clear()</script>"#)
+        .replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("card-style-tints", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "default true rgb(255, 255, 255) none",
+            // Flat: no border or shadow, a step off the card colour; other variants keep theirs.
+            "flat none rgba(0, 0, 0, 0) color(srgb 0.961412 0.961412 0.961725) outline rgb(255, 255, 255)",
+            "dark card card rgb(250, 250, 250) title rgb(250, 250, 250) field rgb(250, 250, 250)",
+            // Muted text mixed from the light text into the slate.
+            "muted color(srgb 0.652549 0.668941 0.695765)",
+            "dark mode none -",
+            "cleared none rgb(9, 9, 11)",
+            "tints sidebar,header side rgb(24, 24, 27) rgb(250, 250, 250) head rgb(24, 24, 27) rgb(250, 250, 250)",
+            "untinted none head rgba(0, 0, 0, 0)",
+            "motion default 1 running",
+            "slow 0.6666666666666666 running",
+            "fast 2 running",
+            "none done",
+        ],
+        "\n{result}"
+    );
+}
+
 /// Custom colours: a hex typed or picked picks the palette's `custom` choice, with
 /// readable text on it; an incomplete one is flagged and ignored; the chart scheme
 /// follows them; another palette drops them, and Reset clears them.

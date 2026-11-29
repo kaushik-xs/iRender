@@ -33,7 +33,7 @@ static REGION: LazyLock<StyleBlock> = LazyLock::new(|| {
 const TOAST_IN: &str = "@keyframes ui-toast-in {\n  from { opacity: 0; transform: translateY(8px) scale(0.98); }\n}";
 
 static TOAST: LazyLock<StyleBlock> = LazyLock::new(|| {
-    let mut b = StyleBlock::from_pairs(&[
+    let mut b = crate::on_background(StyleBlock::from_pairs(&[
         ("--tone", MUTED),
         ("--wash", "0%"),
         ("--tint", "0%"),
@@ -55,7 +55,7 @@ static TOAST: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("line-height", "20px"),
         ("box-shadow", "0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.25)"),
         ("animation", "ui-toast-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1)"),
-    ])
+    ]), "popover")
     // The text sits in the last column, beside the variant's icon when it has one.
     .nest("& > div", StyleBlock::from_pairs(&[("grid-column", "-2")]))
     .nest(

@@ -133,6 +133,18 @@ fn options() -> Json {
                 "0 2px 4px rgb(0 0 0 / 0.08), 0 16px 36px -8px rgb(0 0 0 / 0.2)",
                 "0 10px 28px rgb(0 0 0 / 0.18)", "0 16px 48px rgb(0 0 0 / 0.28)"),
         } },
+        // How a default card is drawn: its border, shadow and fill (flat: a step off the
+        // card colour, worked out where the choice is made).
+        "card-style": { "label": "Card style", "default": "default", "choices": {
+            "default": set("Default", json!({})),
+            "outlined": set("Outlined", json!({ "card": { "shadow": "none" } })),
+            "flat": set("Flat", json!({ "card": { "border": "transparent", "shadow": "none", "fill": "color-mix(in srgb, var(--color-text) 4%, var(--color-card, var(--color-surface)))" } })),
+            "elevated": set("Elevated", json!({ "card": { "border": "transparent",
+                "shadow": "var(--elevation-card-raised, 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -6px rgb(0 0 0 / 0.14))" } })),
+        } },
+        // The sidebar's and the header's colours, with text that reads on them.
+        "sidebar": { "label": "Sidebar", "default": "default", "choices": tints("sidebar", true) },
+        "header": { "label": "Header", "default": "default", "choices": tints("header", false) },
         "control-radius": { "label": "Control radius", "default": "radius", "choices": {
             "radius": set("Same as radius", json!({ "radius": { "control": "var(--radius-md)" } })),
             "square": set("Square", json!({ "radius": { "control": "0px" } })),
@@ -207,7 +219,40 @@ fn options() -> Json {
             "default": set("Default", json!({})),
             "wide": set("Wide", json!({ "font": { "tracking": "0.025em" } })),
         } },
+        // How long the kit's transitions and animations take, as a multiple of their own
+        // (the early script plays them faster or slower); none finishes them at once.
+        "motion": { "label": "Motion", "default": "default", "choices": {
+            "fast": scale("Fast", "motion.scale", 0.5),
+            "default": scale("Default", "motion.scale", 1.0),
+            "slow": scale("Slow", "motion.scale", 1.5),
+            "none": scale("None", "motion.scale", 0.0),
+        } },
     })
+}
+
+/// The sidebar's or header's choices: the default, the page's own colour (sidebar only;
+/// the header has it by default), a tint of the primary, a dark panel in light mode and
+/// the primary itself. Each sets `color.<name>`, and `color.on-<name>` where the text changes.
+fn tints(name: &str, plain: bool) -> Json {
+    let color = |bg: &str, on: Option<&str>| {
+        let mut c = json!({ name: bg });
+        if let Some(on) = on {
+            c[format!("on-{name}")] = json!(on);
+        }
+        c
+    };
+    let mut choices = json!({ "default": { "label": "Default", "tokens": {} } });
+    if plain {
+        choices["plain"] = json!({ "label": "Plain", "tokens": { "color": color("var(--color-background, var(--color-surface))", None) } });
+    }
+    choices["tinted"] = json!({ "label": "Tinted",
+        "tokens": { "color": color("color-mix(in srgb, var(--color-primary) 8%, var(--color-surface))", None) } });
+    choices["contrast"] = json!({ "label": "Contrast",
+        "tokens": { "color": color("#18181b", Some("#fafafa")) },
+        "modes": { "dark": { "color": color("#18181b", Some("#fafafa")) } } });
+    choices["primary"] = json!({ "label": "Primary",
+        "tokens": { "color": color("var(--color-primary)", Some("var(--color-on-primary)")) } });
+    choices
 }
 
 /// The kit's palette as a document `theme`.

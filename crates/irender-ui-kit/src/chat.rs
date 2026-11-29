@@ -711,7 +711,7 @@ static SUGGESTIONS: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& > button:focus-visible", StyleBlock::from_pairs(&[("outline", "2px solid var(--color-ring, var(--color-muted))"), ("outline-offset", "2px")]))
 });
 static BOX: LazyLock<StyleBlock> = LazyLock::new(|| {
-    StyleBlock::from_pairs(&[
+    crate::on_background(StyleBlock::from_pairs(&[
         ("display", "grid"),
         ("gap", gap!(8)),
         ("padding", pad!(8)),
@@ -721,7 +721,7 @@ static BOX: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("background", BG_CARD),
         ("box-shadow", "var(--elevation-control, 0 1px 2px rgb(0 0 0 / 0.05))"),
         ("transition", "box-shadow .15s, border-color .15s"),
-    ])
+    ]), "card")
     .nest(
         ":focus-within",
         StyleBlock::from_pairs(&[

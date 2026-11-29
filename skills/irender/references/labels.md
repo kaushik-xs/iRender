@@ -139,10 +139,10 @@ root: …
 `calendar.js`
 
 ```yaml
-"Week {n}, {year}": "Week {n}, {year}"
 "Previous period": "Previous period"
 "Same period last year": "Same period last year"
 "Custom": "Custom"
+"Week {n}, {year}": "Week {n}, {year}"
 "Today": "Today"
 "Yesterday": "Yesterday"
 "Tomorrow": "Tomorrow"

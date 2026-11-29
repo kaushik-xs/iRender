@@ -204,12 +204,17 @@ static CARD: LazyLock<Vec<StyleBlock>> = LazyLock::new(|| {
         .nest("@media (prefers-reduced-motion: reduce)", StyleBlock::from_pairs(&[("transition", "none"), ("translate", "none")]))
     };
     let border = "var(--border-width, 1px) solid var(--color-border)";
-    vec![
-        base(BG_CARD, border, CARD_SHADOW),
+    // The default card follows the theme's card style: `card.border` (a colour),
+    // `card.shadow` and `card.fill`.
+    let fill = format!("var(--card-fill, {BG_CARD})");
+    let styled = format!("var(--card-shadow, {CARD_SHADOW})");
+    let cards = vec![
+        base(&fill, "var(--border-width, 1px) solid var(--card-border, var(--color-border))", &styled),
         base(BG_CARD, "var(--border-width, 1px) solid color-mix(in srgb, var(--color-border) 60%, transparent)", CARD_SHADOW_RAISED),
         base(BG_CARD, border, "none"),
         base(SUBTLE, "var(--border-width, 1px) solid transparent", "none"),
-    ]
+    ];
+    cards.into_iter().map(|c| crate::on_background(c, "card")).collect()
 });
 static CARD_HEADER: LazyLock<StyleBlock> = LazyLock::new(|| {
     StyleBlock::from_pairs(&[("display", "grid"), ("column-gap", gap!(14)), ("row-gap", gap!(6)), ("align-items", "center")])
@@ -378,6 +383,7 @@ static ALERT: LazyLock<Vec<StyleBlock>> = LazyLock::new(|| {
             .nest("&[data-dismissible]", StyleBlock::from_pairs(&[("padding-inline-end", pad!(40))]))
             .nest("&[hidden]", StyleBlock::from_pairs(&[("display", "none")]))
         })
+        .map(|b| crate::on_background(b, "card"))
         .collect()
 });
 static ALERT_ICON: LazyLock<StyleBlock> = LazyLock::new(|| {

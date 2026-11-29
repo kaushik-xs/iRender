@@ -102,6 +102,10 @@ static MAIN: LazyLock<StyleBlock> = LazyLock::new(|| {
         )
         .nest(WIDE, wide("[data-variant=inset][data-state=expanded][data-side=left] > &", pairs(&[("margin-inline-start", "0")])))
         .nest(WIDE, wide("[data-variant=inset][data-state=expanded][data-side=right] > &", pairs(&[("margin-inline-end", "0")])))
+        // The page's header, a `header` straight inside the main area, in the theme's
+        // header tint once one is picked (`color.header`), with its text (`color.on-header`).
+        .nest("html[data-tint-header] & > header", pairs(&[("--ui-bg", "var(--color-header)"), ("background", "var(--color-header)")]))
+        .nest("html[data-on-header] & > header", crate::on_colors("header"))
 });
 
 impl Component for SidebarLayout {
@@ -180,7 +184,7 @@ pub struct Sidebar;
 const PANEL_PROPS: &[PropDef] = &[PropDef::new("label", PropKind::Any, "Names the navigation for screen readers (default `Sidebar`)")];
 
 static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
-    pairs(&[
+    crate::on_background(pairs(&[
         ("position", "sticky"),
         ("top", "0"),
         ("align-self", "flex-start"),
@@ -194,7 +198,7 @@ static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("color", TEXT),
         ("font-size", fs!(14)),
         ("transition", "width .2s ease-out"),
-    ])
+    ]), "sidebar")
     .nest("[data-side=left]:not([data-variant=inset]):not([data-variant=floating]) > &", pairs(&[("border-inline-end", "var(--border-width, 1px) solid var(--color-border)")]))
     .nest("[data-side=right]:not([data-variant=inset]):not([data-variant=floating]) > &", pairs(&[("border-inline-start", "var(--border-width, 1px) solid var(--color-border)")]))
     .nest("[data-variant=floating] > &", pairs(&[("padding", pad!(8)), ("background", "transparent")]))

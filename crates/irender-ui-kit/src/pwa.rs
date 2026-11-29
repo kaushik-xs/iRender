@@ -292,7 +292,8 @@ static SHELL: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("-webkit-tap-highlight-color", "transparent"),
     ]))
     .nest("& > [data-app-in]", pairs(&[("display", "grid"), ("grid-template", "'bar' auto 'main' minmax(0, 1fr) 'tabs' auto / minmax(0, 1fr)"), ("height", "100%")]))
-    .nest("& [data-app-bar]", pairs(&[("grid-area", "bar"), ("display", "flex"), ("align-items", "center"), ("gap", gap!(8)), ("box-sizing", "border-box"), ("min-height", "calc(52px + env(safe-area-inset-top, 0px))"), ("padding", "env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px))"), ("border-bottom", "1px solid var(--color-border)"), ("background", SURFACE)]))
+    .nest("& [data-app-bar]", pairs(&[("grid-area", "bar"), ("display", "flex"), ("align-items", "center"), ("gap", gap!(8)), ("box-sizing", "border-box"), ("min-height", "calc(52px + env(safe-area-inset-top, 0px))"), ("padding", "env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px))"), ("border-bottom", "1px solid var(--color-border)"), ("background", "var(--color-header, var(--color-surface))")]))
+    .nest("html[data-on-header] & [data-app-bar]", crate::on_colors("header"))
     .nest("& [data-app-title]", pairs(&[("flex", "1"), ("min-width", "0"), ("margin", "0"), ("overflow", "hidden"), ("text-overflow", "ellipsis"), ("white-space", "nowrap"), ("font-size", fs!(17)), ("font-weight", "var(--font-weight-semibold, 600)")]))
     .nest("& [data-app-back]", pairs(&[("display", "inline-grid"), ("place-items", "center"), ("flex", "none"), ("width", "40px"), ("height", "40px"), ("margin-inline-start", "-8px"), ("padding", "0"), ("border", "0"), ("border-radius", "50%"), ("background", "none"), ("color", "inherit"), ("cursor", "pointer")]))
     .nest("& [data-app-back]:hover", pairs(&[("background", SUBTLE)]))

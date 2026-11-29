@@ -69,7 +69,7 @@ static GRID: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-dg-tile][hidden]", pairs(&[("display", "none !important")]))
         .nest(
             "& [data-dg-tile]",
-            pairs(&[
+            crate::on_background(pairs(&[
                 ("position", "relative"),
                 ("display", "flex"),
                 ("flex-direction", "column"),
@@ -82,7 +82,7 @@ static GRID: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("background", BG_CARD),
                 ("box-shadow", "var(--elevation-control, 0 1px 2px rgb(0 0 0 / 0.05))"),
                 ("overflow", "hidden"),
-            ]),
+            ]), "card"),
         )
         .nest("& [data-dg-tile][data-dragging]", pairs(&[("z-index", "3"), ("box-shadow", "0 12px 32px rgb(0 0 0 / 0.18)"), ("opacity", ".92"), ("cursor", "grabbing")]))
         .nest("& [data-dg-tile][data-resizing]", pairs(&[("z-index", "3")]))

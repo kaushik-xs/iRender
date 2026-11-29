@@ -56,7 +56,7 @@ static LAYOUT: LazyLock<StyleBlock> = LazyLock::new(|| {
     ])
     .nest(
         "& [data-rail]",
-        pairs(&[
+        crate::on_background(pairs(&[
             ("display", "flex"),
             ("flex-direction", "column"),
             ("align-items", "center"),
@@ -68,7 +68,7 @@ static LAYOUT: LazyLock<StyleBlock> = LazyLock::new(|| {
             // Not a scroll box: that would clip the labels shown beside the icons.
             ("position", "relative"),
             ("z-index", "25"),
-        ]),
+        ]), "sidebar"),
     )
     .nest("& [data-rail-foot]", pairs(&[("margin-top", "auto"), ("display", "flex"), ("flex-direction", "column"), ("align-items", "center"), ("gap", gap!(4))]))
     .nest(

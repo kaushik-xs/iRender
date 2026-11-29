@@ -387,6 +387,9 @@ state:
   quarter: null
   week: null
   weekDates: null
+  usWeek: null
+  weekRun: null
+  weekRunDates: null
   quarterDates: null
   fy: null
   shifts: []
@@ -1317,6 +1320,14 @@ root:
                       props: { label: Week, description: "week = {{ week }}, weekDates = {{ weekDates }}" }
                       children:
                         - { type: ui-date-picker, props: { bind: week, bindRange: weekDates, picker: week } }
+                    - type: ui-field
+                      props: { label: Pay week (Sunday to Saturday), description: "usWeek = {{ usWeek }}" }
+                      children:
+                        - { type: ui-date-picker, props: { bind: usWeek, picker: week, weeks: local, weekStart: 0 } }
+                    - type: ui-field
+                      props: { label: Weeks, description: "weekRun = {{ weekRun }}, weekRunDates = {{ weekRunDates }}" }
+                      children:
+                        - { type: ui-date-picker, props: { bind: weekRun, bindRange: weekRunDates, picker: week, mode: range } }
                     - type: ui-field
                       props: { label: Quarter (financial year from April), description: "quarterDates = {{ quarterDates }}" }
                       children:

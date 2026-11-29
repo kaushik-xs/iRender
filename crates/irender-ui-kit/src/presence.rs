@@ -129,7 +129,7 @@ static PRESENCE: LazyLock<StyleBlock> = LazyLock::new(|| {
         // Everyone, in the popover.
         .nest(
             "& [data-pr-pop]",
-            pairs(&[
+            crate::on_background(pairs(&[
                 ("box-sizing", "border-box"),
                 ("inset", "auto"),
                 ("min-width", sp!(240)),
@@ -145,7 +145,7 @@ static PRESENCE: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("color", TEXT),
                 ("box-shadow", "var(--elevation-popover, 0 6px 18px rgb(0 0 0 / 0.12))"),
                 ("position-try-fallbacks", "flip-block, flip-inline"),
-            ]),
+            ]), "popover"),
         )
         .nest("& [data-pr-pop] h3", pairs(&[("margin", concat!("4px 8px ", "6px")), ("color", MUTED), ("font-size", fs!(12)), ("font-weight", "var(--font-weight-semibold, 600)")]))
         .nest("& [data-pr-list]", pairs(&[("margin", "0"), ("padding", "0"), ("list-style", "none")]))

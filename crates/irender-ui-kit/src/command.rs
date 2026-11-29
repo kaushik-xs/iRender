@@ -57,7 +57,7 @@ const MATCH_CSS: &str = "::highlight(ui-command-match) {\n  background-color: co
 
 /// Styled from the root, like the combobox: the behaviour shows and hides the parts.
 fn palette_style(framed: bool) -> StyleBlock {
-    let mut root = pairs(&[
+    let mut root = crate::on_background(pairs(&[
         ("box-sizing", "border-box"),
         ("display", "flex"),
         ("flex-direction", "column"),
@@ -67,7 +67,7 @@ fn palette_style(framed: bool) -> StyleBlock {
         ("background", BG_POPOVER),
         ("color", TEXT),
         ("font-size", fs!(14)),
-    ]);
+    ]), "popover");
     if framed {
         root = root.set("border", "var(--border-width, 1px) solid var(--color-border)").set("border-radius", "var(--radius-card, var(--radius-lg))");
     }
@@ -164,7 +164,7 @@ fn slow_spin() -> StyleBlock {
 static FRAMED: LazyLock<StyleBlock> = LazyLock::new(|| palette_style(true));
 static BARE: LazyLock<StyleBlock> = LazyLock::new(|| palette_style(false));
 static DIALOG: LazyLock<StyleBlock> = LazyLock::new(|| {
-    pairs(&[
+    crate::on_background(pairs(&[
         ("box-sizing", "border-box"),
         ("width", "min(512px, calc(100% - 32px))"),
         // Near the top, as palettes open, so the list grows down.
@@ -177,7 +177,7 @@ static DIALOG: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("color", TEXT),
         ("box-shadow", "var(--elevation-dialog, 0 10px 30px rgb(0 0 0 / 0.2))"),
         ("overflow", "hidden"),
-    ])
+    ]), "dialog")
     .nest("::backdrop", pairs(&[("background", "rgb(0 0 0 / 0.5)")]))
 });
 

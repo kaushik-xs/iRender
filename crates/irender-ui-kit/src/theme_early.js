@@ -153,9 +153,28 @@
     set("--gradient-brand-2", palette && secondTo && gradient(second || "var(--color-brand-2, var(--color-primary))", secondTo));
     set("--color-on-primary", palette && primary && onColor(primary, primaryTo));
     set("--color-on-brand-2", palette && second && onColor(second, secondTo));
-    // Backgrounds, for the mode showing.
-    const suffix = theme.scheme() === "dark" ? "-dark" : "";
-    for (const name of BACKGROUNDS) set("--color-" + name, palette && hex(name + suffix));
+    // Backgrounds, for the mode showing, each with text of its own (`--color-on-<name>`)
+    // when the theme's wouldn't read on it: dark text on a light one in dark mode, light
+    // on a dark one in light mode.
+    const dark = theme.scheme() === "dark";
+    const suffix = dark ? "-dark" : "";
+    const custom = (name) => palette && hex(name + suffix);
+    for (const name of BACKGROUNDS) {
+      const bg = custom(name) || (name === "sheet" && custom("dialog"));
+      const on = bg && onColor(bg);
+      set("--color-" + name, custom(name));
+      set("--color-on-" + name, on && (on === "#fafafa") !== dark && on);
+    }
+    // `<html>` says which backgrounds have text of their own, from here or the theme,
+    // and whether the header has a tint: the kit's styles switch on these.
+    const computed = getComputedStyle(document.documentElement);
+    const has = (token) => computed.getPropertyValue(token).trim() !== "";
+    const html = document.documentElement;
+    for (const name of [...BACKGROUNDS, "header"]) {
+      const bg = has("--color-" + name) || (name === "sheet" && has("--color-dialog"));
+      html.toggleAttribute("data-on-" + name, bg && has("--color-on-" + name));
+    }
+    html.toggleAttribute("data-tint-header", has("--color-header"));
     // A chart scheme from the two: each, lighter, darker and mixed. The `custom` chart
     // scheme uses it, and so does the default one while the palette is `custom`.
     const chart = theme.option("chart") === "custom";
@@ -173,6 +192,26 @@
     applyCustom();
     dispatchEvent(new CustomEvent("irender:theme-option", { detail: { name, choice: choice ?? null } }));
   };
+  // Motion (`motion.scale`, the `motion` option): the page's CSS transitions and
+  // animations play that many times as long, and not at all at 0. Animations started
+  // from script aren't touched.
+  const pace = (e) => {
+    const el = e.target;
+    if (!(el instanceof Element) || !el.closest("[data-theme-motion]")) return;
+    const scale = parseFloat(getComputedStyle(el).getPropertyValue("--motion-scale"));
+    if (!(scale >= 0) || scale === 1) return;
+    const pseudo = e.pseudoElement || null;
+    for (const a of el.getAnimations({ subtree: true })) {
+      if (a.effect?.target !== el || (a.effect.pseudoElement || null) !== pseudo) continue;
+      if (e.type === "transitionrun" ? a.transitionProperty !== e.propertyName : a.animationName !== e.animationName) continue;
+      if (scale === 0) {
+        // One that never ends plays as it is; the rest finish at once.
+        if (a.effect.getComputedTiming().iterations !== Infinity) a.finish();
+      } else a.playbackRate = 1 / scale;
+    }
+  };
+  addEventListener("transitionrun", pace, true);
+  addEventListener("animationstart", pace, true);
   for (const [name, choice] of Object.entries(storedOptions())) applyOption(name, choice);
   theme.apply(stored());
   // Following the system: its switch to dark or light brings that mode's backgrounds.

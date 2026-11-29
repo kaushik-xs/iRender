@@ -364,7 +364,8 @@ pub fn register(registry: &mut Registry) {
         // A Light or Dark choice made with `ui-theme-toggle` holds on every page, with a
         // toggle on it or not.
         .early_js("ui-theme", disclosure::THEME_EARLY_SCRIPT)
-        .global_css("ui-body", BODY);
+        .global_css("ui-body", BODY)
+        .global_css("ui-on-background", ON_PAGE);
 }
 
 /// The page's text: the theme's font, and its line height and letter spacing once a
@@ -405,6 +406,40 @@ const BG_SHEET: &str = "var(--color-sheet, var(--color-dialog, var(--color-surfa
 /// sheet's, otherwise the page's.
 const BG_UNDER: &str = "var(--ui-bg, var(--color-background, var(--color-surface)))";
 const DESTRUCTIVE: &str = "var(--color-destructive, #dc2626)";
+
+/// Text on a background of its own: while `color.on-<name>` is set with `color.<name>`
+/// (a custom background the theme's text wouldn't read on, or the theme's own), the
+/// early script marks `<html>` with `data-on-<name>`, and what's inside the card,
+/// popover, dialog, sheet, sidebar or header takes that text, with muted text, borders
+/// and hovers mixed from it and controls on the background itself.
+fn on_background(block: irender_core::StyleBlock, name: &str) -> irender_core::StyleBlock {
+    block.nest(format!("html[data-on-{name}] &"), on_colors(name))
+}
+
+fn on_colors(name: &str) -> irender_core::StyleBlock {
+    let bg = if name == "sheet" { "var(--color-sheet, var(--color-dialog))".to_string() } else { format!("var(--color-{name})") };
+    let on = format!("var(--color-on-{name})");
+    let mix = |p: u32| format!("color-mix(in srgb, {on} {p}%, {bg})");
+    irender_core::StyleBlock::new()
+        .set("--color-text", on.as_str())
+        .set("--color-muted", mix(62))
+        .set("--color-border", mix(18))
+        .set("--color-accent", mix(8))
+        .set("--color-subtle", mix(8))
+        .set("--color-secondary", mix(8))
+        .set("--color-on-secondary", on.as_str())
+        .set("--color-surface", bg.as_str())
+        .set("color", on.as_str())
+}
+
+/// The page's background with text of its own: the same, on `<html>`.
+const ON_PAGE: &str = "html[data-on-background][data-on-background] { --color-text: var(--color-on-background); \
+    --color-muted: color-mix(in srgb, var(--color-on-background) 62%, var(--color-background)); \
+    --color-border: color-mix(in srgb, var(--color-on-background) 18%, var(--color-background)); \
+    --color-accent: color-mix(in srgb, var(--color-on-background) 8%, var(--color-background)); \
+    --color-subtle: color-mix(in srgb, var(--color-on-background) 8%, var(--color-background)); \
+    --color-secondary: color-mix(in srgb, var(--color-on-background) 8%, var(--color-background)); \
+    --color-on-secondary: var(--color-on-background); --color-surface: var(--color-background); }";
 const ON_DESTRUCTIVE: &str = "var(--color-on-destructive, #ffffff)";
 /// The message variants alerts and toasts share: name, colour and icon (the inside of
 /// a 24×24 stroked SVG, drawn by `notice_icon`).

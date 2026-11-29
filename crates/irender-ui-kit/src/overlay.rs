@@ -100,7 +100,7 @@ const DRAWER_PROPS: &[PropDef] = &[
 const DRAWER_SCRIPT: &str = include_str!("drawer.js");
 
 fn dialog_base() -> StyleBlock {
-    StyleBlock::from_pairs(&[
+    let b = StyleBlock::from_pairs(&[
         ("box-sizing", "border-box"),
         ("padding", pad!(24)),
         ("border", "var(--border-width, 1px) solid var(--color-border)"),
@@ -112,7 +112,8 @@ fn dialog_base() -> StyleBlock {
         ("overflow", "auto"),
     ])
     .nest("&[open]", StyleBlock::from_pairs(&[("display", "flex"), ("flex-direction", "column"), ("gap", gap!(16))]))
-    .nest("::backdrop", StyleBlock::from_pairs(&[("background", "rgb(0 0 0 / 0.5)")]))
+    .nest("::backdrop", StyleBlock::from_pairs(&[("background", "rgb(0 0 0 / 0.5)")]));
+    crate::on_background(b, "dialog")
 }
 
 static DIALOG: LazyLock<StyleBlock> = LazyLock::new(|| {
@@ -127,7 +128,7 @@ pub(crate) static SHEETS: LazyLock<[StyleBlock; 4]> = LazyLock::new(|| {
         for (k, v) in pairs {
             b = b.set(k, *v);
         }
-        b
+        crate::on_background(b, "sheet")
     };
     let tall = [("height", "100dvh"), ("width", "min(384px, 85vw)")];
     [
@@ -140,7 +141,7 @@ pub(crate) static SHEETS: LazyLock<[StyleBlock; 4]> = LazyLock::new(|| {
 /// The drawer: a sheet from the bottom with rounded top corners and a grab bar, that
 /// slides up and can be dragged down to close.
 static DRAWER: LazyLock<StyleBlock> = LazyLock::new(|| {
-    dialog_base()
+    crate::on_background(dialog_base(), "sheet")
         .set("--ui-bg", BG_SHEET)
         .set("background", BG_SHEET)
         .set("width", "min(100%, var(--drawer-width, 100%))")
@@ -392,7 +393,7 @@ const POPOVER_PROPS: &[PropDef] = &[
 ];
 
 pub(crate) fn popover_base() -> StyleBlock {
-    StyleBlock::from_pairs(&[
+    let b = StyleBlock::from_pairs(&[
         ("box-sizing", "border-box"),
         // The UA centres popovers with `inset: 0; margin: auto`; anchoring needs neither.
         ("inset", "auto"),
@@ -404,7 +405,8 @@ pub(crate) fn popover_base() -> StyleBlock {
         ("color", TEXT),
         ("font-family", "inherit"),
         ("box-shadow", "var(--elevation-popover, 0 6px 18px rgb(0 0 0 / 0.12))"),
-    ])
+    ]);
+    crate::on_background(b, "popover")
 }
 
 static POPOVER: LazyLock<StyleBlock> =
@@ -907,7 +909,7 @@ static CARD_TRIGGER: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest(":focus-visible", focus_ring())
 });
 static CARD_POP: LazyLock<StyleBlock> = LazyLock::new(|| {
-    StyleBlock::from_pairs(&[
+    let b = StyleBlock::from_pairs(&[
         ("box-sizing", "border-box"),
         ("position", "absolute"),
         ("z-index", "50"),
@@ -942,7 +944,8 @@ static CARD_POP: LazyLock<StyleBlock> = LazyLock::new(|| {
             ]),
             "bottom span-right",
         ),
-    )
+    );
+    crate::on_background(b, "popover")
 });
 
 impl Component for HoverCard {

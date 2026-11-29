@@ -180,6 +180,7 @@ static INLINE: LazyLock<StyleBlock> = LazyLock::new(|| {
         .set("border-radius", "var(--radius-control, var(--radius-md))")
         .set("--ui-bg", "var(--color-card, var(--color-surface))")
         .set("background", "var(--ui-bg)")
+        .nest("html[data-on-card] &", crate::on_colors("card"))
 });
 
 static PICKER: LazyLock<StyleBlock> = LazyLock::new(|| {
@@ -227,7 +228,7 @@ static PICKER: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-color-x][hidden]", pairs(&[("display", "none")]))
         .nest(
             "& [data-color-pop]",
-            pairs(&[
+            crate::on_background(pairs(&[
                 ("box-sizing", "border-box"),
                 ("inset", "auto"),
                 ("margin", concat!(gap!(6), " 0")),
@@ -239,7 +240,7 @@ static PICKER: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("color", TEXT),
                 ("box-shadow", "var(--elevation-popover, 0 6px 18px rgb(0 0 0 / 0.12))"),
                 ("position-try-fallbacks", "flip-block, flip-inline"),
-            ]),
+            ]), "popover"),
         )
 });
 

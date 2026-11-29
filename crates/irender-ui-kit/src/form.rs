@@ -95,7 +95,7 @@ static SUMMARY: LazyLock<StyleBlock> = LazyLock::new(|| {
 });
 
 static BAR: LazyLock<StyleBlock> = LazyLock::new(|| {
-    pairs(&[
+    crate::on_background(pairs(&[
         ("display", "flex"),
         ("flex-wrap", "wrap"),
         ("align-items", "center"),
@@ -108,7 +108,7 @@ static BAR: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("background", BG_CARD),
         ("color", TEXT),
         ("font-size", fs!(14)),
-    ])
+    ]), "card")
     .nest("&[hidden]", pairs(&[("display", "none")]))
     .nest("& [data-bar-text]", pairs(&[("display", "flex"), ("align-items", "center"), ("gap", gap!(8)), ("margin-inline-end", "auto"), ("font-weight", "var(--font-weight-medium, 500)")]))
     .nest("& [data-bar-text]::before", pairs(&[("content", "''"), ("width", "8px"), ("height", "8px"), ("border-radius", "50%"), ("background", "var(--color-warning, #d97706)")]))

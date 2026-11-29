@@ -202,7 +202,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("&[aria-busy=true] [data-ui-spinner]", pairs(&[("display", "block")]))
         .nest(
             "& [data-ui-menu]",
-            pairs(&[
+            crate::on_background(pairs(&[
                 ("box-sizing", "border-box"),
                 ("width", "anchor-size(width)"),
                 ("max-height", "300px"),
@@ -217,7 +217,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("color", TEXT),
                 ("font-size", fs!(14)),
                 ("box-shadow", "var(--elevation-popover, 0 6px 18px rgb(0 0 0 / 0.12))"),
-            ]),
+            ]), "popover"),
         )
         .nest(
             "& [role=option]",
