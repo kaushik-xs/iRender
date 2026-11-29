@@ -1933,6 +1933,44 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn tree_draws_big_trees_a_page_at_a_time() {
+    check(
+        "tree-big",
+        r##"
+state: { nodes: [], sel: null, on: [] }
+root: { type: ui-tree, attrs: { id: tr }, props: { nodes: "{{ nodes }}", bind: sel, checkable: true, bindChecked: on, counts: true, search: true } }
+"##,
+        r##"
+        // 600 at the top, 20 under each, 2 under those: 36,600 nodes.
+        const nodes = Array.from({ length: 600 }, (_, i) => ({ id: `n${i + 1}`, label: `Node ${i + 1}`, children: Array.from({ length: 20 }, (_, j) => ({ id: `n${i + 1}.${j + 1}`, label: `Part ${i + 1}.${j + 1}`, children: [{ id: `n${i + 1}.${j + 1}a`, label: "Left" }, { id: `n${i + 1}.${j + 1}b`, label: "Right" }] })) }));
+        const rows = () => $$("#tr [role=treeitem]").length, active = () => document.activeElement.getAttribute("data-tree-id");
+        let t = performance.now(); root.__irender.set("nodes", nodes); await wait(0); const drew = performance.now() - t;
+        log(rows(), $("#tr [data-tree-more]").textContent, $("#tr [data-tree-count]").textContent, drew < 1500);
+        // The keys reach Show more as a node; Enter shows the next 200, from the first of them.
+        $("#tr [role=treeitem]").focus(); key("End"); log(active()); key("Enter"); await wait(0);
+        log(rows(), active(), $("#tr [data-tree-more]").textContent);
+        // Opened, a node draws its children; checked, all under it are, at once.
+        $('#tr [data-tree-id="n1"]').focus(); key("ArrowRight"); await wait(0);
+        log(rows(), $$('#tr [data-tree-id="n1"] > ul > [role=treeitem]').length);
+        t = performance.now(); key(" "); await wait(0);
+        log(S().on.length, $('#tr [data-tree-id="n1"]').getAttribute("aria-checked"), performance.now() - t < 1500);
+        // A search finds what's under closed nodes, and opens the way to it.
+        type($("#tr [data-tree-search]"), "part 599.20"); await wait(0);
+        log($$("#tr [role=treeitem]").map((li) => li.getAttribute("data-tree-id")).join(","));
+"##,
+        &[
+            "201 Show 200 more (400 not shown) 60 true",
+            "\u{2026}more:",
+            "401 n201 Show 200 more (200 not shown)",
+            "421 20",
+            "61 true true",
+            "n599,n599.20",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn form_builder_shows_fields_when_and_checks_patterns() {
     let doc = r##"
 state:

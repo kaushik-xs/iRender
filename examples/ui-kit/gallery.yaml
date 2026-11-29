@@ -2343,6 +2343,11 @@ root:
                       children:
                         - { type: text, props: { value: "{{ folderNode ? folderNode.label : 'Nothing selected' }}" }, style: { font-weight: 600 } }
                         - { type: text, props: { value: "{{ folderNode && folderNode.children ? folderNode.children.length + ' items inside' : 'A file' }}" }, style: { display: block, color: $color.muted, font-size: 13 } }
+                - type: ui-text
+                  props: { variant: muted, text: "A big one: each folder's contents load when it opens (childrenUrl, from serve.py's api/tree), and Archive's 1,500 files show 200 at a time, with Show more after them. A closed folder's contents aren't drawn." }
+                - type: ui-card
+                  children:
+                    - { type: ui-tree, props: { nodes: [ { id: archive, label: Archive, icon: "📁", children: true }, { id: clients, label: Clients, icon: "📁", children: true }, { id: projects, label: Projects, icon: "📁", children: true } ], childrenUrl: api/tree, search: Find a loaded file…, label: Scanned documents, height: 360 } }
                 - { type: if, props: { when: "{{ api.tree.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.tree }}", as: c }

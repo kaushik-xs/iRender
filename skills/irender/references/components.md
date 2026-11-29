@@ -727,6 +727,7 @@ ui-tree: A tree of nodes to browse, select, check, search, add to, delete from a
   addLabel     any  The Add button's text (default `Add`)
   emptyText    any  Shown when there are no nodes (default `Nothing here yet.`)
   height       any  Most it grows to before it scrolls: a number (px) or CSS length
+  pageSize     number  A node's children (and the top nodes) shown at a time, with a Show more item after them (default 200)
   parts: tree
   children: no
 ui-file-upload: Files to attach: a drop zone, uploads with progress, the files as a grid or a list, a preview of images, PDFs, spreadsheets and text, and Download all as a zip. The files are kept in state under `bind`.

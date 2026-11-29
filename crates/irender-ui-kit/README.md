@@ -1007,6 +1007,8 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
 
 **Props.** `nodes` (required), `bindNodes`, `bind`, `bindNode`, `checkable`, `bindChecked`, `addable`, `bindParent`, `addLabel` (default `Add`), `deletable`, `movable`, `renamable`, `childrenUrl`, `icons`, `search` (`true` or a placeholder), `counts` (how many nodes are under each), `expanded`, `title` (a heading that also names it), `label` (its name without a title, default `Tree`), `emptyText`, `height` (most it grows to before it scrolls); part `tree`.
 
+**Big trees.** A closed node's children aren't drawn until it opens, and a node's children (or the top nodes) show `pageSize` at a time (default 200), with a Show more item after them: Enter, Space or a click shows the next ones, and the arrow keys reach it as they do a node. The selected node is always among those shown. Checking and `counts` are worked out once a draw, so tens of thousands of nodes stay quick; children too many to send at once come from `childrenUrl` as each node opens.
+
 ## File upload
 
 `ui-file-upload` takes files from a drop zone (or a click, or the keyboard), uploads them with their progress, shows them as a grid of cards or a list, previews them, and downloads them all as one zip. The block [`expense-01`](../../examples/blocks/expense-01.yaml) uses it for an expense claim's receipts.

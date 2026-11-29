@@ -3908,6 +3908,7 @@ fn tree_in_chrome() {
         box.value = "zzz"; box.dispatchEvent(new Event("input", { bubbles: true })); await wait(0);
         log("none", $("[data-tree-empty]").hidden, $("[data-tree-empty]").textContent);
         box.focus(); box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(0);
+        // The nodes drawn: those at the top and in the open ones (a closed node's aren't).
         log("cleared", box.value === "", $$("[role=treeitem]").length);
         // Add: a name box where the node will go; Enter adds it, Escape cancels.
         $("[data-tree-add-root]").click(); await wait(0);
@@ -3947,9 +3948,9 @@ fn tree_in_chrome() {
         log("dragged", tree(), events.at(-1));
         log("drag before", drag(li("munich"), li("in"), 0.1)); await wait(0);
         log("dragged", tree());
-        // Not into itself or below itself.
+        // Not into itself or below itself (Karnataka is under India, and open).
         const before = tree();
-        drag(li("in"), li("mumbai"), 0.5); await wait(0);
+        drag(li("in"), li("ka"), 0.5); await wait(0);
         log("own child", tree() === before);
         // By touch: held still, a row is picked up, then dropped into Germany, and back
         // before India.
@@ -4013,7 +4014,7 @@ fn tree_in_chrome() {
             "uncheck [\"mh\",\"mumbai\",\"pune\"] mixed false",
             "search Germany-|  München chen",
             "none false No matches.",
-            "cleared true 10",
+            "cleared true 6",
             // Add: a name box where the node will go; Enter adds it, Escape cancels.
             "add top null true New item's name",
             "added 4 Spain string true add {\"parent\":null,\"node\":\"Spain\"}",
@@ -9501,7 +9502,8 @@ fn tree_rename_icons_and_lazy_children_in_chrome() {
         log("box", box.value, box.getAttribute("aria-label"), document.activeElement === box);
         box.value = "main2.rs"; await key(box, "Enter");
         log("renamed", renamed, S().files[1].children[0].label, document.activeElement === li("main"), "|", await said());
-        // A double click on the name; Escape leaves it.
+        // A double click on the name (in Docs, opened first); Escape leaves it.
+        li("docs").focus(); await key(li("docs"), "ArrowRight");
         li("a").querySelector("[data-tree-label]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
         $("[data-tree-rename]").value = "nope"; await key($("[data-tree-rename]"), "Escape");
         log("escaped", li("a").textContent, renamed);

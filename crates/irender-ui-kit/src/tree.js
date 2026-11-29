@@ -9,6 +9,8 @@
 //   new id, Escape cancels. Without it, Add only reports the parent, for the host;
 // - renaming in place (F2, a double click on the name), with `renamable`;
 // - children loaded from `childrenUrl` when a node with `children: true` first opens;
+// - big trees: a closed node's children aren't drawn, and a long list of siblings shows
+//   `pageSize` (200) at a time, with a "Show more" item after them;
 // - moving, by dragging (onto a node: into it; near its top or bottom edge: before or
 //   after it) or with Alt and the arrows (up, down; right: into the node above; left:
 //   out to after its parent).
@@ -132,26 +134,52 @@
     if (html !== undefined) e.innerHTML = html;
     return e;
   };
+  // How many of a node's children are shown (`""` for the top), past `pageSize`.
+  const PAGE = Math.max(1, cfg.pageSize ?? 200);
+  const limits = new Map(), drawn = new Map();
+  // The id of a list's "Show more" item; no node's id begins so (one with an ellipsis would).
+  const MORE = "\u2026more:";
   function draw() {
     const nodes = roots();
     reindex(nodes);
+    drawn.clear();
     const sel = selected(), on = checked(), q = query(), show = matching(q);
-    if (focusId && !index.has(focusId)) focusId = null;
+    if (focusId && !index.has(focusId) && !focusId.startsWith(MORE)) focusId = null;
     const stop = focusId ?? (sel && index.has(sel) ? sel : null);
+    // Once a draw: a node's check state and how many are under it.
+    const states = new Map(), counts = new Map();
+    const stateOf = (id) => {
+      if (!states.has(id)) {
+        const k = kids(index.get(id)?.node).map(idOf).filter((x) => x !== null);
+        const s = k.map(stateOf);
+        states.set(id, !k.length ? (on.has(id) ? "true" : "false") : s.every((x) => x === "true") ? "true" : on.has(id) || s.some((x) => x !== "false") ? "mixed" : "false");
+      }
+      return states.get(id);
+    };
+    const countOf = (n) => {
+      const id = idOf(n);
+      if (!counts.has(id)) counts.set(id, kids(n).reduce((a, c) => a + (idOf(c) !== null ? 1 + countOf(c) : 0), 0));
+      return counts.get(id);
+    };
     let first = true;
-    const items = (list, depth) => {
-      const shown = list.filter((n) => idOf(n) !== null && (!show || show.has(idOf(n))));
-      return shown.map((n, i) => {
+    const items = (list, depth, parent = "") => {
+      const all = list.filter((n) => idOf(n) !== null && (!show || show.has(idOf(n))));
+      // The node with focus (or the selected one) is always among those shown.
+      const at = stop ? all.findIndex((n) => idOf(n) === stop || path(stop).includes(idOf(n))) : -1;
+      const limit = Math.max(limits.get(parent) ?? PAGE, at >= 0 ? Math.ceil((at + 1) / PAGE) * PAGE : 0);
+      const shown = all.slice(0, limit);
+      drawn.set(parent, { all, shown: shown.length });
+      const out = shown.map((n, i) => {
         const id = idOf(n), label = labelOf(n), k = kids(n).filter((c) => idOf(c) !== null && (!show || show.has(idOf(c))));
         const isOpen = (k.length > 0 || (lazy(n) && loading.has(id))) && (open.has(id) || !!show);
         const li = make("li", {
-          role: "treeitem", "data-tree-id": id, "aria-level": depth + 1, "aria-setsize": shown.length, "aria-posinset": i + 1,
+          role: "treeitem", "data-tree-id": id, "aria-level": depth + 1, "aria-setsize": all.length, "aria-posinset": i + 1,
           "aria-selected": id === sel ? "true" : "false", tabindex: (stop ? id === stop : first) ? 0 : -1,
         });
         first = false;
         if (hasKids(n)) li.setAttribute("aria-expanded", isOpen ? "true" : "false");
         if (loading.has(id)) li.setAttribute("aria-busy", "true");
-        if (cfg.checkable) li.setAttribute("aria-checked", state(id, on));
+        if (cfg.checkable) li.setAttribute("aria-checked", stateOf(id));
         const row = make("div", { "data-tree-row": "", style: `--depth: ${depth}` });
         if (cfg.movable && !q) row.draggable = true;
         row.append(make("span", { "data-tree-twisty": "", "aria-hidden": "true", ...(loading.has(id) ? { "data-loading": "" } : {}) }, hasKids(n) ? svg.chevron : ""));
@@ -174,7 +202,7 @@
         row.append(text);
         if (cfg.counts && kids(n).length) {
           const c = make("span", { "data-tree-count": "", "aria-hidden": "true" });
-          c.textContent = under(id).length;
+          c.textContent = countOf(n);
           row.append(c);
         }
         if (cfg.addable || cfg.deletable) {
@@ -184,17 +212,30 @@
           row.append(a);
         }
         li.append(row);
-        if (k.length) {
+        // A closed node's children aren't drawn: they are when it opens.
+        if (k.length && isOpen) {
           const g = make("ul", { role: "group" });
-          g.hidden = !isOpen;
-          g.append(...items(kids(n), depth + 1));
+          g.append(...items(kids(n), depth + 1, id));
           li.append(g);
         }
         return li;
       });
+      if (all.length > shown.length) {
+        const left = all.length - shown.length, li = make("li", { role: "treeitem", "data-tree-id": MORE + parent, "data-tree-more": parent, "aria-level": depth + 1, tabindex: stop === MORE + parent ? 0 : -1 });
+        const row = make("div", { "data-tree-row": "", style: `--depth: ${depth}` });
+        row.append(make("span", { "data-tree-twisty": "", "aria-hidden": "true" }));
+        const text = make("span", { "data-tree-label": "" });
+        text.textContent = L("Show {n} more ({left} not shown)", { n: Math.min(PAGE, left), left });
+        row.append(text);
+        li.append(row);
+        out.push(li);
+      }
+      return out;
     };
     const hadFocus = el.contains(document.activeElement) && document.activeElement.matches("[role=treeitem]");
     list.replaceChildren(...items(nodes, 0));
+    // One stop in the tab order, even when the one it would be isn't drawn.
+    if (!list.querySelector("[role=treeitem][tabindex='0']")) list.querySelector("[role=treeitem]")?.setAttribute("tabindex", "0");
     if (editing) {
       // The name box, last among the parent's children.
       const depth = editing.parent === null ? 0 : index.get(editing.parent).depth + 1;
@@ -243,6 +284,16 @@
   }
 
   // ---- actions
+  // The next `pageSize` of a node's children, focus on the first of them.
+  function more(parent) {
+    const was = drawn.get(parent);
+    if (!was) return;
+    limits.set(parent, was.shown + PAGE);
+    focusId = idOf(was.all[was.shown]) ?? focusId;
+    draw();
+    focus(focusId);
+    say(L("{n} more shown", { n: Math.min(PAGE, was.all.length - was.shown) }));
+  }
   function select(id) {
     localSel = id;
     if (cfg.bind) api.set(cfg.bind, index.get(id) ? index.get(id).node.id : id);
@@ -441,6 +492,8 @@
     if (t.closest("[data-tree-uncheck]")) return setChecked([]);
     const id = idAt(t);
     if (!id || !list.contains(t) || t.closest("[data-tree-new]")) return;
+    const m = t.closest("[data-tree-more]");
+    if (m) return more(m.getAttribute("data-tree-more"));
     if (t.closest("[data-tree-add]")) return add(id);
     if (t.closest("[data-tree-delete]")) return (focusId = id), remove([id]);
     focusId = id;
@@ -478,6 +531,16 @@
     const id = li.getAttribute("data-tree-id"), at = index.get(id);
     const rows = visible(), i = rows.indexOf(li);
     const go = (to) => to && (e.preventDefault(), focus(to.getAttribute("data-tree-id")));
+    // "Show more": moved through as a node, and taken with Enter or Space.
+    if (li.hasAttribute("data-tree-more")) {
+      const k = side(e.key);
+      if (k === "ArrowDown") return go(rows[i + 1]);
+      if (k === "ArrowUp") return go(rows[i - 1]);
+      if (k === "Home") return go(rows[0]);
+      if (k === "End") return go(rows.at(-1));
+      if (k === "Enter" || k === " ") return e.preventDefault(), more(li.getAttribute("data-tree-more"));
+      return;
+    }
     const hasKids = li.hasAttribute("aria-expanded"), isOpen = li.getAttribute("aria-expanded") === "true";
     if (e.altKey && cfg.movable && !query()) {
       const siblings = at.parent === null ? roots() : kids(index.get(at.parent).node);
@@ -584,7 +647,7 @@
   const dropOn = (target) => {
     const li = target?.closest?.("[role=treeitem]");
     const id = li && list.contains(li) ? idAt(li) : null;
-    return id && id !== dragId && !path(id).includes(dragId) ? li : null;
+    return id && index.has(id) && id !== dragId && !path(id).includes(dragId) ? li : null;
   };
   // Drops the dragged node at height `y` on `li`: before it, after it or inside it.
   function dropAt(li, y) {

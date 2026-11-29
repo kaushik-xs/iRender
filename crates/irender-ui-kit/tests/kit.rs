@@ -1853,7 +1853,18 @@ fn tree_draws_the_starting_nodes() {
     assert!(body.contains("<span data-tree-checked>1 selected</span>"), "{body}");
 
     let closed = plain(&render(json!({ "type": "ui-tree", "props": { "nodes": [{ "id": "x", "label": "X", "children": [{ "id": "y", "label": "Y" }] }], "expanded": 0 } })));
-    assert!(closed.contains(r#"aria-expanded="false""#) && closed.contains(r#"<ul role="group" hidden>"#), "{closed}");
+    // A closed node's children aren't drawn: they are when it opens.
+    assert!(closed.contains(r#"aria-expanded="false""#) && !closed.contains(r#"<ul role="group""#), "{closed}");
+    // Big lists: 200 at a time, with Show more after them, as many more as it takes to
+    // show the selected node.
+    let many: Vec<Json> = (1..=450).map(|i| json!({ "id": format!("n{i}"), "label": format!("Node {i}"), "children": [{ "id": format!("n{i}a"), "label": "Inside" }] })).collect();
+    let big = |sel: Json| plain(&render_with(json!({ "type": "ui-tree", "props": { "nodes": many, "bind": "sel" } }), json!({ "sel": sel }), json!({})).unwrap().body);
+    let first = big(Json::Null);
+    assert_eq!(first.matches(r#"role="treeitem""#).count(), 201, "{first}");
+    assert!(first.contains(r#"aria-setsize="450" aria-posinset="200""#) && !first.contains(r#"data-tree-id="n201""#), "{first}");
+    assert!(first.contains("data-tree-id=\"\u{2026}more:\" data-tree-more=\"\" aria-level=\"1\" tabindex=\"-1\">") && first.contains("Show 200 more (250 not shown)"), "{first}");
+    let deep = big(json!("n310a"));
+    assert!(deep.contains(r#"data-tree-id="n310a""#) && deep.contains("Show 50 more (50 not shown)") && !deep.contains(r#"data-tree-id="n401""#), "{deep}");
     let all = plain(&render(json!({ "type": "ui-tree", "props": { "nodes": [{ "id": "x", "label": "X", "children": [{ "id": "y", "label": "Y" }] }], "expanded": true } })));
     assert!(all.contains(r#"aria-expanded="true""#), "{all}");
     let empty = plain(&render(json!({ "type": "ui-tree", "props": { "nodes": [], "emptyText": "No locations" } })));

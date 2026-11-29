@@ -892,6 +892,7 @@ ui-tree: A tree of nodes to browse, select, check, search, add to, delete from a
   addLabel     any  The Add button's text (default `Add`)
   emptyText    any  Shown when there are no nodes (default `Nothing here yet.`)
   height       any  Most it grows to before it scrolls: a number (px) or CSS length
+  pageSize     number  A node's children (and the top nodes) shown at a time, with a Show more item after them (default 200)
   parts: tree
   children: no
 ui-file-upload: Files to attach: a drop zone, uploads with progress, the files as a grid or a list, a preview of images, PDFs, spreadsheets and text, and Download all as a zip. The files are kept in state under `bind`.
@@ -4199,6 +4200,8 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
 **Keyboard and screen readers.** The tree follows the ARIA tree pattern: one tab stop; Up, Down, Home and End move; Right opens a node or steps into it, Left closes it or steps out; `*` opens a node's siblings; Enter selects and Space checks (or selects). The row buttons are left out of the tab order, since Delete, the Add button and Alt+arrows do the same. Moves, additions and deletions are announced.
 
 **Props.** `nodes` (required), `bindNodes`, `bind`, `bindNode`, `checkable`, `bindChecked`, `addable`, `bindParent`, `addLabel` (default `Add`), `deletable`, `movable`, `renamable`, `childrenUrl`, `icons`, `search` (`true` or a placeholder), `counts` (how many nodes are under each), `expanded`, `title` (a heading that also names it), `label` (its name without a title, default `Tree`), `emptyText`, `height` (most it grows to before it scrolls); part `tree`.
+
+**Big trees.** A closed node's children aren't drawn until it opens, and a node's children (or the top nodes) show `pageSize` at a time (default 200), with a Show more item after them: Enter, Space or a click shows the next ones, and the arrow keys reach it as they do a node. The selected node is always among those shown. Checking and `counts` are worked out once a draw, so tens of thousands of nodes stay quick; children too many to send at once come from `childrenUrl` as each node opens.
 
 ## File upload
 

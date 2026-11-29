@@ -44,6 +44,8 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 query as api/shipments (offset, limit, sort, q, filters, facets). Each names
                 its requester and assignee (`requesterId`, `assigneeId`: api/people) and
                 its account (`accountId`: api/accounts) by id only.
+  api/tree      JSON: a tree's children, `?parent=<id>`, for ui-tree's `childrenUrl`: folders
+                of folders, and Archive with 1,500 files in it.
   api/people    JSON: people by id, many at a time (`?ids=u-01,u-02`, a list) after 600 ms,
                 or one (`api/people/u-01`); an unknown id is left out, or 404.
   api/people/<id>/verify  POST: marks the person's email verified (block data-table-09).
@@ -564,6 +566,13 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(bottling())
         if path.endswith("/api/twin/coldstore"):
             return self.send_json(coldstore())
+        if path.endswith("/api/tree"):
+            parent = self.query().get("parent", "")
+            if parent == "archive":
+                return self.send_json([{"id": f"archive/{i}", "label": f"scan-{i:04d}.pdf", "icon": "📄"} for i in range(1, 1501)])
+            depth = parent.count("/") + 1
+            kids = [{"id": f"{parent}/{n}", "label": n, "icon": "📁", "children": True} for n in ("2024", "2025", "2026")] if depth < 3 else []
+            return self.send_json(kids + [{"id": f"{parent}/notes.txt", "label": "notes.txt", "icon": "📄"}])
         if path.endswith("/api/available"):
             from urllib.parse import parse_qsl
             query = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))

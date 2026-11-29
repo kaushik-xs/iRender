@@ -46,6 +46,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new("addLabel", PropKind::Any, "The Add button's text (default `Add`)"),
     PropDef::new("emptyText", PropKind::Any, "Shown when there are no nodes (default `Nothing here yet.`)"),
     PropDef::new("height", PropKind::Any, "Most it grows to before it scrolls: a number (px) or CSS length"),
+    PropDef::new("pageSize", PropKind::Number, "A node's children (and the top nodes) shown at a time, with a Show more item after them (default 200)"),
 ];
 
 fn pairs(p: &[(&str, &str)]) -> StyleBlock {
@@ -180,8 +181,11 @@ struct Draw<'a> {
     counts: bool,
     lazy: bool,
     selected: Option<String>,
+    // The selected node and those above it: always among the children shown.
+    path: &'a HashSet<String>,
     checked: HashSet<String>,
     open: &'a dyn Fn(&str, usize) -> bool,
+    page: usize,
 }
 
 /// The icon names the nodes use, once each, in order.
@@ -239,8 +243,11 @@ fn ancestors(nodes: &[Json], id: &str) -> Option<Vec<String>> {
     None
 }
 
-fn items(cx: &mut RenderCx<'_>, node: &Node, nodes: &[Json], depth: usize, d: &Draw<'_>, first: &mut bool) -> Result<(), RenderError> {
-    for (i, n) in nodes.iter().enumerate() {
+fn items(cx: &mut RenderCx<'_>, node: &Node, nodes: &[Json], depth: usize, d: &Draw<'_>, first: &mut bool, parent: &str) -> Result<(), RenderError> {
+    // `page` at a time, as many more as it takes to show the selected node.
+    let at = nodes.iter().position(|n| id_of(n).is_some_and(|i| d.selected.as_deref() == Some(i.as_str()) || d.path.contains(&i)));
+    let limit = d.page.max(at.map_or(0, |a| (a / d.page + 1) * d.page));
+    for (i, n) in nodes.iter().enumerate().take(limit) {
         let Some(id) = id_of(n) else { continue };
         let label = label_of(n);
         let kids = children_of(n);
@@ -321,16 +328,33 @@ fn items(cx: &mut RenderCx<'_>, node: &Node, nodes: &[Json], depth: usize, d: &D
             cx.close("span");
         }
         cx.close("div");
-        if !kids.is_empty() {
+        // A closed node's children are drawn when it opens.
+        if open {
             let mut group = Element::new("ul");
             group.attr("role", "group");
-            if !open {
-                group.attr("hidden", true);
-            }
             cx.open(&group, node)?;
-            items(cx, node, kids, depth + 1, d, first)?;
+            items(cx, node, kids, depth + 1, d, first, &id)?;
             cx.close("ul");
         }
+        cx.close("li");
+    }
+    if nodes.len() > limit {
+        let left = nodes.len() - limit;
+        let mut li = Element::new("li");
+        li.attr("role", "treeitem").attr("data-tree-id", format!("\u{2026}more:{parent}")).attr("data-tree-more", parent.to_string()).attr("aria-level", lit(depth + 1)).attr("tabindex", lit(-1));
+        cx.open(&li, node)?;
+        let mut row = Element::new("div");
+        row.attr("data-tree-row", true).base_style(StyleBlock::new().set("--depth", depth.to_string()));
+        cx.open(&row, node)?;
+        let mut twisty = Element::new("span");
+        twisty.attr("data-tree-twisty", true).attr("aria-hidden", "true");
+        cx.open(&twisty, node)?;
+        cx.close("span");
+        let mut l = Element::new("span");
+        l.attr("data-tree-label", true).text(lit(cx.label_with("Show {n} more ({left} not shown)", &[("n", &d.page.min(left).to_string()), ("left", &left.to_string())])));
+        cx.open(&l, node)?;
+        cx.close("span");
+        cx.close("div");
         cx.close("li");
     }
     Ok(())
@@ -368,6 +392,7 @@ impl Component for Tree {
             Some(_) => return Err(RenderError::new(node, "`nodes` must be a list of `{ id, label, children }`")),
         };
         let expanded = cx.prop(node, "expanded").unwrap_or(Json::Null);
+        let page = cx.prop(node, "pageSize").filter(|v| !v.is_null()).map_or(200.0, |v| expr::to_num(&v)).clamp(1.0, 100_000.0) as usize;
         let selected = bind.as_ref().map(|k| cx.lookup(std::slice::from_ref(k))).filter(|v| !v.is_null()).map(|v| expr::stringify(&v));
         let checked: HashSet<String> = match bind_checked.as_ref().map(|k| cx.lookup(std::slice::from_ref(k))) {
             Some(Json::Array(ids)) => ids.iter().map(expr::stringify).collect(),
@@ -403,7 +428,7 @@ impl Component for Tree {
             "nodes": dynamic(cx, node, "nodes", node.prop("nodes").expect("required"))?,
             "bind": bind, "bindChecked": bind_checked, "bindNodes": bind_nodes, "bindParent": bind_parent, "bindNode": bind_node,
             "checkable": checkable, "addable": addable, "deletable": deletable, "movable": movable, "counts": counts,
-            "renamable": renamable, "childrenUrl": children_url, "expanded": expanded,
+            "renamable": renamable, "childrenUrl": children_url, "expanded": expanded, "pageSize": page,
         });
         let mut root = cx.element("div", node);
         root.base_style_ref(&ROOT).behavior("ui-tree", config);
@@ -482,8 +507,8 @@ impl Component for Tree {
             ul.attr("hidden", true);
         }
         cx.open(&ul, node)?;
-        let draw = Draw { checkable, addable, deletable, movable, counts, lazy: children_url.is_some(), selected, checked, open: &open };
-        items(cx, node, &nodes, 0, &draw, &mut true)?;
+        let draw = Draw { checkable, addable, deletable, movable, counts, lazy: children_url.is_some(), selected, path: &path, checked, open: &open, page };
+        items(cx, node, &nodes, 0, &draw, &mut true, "")?;
         cx.close("ul");
 
         // The icon kit's drawing of each icon name the nodes use, for the script to copy
