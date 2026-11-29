@@ -87,7 +87,7 @@ fn button_variants_parts_and_defaults() {
 
     let page = render(json!({ "type": "button", "props": { "type": "submit", "disabled": true }, "children": [{ "type": "text", "props": { "value": "Go" } }] }));
     assert_eq!(strip_classes(&page.body), r#"<button type="submit" disabled><span>Go</span></button>"#);
-    assert!(page.css.contains("background: var(--color-primary);"), "primary is the default");
+    assert!(page.css.contains("background: var(--gradient-primary, var(--color-primary));"), "primary is the default, or the theme's gradient");
 }
 
 #[test]

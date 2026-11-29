@@ -10,13 +10,14 @@
   const KEY = "irender-theme";
   const OPTIONS = "irender-theme-options";
   // Custom colours (`ui-theme-colors`): a primary and a second brand colour, each with
-  // an optional gradient end (`primary-to`), and backgrounds, as hex. They apply while
+  // an optional gradient end (`primary-to`) and the gradients' `angle`, and backgrounds, as hex. They apply while
   // the palette's or the chart colours' `custom` choice is picked. A background is
   // kept per mode: `card` in light mode, `card-dark` in dark.
   const CUSTOM = "irender-theme-custom";
   const BACKGROUNDS = ["background", "card", "popover", "dialog", "sheet", "sidebar"];
   const DARK = matchMedia("(prefers-color-scheme: dark)");
   const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+  const ANGLE = /^(?:[0-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9])$/;
   const SCHEME = /\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/gi;
   // Conditions that always and never match, to stand in for the scheme in a query.
   const YES = "(min-width: 0px)", NO = "(max-width: -1px)";
@@ -84,8 +85,9 @@
     custom() {
       return storedCustom();
     },
+    // The gradients' direction is `angle`, in degrees (0 up, 90 right; default 135).
     setCustom(name, value) {
-      if (value != null && !HEX.test(value)) return false;
+      if (value != null && !(name === "angle" ? ANGLE.test(value) : HEX.test(value))) return false;
       const all = storedCustom();
       if (value == null) delete all[name];
       else all[name] = value.toLowerCase();
@@ -142,9 +144,10 @@
     set("--color-primary-hover", palette && primary && `color-mix(in srgb, ${primary} 85%, black)`);
     set("--color-ring", palette && primary);
     set("--color-brand-2", palette && second);
-    // A gradient from the colour (or the theme's) to its end, darker on hover.
+    // A gradient from the colour (or the theme's) to its end, darker on hover, at `angle`.
     const darker = (x) => `color-mix(in srgb, ${x} 85%, black)`;
-    const gradient = (from, to, shade = (x) => x) => `linear-gradient(135deg, ${shade(from)}, ${shade(to)})`;
+    const angle = ANGLE.test(c.angle || "") ? c.angle : "135";
+    const gradient = (from, to, shade = (x) => x) => `linear-gradient(${angle}deg, ${shade(from)}, ${shade(to)})`;
     const primaryTo = hex("primary-to");
     const secondTo = hex("brand-2-to");
     const from = primary || "var(--color-primary)";

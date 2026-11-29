@@ -9,6 +9,7 @@
   const theme = window.__irenderTheme;
   const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
   const long = (h) => (h.length === 4 ? h.replace(/[0-9a-f]/gi, (d) => d + d) : h).toLowerCase();
+  const angle = el.querySelector("[data-angle]");
   const rows = [...el.querySelectorAll("[data-color]")].map((row) => {
     const [pick, text] = row.querySelectorAll("input");
     return { name: row.dataset.color, probe: row.dataset.probe, perMode: row.hasAttribute("data-per-mode"), pick, text };
@@ -39,6 +40,7 @@
       if (v) r.pick.value = long(v);
       r.text.removeAttribute("aria-invalid");
     }
+    if (angle) angle.value = custom.angle || "135";
     const mode = el.querySelector("[data-mode]");
     if (mode) mode.textContent = window.__irender.label(theme.scheme() === "dark" ? "dark mode" : "light mode");
   };
@@ -67,6 +69,8 @@
     });
     r.text.addEventListener("blur", show);
   }
+  // The gradients' direction; the default (135°, to the bottom right) stores nothing.
+  angle?.addEventListener("change", () => theme.setCustom("angle", angle.value === "135" ? null : angle.value));
   el.querySelector("[data-reset]")?.addEventListener("click", () => {
     for (const name of Object.keys(theme.custom())) theme.setCustom(name, null);
     if (theme.option(option) === "custom") theme.setOption(option, null);

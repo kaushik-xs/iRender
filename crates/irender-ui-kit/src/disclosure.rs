@@ -650,11 +650,18 @@ impl Component for ThemeOption {
                 .attr("data-choice", key.as_str())
                 .attr("aria-pressed", if *key == option.default { "true" } else { "false" });
             cx.open(&button, node)?;
-            // A choice that doesn't set a token shows the base value (the default's).
-            let colors: Vec<String> = swatch
+            // A choice that doesn't set a token shows the base value (the default's), and
+            // in dark mode its dark one, or the theme's.
+            let default = *key == option.default;
+            let theme = cx.theme();
+            let dark = |t: &String| {
+                c.modes.get("dark").and_then(|m| m.get(t)).or_else(|| default.then(|| theme.modes().get("dark").and_then(|m| m.get(t))).flatten()).cloned()
+            };
+            let colors: Vec<(String, Option<String>)> = swatch
                 .iter()
                 .filter_map(|t| {
-                    c.tokens.get(t).cloned().or_else(|| (*key == option.default).then(|| cx.theme().tokens().get(t).cloned()).flatten())
+                    let light = c.tokens.get(t).cloned().or_else(|| default.then(|| theme.tokens().get(t).cloned()).flatten())?;
+                    Some((light, dark(t)))
                 })
                 .collect();
             if colors.is_empty() && key == "custom" && !swatch.is_empty() {
@@ -666,11 +673,18 @@ impl Component for ThemeOption {
                 let mut dots = Element::new("span");
                 dots.base_style_ref(&SWATCHES).attr("aria-hidden", "true");
                 cx.open(&dots, node)?;
-                for color in colors {
+                for (color, dark) in colors {
                     let mut dot = Element::new("span");
                     let mut fill = StyleBlock::new();
                     if let Some(v) = cx.style_value(node, "background", &lit(color))? {
                         fill.push("background", v);
+                    }
+                    if let Some(d) = dark
+                        && let Some(v) = cx.style_value(node, "background", &lit(d))?
+                    {
+                        let mut night = StyleBlock::new();
+                        night.push("background", v);
+                        fill = fill.nest("@media (prefers-color-scheme: dark)", night);
                     }
                     dot.base_style_ref(&SWATCH).base_style(fill);
                     cx.open(&dot, node)?;
@@ -805,6 +819,32 @@ fn color_row(cx: &mut RenderCx<'_>, node: &Node, c: &CustomColor, base: Option<&
     Ok(())
 }
 
+/// The gradients' direction, one of the eight around (135°, to the bottom right, by default).
+fn angle_row(cx: &mut RenderCx<'_>, node: &Node) -> Result<(), RenderError> {
+    const ANGLES: [(&str, &str); 8] =
+        [("0", "↑ 0°"), ("45", "↗ 45°"), ("90", "→ 90°"), ("135", "↘ 135°"), ("180", "↓ 180°"), ("225", "↙ 225°"), ("270", "← 270°"), ("315", "↖ 315°")];
+    let label = cx.label("Gradient direction");
+    let mut row = Element::new("label");
+    row.base_style_ref(&COLORS_ROW);
+    cx.open(&row, node)?;
+    cx.text(&label);
+    let mut select = Element::new("select");
+    select.base_style_ref(&HEX_INPUT).attr("data-angle", true);
+    cx.open(&select, node)?;
+    for (value, text) in ANGLES {
+        let mut option = Element::new("option");
+        option.attr("value", value).text(lit(text));
+        if value == "135" {
+            option.attr("selected", true);
+        }
+        cx.open(&option, node)?;
+        cx.close("option");
+    }
+    cx.close("select");
+    cx.close("label");
+    Ok(())
+}
+
 impl Component for ThemeColors {
     fn name(&self) -> &'static str {
         "ui-theme-colors"
@@ -837,6 +877,9 @@ impl Component for ThemeColors {
                 // A gradient end's picker opens on its colour.
                 color_row(cx, node, &GRADIENT_ENDS[i], Some(c), false)?;
             }
+        }
+        if gradients {
+            angle_row(cx, node)?;
         }
         if backgrounds {
             let mut heading = Element::new("div");

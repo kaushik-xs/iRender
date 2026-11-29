@@ -691,6 +691,9 @@ fn theme_option_lists_its_choices_with_swatches() {
     assert!(page.css.contains("background: #18181b;"), "zinc's swatch");
     assert!(body.contains(r#"<button type="button" data-choice="rose" aria-pressed="false"><span aria-hidden="true"><span></span></span>Rose</button>"#), "{body}");
     assert!(page.css.contains("background: #e11d48;"), "rose's swatch");
+    // In dark mode a swatch shows the dark colour: the choice's, or the theme's for the default.
+    let dark = |c: &str| page.css.split("@media (prefers-color-scheme: dark)").skip(1).any(|r| r[..r.find('}').unwrap_or(r.len())].contains(&format!("background: {c};")));
+    assert!(dark("#3b82f6") && dark("#fafafa") && dark("#f8fafc"), "dark swatches\n{}", page.css);
     // The kit's options are in the theme CSS, each with its dark colours.
     assert!(page.css.contains(r#":root[data-theme-palette="rose"], [data-theme-palette="rose"] {"#) && page.css.contains(r#":root[data-theme-density="compact"], [data-theme-density="compact"] {"#));
     let err = render_with(json!({ "type": "ui-theme-option", "props": { "option": "nope" } }), json!({}), json!({})).unwrap_err();

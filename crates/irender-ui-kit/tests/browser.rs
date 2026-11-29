@@ -1655,7 +1655,8 @@ fn custom_backgrounds_and_gradients_in_chrome() {
         "root": { "type": "stack", "children": [
             { "type": "ui-theme-colors" },
             { "type": "ui-card", "attrs": { "id": "card" }, "children": [{ "type": "text", "props": { "value": "Card" } }] },
-            { "type": "ui-button", "props": { "label": "Main" }, "attrs": { "id": "main" } } ] } });
+            { "type": "ui-button", "props": { "label": "Main" }, "attrs": { "id": "main" } },
+            { "type": "button", "props": { "label": "Built-in" }, "attrs": { "id": "builtin" } } ] } });
     let mut engine = Engine::new();
     irender_ui_kit::register(&mut engine.registry);
     let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
@@ -1667,7 +1668,7 @@ fn custom_backgrounds_and_gradients_in_chrome() {
       const tick = () => new Promise((r) => setTimeout(r, 50));
       const theme = window.__irenderTheme;
       const css = (el, prop) => getComputedStyle(el)[prop];
-      const card = document.getElementById("card"), main = document.getElementById("main");
+      const card = document.getElementById("card"), main = document.getElementById("main"), builtin = document.getElementById("builtin");
       const row = (n) => document.querySelector(`[data-color="${n}"]`).querySelectorAll("input");
       const type = async (n, val) => { const t = row(n)[1]; t.value = val; t.dispatchEvent(new Event("input", { bubbles: true })); await tick(); };
       const mode = () => document.querySelector("[data-mode]").textContent;
@@ -1689,6 +1690,13 @@ fn custom_backgrounds_and_gradients_in_chrome() {
       out.push(`stored ${stored.card} ${stored["card-dark"]} ${stored.background}`);
       await type("primary-to", "#ec4899");
       out.push(`gradient ${css(main, "backgroundImage").startsWith("linear-gradient(135deg, rgb(24, 24, 27), rgb(236, 72, 153))")} on ${css(main, "color")}`);
+      // The built-in button takes it too, and the direction is picked.
+      out.push(`built-in ${css(builtin, "backgroundImage").startsWith("linear-gradient(135deg")}`);
+      const angle = document.querySelector("[data-angle]");
+      angle.value = "90"; angle.dispatchEvent(new Event("change", { bubbles: true })); await tick();
+      out.push(`angle ${css(main, "backgroundImage").startsWith("linear-gradient(90deg")} stored ${theme.custom().angle}`);
+      angle.value = "135"; angle.dispatchEvent(new Event("change", { bubbles: true })); await tick();
+      out.push(`angle default ${theme.custom().angle ?? "none"}`);
       await type("primary-to", "");
       out.push(`cleared ${css(main, "backgroundImage")} ${css(main, "backgroundColor")} ${row("primary-to")[1].value === ""}`);
       const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
@@ -1712,6 +1720,9 @@ fn custom_backgrounds_and_gradients_in_chrome() {
             "stored #fef3c7 #1e293b #f4f4f5",
             // The text is light, for the gradient from zinc to pink as a whole.
             "gradient true on rgb(250, 250, 250)",
+            "built-in true",
+            "angle true stored 90",
+            "angle default none",
             "cleared none rgb(24, 24, 27) true",
         ],
         "\n{result}"

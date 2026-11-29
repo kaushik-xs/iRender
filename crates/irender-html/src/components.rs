@@ -179,9 +179,10 @@ fn button_variant(variant: &str) -> StyleBlock {
             &[("background", "transparent"), ("color", "var(--color-primary)")],
             &[("background", "color-mix(in srgb, var(--color-primary) 10%, transparent)")],
         ),
+        // The theme's `gradient.primary` when it has one, as the kit's buttons.
         _ => (
-            &[("background", "var(--color-primary)"), ("color", "var(--color-on-primary)")],
-            &[("background", "var(--color-primary-hover)")],
+            &[("background", "var(--gradient-primary, var(--color-primary))"), ("color", "var(--color-on-primary)")],
+            &[("background", "var(--gradient-primary-hover, var(--color-primary-hover))")],
         ),
     };
     StyleBlock::from_pairs(rest).nest(":hover:not(:disabled)", StyleBlock::from_pairs(hover))
