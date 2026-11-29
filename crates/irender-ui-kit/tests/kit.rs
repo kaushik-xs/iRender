@@ -1100,18 +1100,22 @@ fn message_ui_renders_into_html_and_shows_only_when_trusted() {
     // The message shows it in trusted documents only: markup can do what a script can.
     let message = json!({ "type": "ui-message", "props": { "content": "x", "html": "<b>hi</b>" } });
     let body = plain(&render(message.clone()));
-    assert!(body.contains(r#"<div data-ui="" data-html="&lt;b&gt;hi&lt;/b&gt;" data-i-x="ui-message-html""#), "{body}");
+    // The markup goes to the behaviour, not into an attribute of its own.
+    assert!(body.contains(r#"<div data-ui="" data-i-x="ui-message-html" data-i-xc="{&quot;browser&quot;:null,&quot;url&quot;:null,&quot;html&quot;:&quot;&lt;b&gt;hi&lt;/b&gt;&quot;}""#), "{body}");
 
     // A `ui` without `html` goes to the page, for `render` to render there.
     let body = plain(&render(json!({ "type": "ui-conversation", "props": {
         "messages": [{ "role": "assistant", "ui": { "type": "ui-badge", "props": { "text": "B" } } }],
         "render": { "browser": "/irender.wasm", "url": "/api/render" } } })));
-    assert!(body.contains(r#"data-ui-json="{&quot;type&quot;:&quot;ui-badge&quot;,&quot;props&quot;:{&quot;text&quot;:&quot;B&quot;}}" data-i-x="ui-message-html" data-i-xc="{&quot;browser&quot;:&quot;/irender.wasm&quot;,&quot;url&quot;:&quot;/api/render&quot;}""#), "{body}");
+    assert!(body.contains(r#"data-i-x="ui-message-html" data-i-xc="{&quot;browser&quot;:&quot;/irender.wasm&quot;,&quot;url&quot;:&quot;/api/render&quot;,&quot;ui&quot;:&quot;{\&quot;type\&quot;:\&quot;ui-badge\&quot;,\&quot;props\&quot;:{\&quot;text\&quot;:\&quot;B\&quot;}}&quot;}""#), "{body}");
+    // A message from state: only the expression that reads its markup, once, in state.
+    let body = plain(&render_with(json!({ "type": "ui-conversation", "props": { "messages": "{{ chat }}" } }), json!({ "chat": [{ "role": "assistant", "html": "<b>big</b>" }] }), json!({})).unwrap().body);
+    assert!(body.contains("&quot;html&quot;:{&quot;$irender&quot;:{&quot;r&quot;:{&quot;p&quot;:[&quot;ui_message&quot;,&quot;html&quot;]}}}"), "{body}");
     let mut untrusted = Engine::untrusted();
     irender_ui_kit::register(&mut untrusted.registry);
     let doc = irender_core::parse(&json!({ "version": 1, "root": message }).to_string(), Format::Json).unwrap();
     let body = untrusted.render(&untrusted.resolve(&doc).unwrap(), &json!({})).unwrap().body;
-    assert!(!body.contains("data-html") && body.contains(">x</div>"), "{body}");
+    assert!(!body.contains("ui-message-html") && body.contains(">x</div>"), "{body}");
 }
 
 #[test]

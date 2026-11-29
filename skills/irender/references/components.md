@@ -2123,6 +2123,7 @@ ui-chat-input: The box a chat message is written in. Enter sends and Shift+Enter
   messages     statekey (required)  State key of the messages array: sending appends the user's message, and the reply
   endpoint     any  URL to POST `{ messages }` to. The reply may be JSON (a message, or `{ content }`), plain text, or server-sent events, which stream into the reply as they arrive
   body         any  More to send with each request, beside `messages`, e.g. `{ model: "{{ model }}" }`; may use state
+  history      any  What of the conversation goes to `endpoint`: `{ last: 20, fields: [role, content] }`, the last messages only, and only those fields of each (default: all of it)
   headers      any  Request headers, e.g. `{ authorization: "Bearer {{ token }}" }`; may use state
   bindFiles    statekey  State key of files to send with the next message (a `ui-file-upload`'s, or a `ui-attachment`'s): they become its `attachments`, and the key is emptied
   bind         statekey  State key holding the text being written

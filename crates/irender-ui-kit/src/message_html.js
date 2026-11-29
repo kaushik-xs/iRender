@@ -76,9 +76,19 @@
       }
       window.__irender.mount(el);
     };
+    // `html` and `ui` come in the configuration: as they are, or an expression over the
+    // message in state (a `ui` object is written out once for each new one).
+    const scope = () => ({ ...api.state, ...(api.scope() ?? {}) });
+    const of = (v) => (v !== null && typeof v === "object" && "$irender" in v ? window.__irender.evaluate(v.$irender, scope()) : v);
+    let lastUi, uiText = "";
     const show = () => {
-      const html = el.getAttribute("data-html") || "";
-      const ui = el.getAttribute("data-ui-json") || "";
+      const h = of(api.config.html), html = typeof h === "string" ? h : "";
+      const raw = of(api.config.ui);
+      if (raw !== lastUi) {
+        lastUi = raw;
+        uiText = raw === null || raw === undefined || raw === "" ? "" : typeof raw === "string" ? raw : JSON.stringify(raw);
+      }
+      const ui = uiText;
       const key = html || ui;
       if (key === shown) return;
       shown = key;

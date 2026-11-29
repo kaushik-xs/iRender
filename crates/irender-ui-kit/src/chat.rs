@@ -310,15 +310,24 @@ impl Component for Message {
         if (node.prop("html").is_some() || node.prop("ui").is_some()) && !cx.policy().blocked_tags.contains("script") {
             cx.global_js("ui-message-html", HTML_SCRIPT);
             let render = cx.prop(node, "render").unwrap_or(Json::Null);
-            let config = json!({ "browser": render.get("browser"), "url": render.get("url") });
+            // The markup and the UI go to the behaviour, not into attributes: from state, as
+            // the expression that reads them (`message.html`), so a long conversation keeps
+            // them once, in state. A `ui` given here is sent as its JSON text (its `{{ }}`
+            // are its own document's).
+            let live = |v: &Val| if cx.is_reactive(v) { json!({ "$irender": cx.val_js(v) }) } else { cx.eval(v) };
+            let ui_text = |v: Json| match v {
+                Json::Null | Json::String(_) => v,
+                other => json!(other.to_string()),
+            };
+            let mut config = json!({ "browser": render.get("browser"), "url": render.get("url") });
+            if let Some(html) = node.prop("html").map(live).filter(|h| !h.is_null()) {
+                config["html"] = html;
+            }
+            if let Some(u) = node.prop("ui").map(|v| if cx.is_reactive(v) { live(v) } else { ui_text(cx.eval(v)) }).filter(|u| !u.is_null()) {
+                config["ui"] = u;
+            }
             let mut ui = cx.part("div", node, "ui");
             ui.base_style_ref(&MESSAGE_UI).attr("data-ui", lit("")).behavior("ui-message-html", config);
-            if let Some(html) = node.prop("html") {
-                ui.attr("data-html", html.clone());
-            }
-            if let Some(json) = node.prop("ui") {
-                ui.attr("data-ui-json", json.clone());
-            }
             cx.open(&ui, node)?;
             cx.close("div");
         }
@@ -650,6 +659,11 @@ const CHAT_INPUT_PROPS: &[PropDef] = &[
          events, which stream into the reply as they arrive",
     ),
     PropDef::new("body", PropKind::Any, "More to send with each request, beside `messages`, e.g. `{ model: \"{{ model }}\" }`; may use state"),
+    PropDef::new(
+        "history",
+        PropKind::Any,
+        "What of the conversation goes to `endpoint`: `{ last: 20, fields: [role, content] }`, the last messages only, and only those fields of each (default: all of it)",
+    ),
     PropDef::new("headers", PropKind::Any, "Request headers, e.g. `{ authorization: \"Bearer {{ token }}\" }`; may use state"),
     PropDef::new("bindFiles", PropKind::StateKey, "State key of files to send with the next message (a `ui-file-upload`'s, or a `ui-attachment`'s): they become its `attachments`, and the key is emptied"),
     PropDef::new("bind", PropKind::StateKey, "State key holding the text being written"),
@@ -788,7 +802,27 @@ impl Component for ChatInput {
         if threads.is_some() != thread.is_some() {
             return Err(RenderError::new(node, "`threads` and `thread` go together"));
         }
-        let config = json!({
+        // `history`: the last messages only, and only some of their fields.
+        let history = match cx.prop(node, "history") {
+            None | Some(Json::Null) => Json::Null,
+            Some(Json::Object(h)) => {
+                let last = match h.get("last") {
+                    None | Some(Json::Null) => None,
+                    Some(n) => Some(n.as_u64().filter(|n| *n > 0).ok_or_else(|| RenderError::new(node, "`history.last` is how many messages to send: a whole number, 1 or more"))?),
+                };
+                let fields = match h.get("fields") {
+                    None | Some(Json::Null) => None,
+                    Some(Json::Array(f)) if !f.is_empty() && f.iter().all(Json::is_string) => Some(f.clone()),
+                    Some(_) => return Err(RenderError::new(node, "`history.fields` lists the fields sent of each message, e.g. `[role, content]`")),
+                };
+                if let Some(k) = h.keys().find(|k| *k != "last" && *k != "fields") {
+                    return Err(RenderError::new(node, format!("`history` has `last` and `fields`, not `{k}`")));
+                }
+                json!({ "last": last, "fields": fields })
+            }
+            Some(_) => return Err(RenderError::new(node, "`history` is `{ last, fields }`")),
+        };
+        let mut config = json!({
             "messages": messages,
             "endpoint": cx.prop_string(node, "endpoint"),
             "body": node.prop("body").map(|b| crate::data_table::dynamic(cx, node, "body", b)).transpose()?,
@@ -799,6 +833,9 @@ impl Component for ChatInput {
             "threads": threads,
             "thread": thread,
         });
+        if !history.is_null() {
+            config["history"] = history;
+        }
         crate::widget::kit(cx);
         cx.global_js("ui-chat-input", INPUT_SCRIPT);
         let mut form = cx.element("form", node);

@@ -99,6 +99,12 @@
   };
 
   const headers = () => Object.fromEntries(Object.entries(K.value(api, api.config.headers) ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
+  // `history`: the last messages only, and only the fields named of each.
+  function history(list) {
+    const { last, fields } = api.config.history ?? {};
+    const kept = last ? list.slice(-last) : list;
+    return Array.isArray(fields) ? kept.map((m) => Object.fromEntries(fields.filter((f) => Object.hasOwn(m, f)).map((f) => [f, m[f]]))) : kept;
+  }
   async function ask(tid) {
     req = { tid, controller: new AbortController(), started: false };
     sync();
@@ -109,7 +115,7 @@
         method: "POST",
         headers: { "content-type": "application/json", accept: "text/event-stream, application/json, text/plain", ...headers() },
         // What the kit keeps for itself (a message that says a reply failed) isn't sent.
-        body: JSON.stringify({ ...(K.value(api, api.config.body) ?? {}), messages: read(tid).filter((m) => !m.error) }),
+        body: JSON.stringify({ ...(K.value(api, api.config.body) ?? {}), messages: history(read(tid).filter((m) => !m.error)) }),
         signal: req.controller.signal,
       });
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);

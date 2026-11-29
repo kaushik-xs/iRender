@@ -1249,6 +1249,46 @@ root:
     );
 }
 
+/// A long conversation with UI: each message's markup is kept once, in state (not copied
+/// into an attribute), shown and kept as other state changes; `history` sends the
+/// endpoint the last messages only, and only some of their fields.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn chat_keeps_markup_once_and_sends_a_short_history() {
+    let head = r#"<script>window.__sent = []; window.fetch = async (u, o) => { __sent.push(JSON.parse(o.body)); return new Response(JSON.stringify({ role: "assistant", content: "Done", html: "<i>new</i>" }), { headers: { "content-type": "application/json" } }); };</script>"#;
+    let doc = r##"
+state:
+  draft: ""
+  chat:
+    - { id: m1, role: user, content: "Show the chart" }
+    - { id: m2, role: assistant, content: "Here", html: "<b data-big>BIGMARKUP</b>" }
+    - { id: m3, role: user, content: "And the table" }
+root:
+  type: stack
+  children:
+    - { type: ui-conversation, attrs: { id: c }, props: { messages: "{{ chat }}" } }
+    - { type: ui-chat-input, props: { messages: chat, bind: draft, endpoint: /chat, history: { last: 2, fields: [role, content] } } }
+"##;
+    let driver = r##"
+        // The page's markup, scripts aside (the state it loaded with, and this one).
+        const copies = () => { const d = document.documentElement.cloneNode(true); d.querySelectorAll("script").forEach((x) => x.remove()); return d.outerHTML.split("BIGMARKUP").length - 1; };
+        // Shown, and the markup in the page once: the element it made, no attribute's copy.
+        await until(() => $("#c [data-big]")); log($("#c [data-big]").textContent, copies());
+        // Other state changing leaves it as it is.
+        const shown = $("#c [data-big]"); type($("[data-input]"), "Next"); await wait(30);
+        log(shown.isConnected, copies());
+        // Sent: the last two messages, role and content only; the reply's markup shown.
+        $("form[data-i-x=ui-chat-input]").requestSubmit(); await until(() => $("#c i"));
+        log(JSON.stringify(__sent[0].messages), $("#c i").textContent);
+"##;
+    let Some(out) = run_with("chat-markup", doc, driver, head) else { return };
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        ["BIGMARKUP 1", "true 1", r#"[{"role":"user","content":"And the table"},{"role":"user","content":"Next"}] new"#],
+        "\n{out}"
+    );
+}
+
 /// `ui-approval` with `peopleUrl`: whom to hand a turn to is searched for on the server as
 /// it's typed, picked from the list by the keys or the mouse; those already on the stage
 /// are left out, and a search that fails says so.

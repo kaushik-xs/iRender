@@ -10,7 +10,8 @@
 # (the SQL thread). A reply that arrives as `ui` JSON (ask for a chart)
 # is rendered in the page by irender-wasm, or by ../api/render when the module is missing. Share, Rename, Delete and "Use this" are `call`
 # actions for the host app: `share`, `rename` and `delete` with the thread's id, and
-# `use-subject` with the subject.
+# `use-subject` with the subject. Each request sends the last 20 messages, their role and
+# words only (`history`): the replies' markup stays in the page.
 #
 #   cargo run -p irender-cli -- render examples/blocks/chat.yaml --ui-kit --chart-kit --icon-kit -o chat.html
 version: 1
@@ -322,6 +323,8 @@ root:
                 bind: draft
                 waiting: waiting
                 endpoint: ../api/chat
+                # The last 20 messages' words go back, not the replies' markup.
+                history: { last: 20, fields: [role, content] }
                 placeholder: "How can I help you today?"
                 suggestions: [Chart this year’s sales, Compare plans in a table, Show me photos of Lisbon, Write a project update, Explain a concept simply]
               children:
