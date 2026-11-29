@@ -5,7 +5,8 @@
 // (dragged with a mouse onto a folder or the breadcrumb, held and dragged by touch, or
 // from the Move to menu). The keys: arrows move (by rows in the grid), Shift and ⌘/Ctrl
 // select several, ⌘/Ctrl+A all, Enter opens, Backspace or Alt+↑ goes up, F2 renames,
-// Delete deletes. With `url`, a folder's contents are fetched the first time it's opened,
+// Delete deletes; ⌘/Ctrl+C or X and V copy or move what's selected into the folder
+// open. With `preview`, a file opened shows in a dialog. With `url`, a folder's contents are fetched the first time it's opened,
 // again with Refresh (or `refresh` changing), a page at a time when the answer has a
 // `next`; with `uploadUrl`, files dropped from the desktop are sent up into the folder
 // they land on, with how far each has got, and one that failed can be sent again.
@@ -157,8 +158,8 @@
     return out;
   }
   // A name no other item in `parent` has: "New folder", "New folder (2)", …
-  function free(name, parent, except) {
-    const taken = new Set(children(parent).filter((f) => String(f.id) !== except).map((f) => f.name.toLowerCase()));
+  function free(name, parent, except, also = []) {
+    const taken = new Set([...children(parent).filter((f) => String(f.id) !== except).map((f) => f.name.toLowerCase()), ...also]);
     if (!taken.has(name.toLowerCase())) return name;
     const dot = name.lastIndexOf("."), [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
     for (let n = 2; ; n++) if (!taken.has(`${stem} (${n})${ext}`.toLowerCase())) return `${stem} (${n})${ext}`;
@@ -233,7 +234,7 @@
     const up = f.uploading ? (pct === null ? L("Uploading…") : L("Uploading… {n}%", { n: pct })) : f.uploadError ? L("Upload failed") : null;
     return h("div", {
       id: itemId(id), role: "option", "data-fm-item": id, "data-folder": f.folder || null, "data-fm-up": f.uploading ? "going" : f.uploadError ? "failed" : null,
-      "aria-selected": selected.has(id) ? "true" : "false", "data-focus": focus === id || null,
+      "aria-selected": selected.has(id) ? "true" : "false", "data-focus": focus === id || null, "data-cut": (clip?.cut && clip.ids.includes(id)) || null,
       draggable: cfg.editable ? "true" : null,
       "aria-description": f.folder ? L("Folder") : [size(f.size), date(f.modified)].filter(Boolean).join(", ") || null,
     }, pic, h("span", { "data-fm-name": true }, f.name), h("span", { "data-fm-meta": true, "data-fm-date": true }, date(f.modified)), h("span", { "data-fm-meta": true, "data-fm-size": true }, f.folder ? L(["{n} item", "{n} items"], { n: children(id).length }) : up ?? size(f.size)),
@@ -266,7 +267,10 @@
       h("button", { type: "button", "data-fm-new": true, onclick: newFolder }, L("New folder")),
       h("button", { type: "button", "data-fm-move": true, disabled: selected.size ? null : true, "aria-haspopup": "menu", onclick: (e) => openMenu(e.currentTarget) }, L("Move to…")),
       h("button", { type: "button", "data-fm-delete": true, disabled: selected.size ? null : true, onclick: () => remove([...selected]) }, L("Delete")),
-    ] : [];
+      // Labels: "Copy", "Paste"
+      h("button", { type: "button", "data-fm-copy": true, disabled: selected.size ? null : true, onclick: () => toClipboard(false) }, L("Copy")),
+      clip ? h("button", { type: "button", "data-fm-paste": true, onclick: paste }, L("Paste")) : null,
+    ].filter(Boolean) : [];
     bar.replaceChildren(crumbs, search, sort, ...views, ...refresh, ...tools);
   }
   function drawFoot(items) {
@@ -299,7 +303,148 @@
     if (f.folder) return setFolder(id);
     if (cfg.bindOpen) api.set(cfg.bindOpen, f);
     api.emit("open", { file: f });
+    if (cfg.preview) return showPreview(id);
     say(L("Opened {name}", { name: f.name }));
+  }
+
+  // ---- copy, cut and paste (⌘/Ctrl+C, X and V, or Copy and Paste in the bar). A cut is
+  // a move when it's pasted; a copy adds copies (a folder's with what's in it, as loaded)
+  // under new ids, and `copies` says which is a copy of which, for the server to copy too.
+  let clip = null, copies = 0;
+  // Labels: "{name} copied", "{n} items copied", "{name} cut", "{n} items cut", "Nothing to paste", "{n} items pasted", "{name} pasted", "A folder can't go inside itself"
+  function toClipboard(cut) {
+    if (!selected.size || (cut && !cfg.editable)) return;
+    clip = { ids: [...selected], cut };
+    const n = clip.ids.length, name = byId().get(clip.ids[0])?.name ?? "";
+    say(cut ? (n === 1 ? L("{name} cut", { name }) : L("{n} items cut", { n })) : n === 1 ? L("{name} copied", { name }) : L("{n} items copied", { n }));
+    draw();
+  }
+  function paste() {
+    if (!cfg.editable) return;
+    if (!clip) return say(L("Nothing to paste"));
+    const target = folder(), map = byId();
+    const ids = clip.ids.filter((id) => map.has(id));
+    if (target !== null && ids.some((id) => within(id).has(target))) return say(L("A folder can't go inside itself"));
+    if (clip.cut) {
+      clip = null;
+      return move(ids, target);
+    }
+    const add = [], pairs = [], tops = [];
+    const copyOf = (f, parent, name) => {
+      const id = `${f.id}-copy-${Date.now().toString(36)}${++copies}`;
+      add.push({ ...f, id, parent, name });
+      pairs.push({ from: String(f.id), to: id });
+      if (f.folder) for (const k of children(String(f.id))) copyOf(k, id, k.name);
+      return id;
+    };
+    const taken = [];
+    for (const id of ids) {
+      const f = map.get(id);
+      // Beside the original, a copy's name is free: `Report (2).pdf`.
+      const name = free(f.name, target, null, taken);
+      taken.push(name.toLowerCase());
+      tops.push(copyOf(f, target, name));
+    }
+    write([...files(), ...add], tops.length === 1 ? L("{name} pasted", { name: add[0].name }) : L("{n} items pasted", { n: tops.length }));
+    api.emit("copies", { items: pairs, folder: target });
+    selected = new Set(tops);
+    focus = tops[0];
+    publishSelection();
+    draw();
+  }
+
+  // ---- the preview (`preview`): a file opened shows in a dialog, from its `url`, with
+  // the folder's other files before and after it. Addresses are http(s) or blob only.
+  let previewing = null, dialog = null;
+  const TEXT = /\.(txt|md|csv|tsv|log|json|ya?ml|xml|html?|css|js|ts|rs|py|sh|sql|ini|toml)$/i;
+  const safeUrl = (u) => {
+    if (u === null || u === undefined || u === "") return null;
+    try {
+      const x = new URL(String(u), location.href);
+      return ["http:", "https:", "blob:"].includes(x.protocol) ? x.href : null;
+    } catch {
+      return null;
+    }
+  };
+  const viewable = () => shown().filter((f) => !f.folder);
+  // Labels: "Preview", "Previous file", "Next file", "Close", "Download", "{n} of {count}", "No preview for this kind of file.", "Couldn't show this file ({error}).", "Loading…"
+  async function previewBody(f) {
+    const box = h("div", { "data-fm-preview-body": true });
+    const src = safeUrl(f.url) ?? (kindOf(f) === "image" ? safeUrl(f.thumb) : null), kind = kindOf(f);
+    const none = (why) => box.append(h("p", { "data-fm-preview-none": true }, why));
+    if (!src) return none(L("No preview for this kind of file.")), box;
+    try {
+      if (kind === "image") box.append(h("img", { src, alt: f.name }));
+      else if (kind === "pdf" && cfg.frames) box.append(h("iframe", { src, title: f.name }));
+      else if (kind === "video") box.append(h("video", { src, controls: true, preload: "metadata" }));
+      else if (kind === "audio") box.append(h("audio", { src, controls: true, preload: "metadata" }));
+      else if (TEXT.test(f.name)) {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(String(res.status));
+        box.append(h("pre", {}, (await res.text()).slice(0, 200000)));
+      } else none(L("No preview for this kind of file."));
+    } catch (e) {
+      box.replaceChildren(h("p", { "data-fm-preview-none": true }, L("Couldn't show this file ({error}).", { error: e.message })));
+    }
+    return box;
+  }
+  function makeDialog() {
+    const tid = `${cfg.id}-preview-title`;
+    dialog = h("dialog", { "data-fm-preview": true, "aria-labelledby": tid, closedby: "any" },
+      h("div", { "data-fm-preview-head": true },
+        h("h2", { id: tid, "data-fm-preview-title": true }),
+        h("span", { "data-fm-preview-count": true }),
+        h("a", { "data-fm-preview-save": true }, L("Download")),
+        h("button", { type: "button", "data-fm-preview-prev": true, "aria-label": L("Previous file"), onclick: () => step(-1) }, "‹"),
+        h("button", { type: "button", "data-fm-preview-next": true, "aria-label": L("Next file"), onclick: () => step(1) }, "›"),
+        h("button", { type: "button", "data-fm-preview-close": true, onclick: () => (dialog.close(), afterClose()) }, L("Close"))),
+      h("div", { "data-fm-preview-body": true }));
+    dialog.addEventListener("keydown", (e) => {
+      if (e.target.closest?.("video, audio")) return;
+      const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (dir) {
+        e.preventDefault();
+        step(getComputedStyle(el).direction === "rtl" ? -dir : dir);
+      }
+    });
+    // Escape and a click outside cancel it; however it closes, back to the folder.
+    dialog.addEventListener("cancel", () => setTimeout(afterClose));
+    dialog.addEventListener("close", afterClose);
+    el.append(dialog);
+  }
+  // Back on the file shown last, in the folder (once, however the dialog closed).
+  function afterClose() {
+    if (previewing === null || dialog.open) return;
+    if (shown().some((f) => String(f.id) === previewing)) focus = previewing;
+    previewing = null;
+    draw();
+    el.querySelector("[data-fm-files]")?.focus();
+  }
+  function step(n) {
+    const all = viewable(), i = all.findIndex((f) => String(f.id) === previewing);
+    if (all.length > 1) showPreview(String(all[(i + n + all.length) % all.length].id));
+  }
+  async function showPreview(id) {
+    const f = byId().get(id);
+    if (!f) return;
+    if (!dialog) makeDialog();
+    previewing = id;
+    const all = viewable(), i = all.findIndex((x) => String(x.id) === id);
+    dialog.querySelector("[data-fm-preview-title]").textContent = f.name;
+    dialog.querySelector("[data-fm-preview-count]").textContent = L("{n} of {count}", { n: i + 1, count: all.length });
+    for (const b of dialog.querySelectorAll("[data-fm-preview-prev], [data-fm-preview-next]")) b.hidden = all.length < 2;
+    const save = dialog.querySelector("[data-fm-preview-save]"), src = safeUrl(f.url);
+    save.hidden = !src;
+    if (src) Object.assign(save, { href: src, download: f.name });
+    const old = dialog.querySelector("[data-fm-preview-body]");
+    old.replaceChildren(h("p", { "data-fm-preview-none": true }, L("Loading…")));
+    if (!dialog.open) {
+      dialog.showModal();
+      (dialog.querySelector("[data-fm-preview-next]:not([hidden])") ?? dialog.querySelector("[data-fm-preview-close]")).focus();
+    }
+    say(L("Preview of {name}, {n} of {count}", { name: f.name, n: i + 1, count: all.length }));
+    const body = await previewBody(f);
+    if (previewing === id) dialog.querySelector("[data-fm-preview-body]").replaceWith(body);
   }
   function up() {
     const here = folder();
@@ -445,11 +590,20 @@
       }
       return;
     }
+    // A double click opens it: by the click's count, since the first click draws the item
+    // again and WebKit sends no `dblclick` to a new element.
+    if (e.detail === 2 && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      clicked = { id: item.getAttribute("data-fm-item"), at: Date.now() };
+      return open(clicked.id);
+    }
     pick(item.getAttribute("data-fm-item"), { add: e.metaKey || e.ctrlKey, range: e.shiftKey });
   });
+  // A `dblclick` too (sent by a script, say), unless that click has just opened it.
+  let clicked = null;
   area.addEventListener("dblclick", (e) => {
-    const item = e.target.closest?.("[data-fm-item]");
-    if (item) open(item.getAttribute("data-fm-item"));
+    const item = e.target.closest?.("[data-fm-item]"), id = item?.getAttribute("data-fm-item");
+    if (!item || (clicked?.id === id && Date.now() - clicked.at < 600)) return;
+    open(id);
   });
   // ---- a box dragged from the space round items selects them (⌘/Ctrl or Shift: as well)
   let lasso = null, boxed = false;
@@ -541,6 +695,10 @@
     if (e.key === " " && focus !== null) {
       e.preventDefault();
       return pick(focus, { add: true });
+    }
+    if (mod && !e.altKey && ["c", "x", "v"].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      return e.key.toLowerCase() === "v" ? paste() : toClipboard(e.key.toLowerCase() === "x");
     }
     if (e.key === "a" && mod) {
       e.preventDefault();

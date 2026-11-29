@@ -27,7 +27,8 @@ const PROPS: &[PropDef] = &[
     PropDef::new("bindSelection", PropKind::StateKey, "State key that gets the `id`s selected"),
     PropDef::new("bindOpen", PropKind::StateKey, "State key that gets the file opened (a double click, or Enter); `open` fires too"),
     PropDef::new("view", PropKind::Enum(&["grid", "list"]), "How the folder shows to start with (default `grid`); a button switches"),
-    PropDef::new("editable", PropKind::Bool, "New folders, renaming, deleting and moving (default true)"),
+    PropDef::new("editable", PropKind::Bool, "New folders, renaming, deleting, moving, and copying and pasting (default true)"),
+    PropDef::new("preview", PropKind::Bool, "A file opened shows in a dialog, from its `url`: pictures, PDFs, video, audio and text, the folder's other files before and after it"),
     PropDef::new("rootLabel", PropKind::Any, "The top folder's name in the breadcrumb (default `Files`)"),
     PropDef::new("height", PropKind::Any, "The files' area's height: px or a CSS length (default: as tall as they are)"),
     PropDef::new("locale", PropKind::String, "How dates and sizes are written (default: the document's `lang`)"),
@@ -100,6 +101,28 @@ static BROWSER: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("& [data-fm-item][data-fm-up=going]", pairs(&[("opacity", "0.6")]))
     .nest("& [data-fm-item][data-fm-up=failed] [data-fm-size]", pairs(&[("color", "var(--color-destructive, #dc2626)")]))
     .nest("& [data-fm-item][data-cut]", pairs(&[("opacity", "0.45")]))
+    // ---- the preview: a dialog with the file's name, its place, Download and the buttons,
+    // the file under them
+    .nest(
+        "& [data-fm-preview]",
+        pairs(&[("width", "min(960px, calc(100vw - 32px))"), ("height", "min(720px, calc(100vh - 32px))"), ("padding", "0"), ("border", BORDER), ("border-radius", "var(--radius-lg)"), ("background", "var(--color-popover, var(--color-surface, #fff))"), ("color", TEXT)]),
+    )
+    .nest("& [data-fm-preview][open]", pairs(&[("display", "flex"), ("flex-direction", "column")]))
+    .nest("& [data-fm-preview]::backdrop", pairs(&[("background", "rgb(0 0 0 / 0.55)")]))
+    .nest("& [data-fm-preview-head]", pairs(&[("display", "flex"), ("align-items", "center"), ("gap", gap!(8)), ("padding", pad!(10, 12)), ("border-bottom", BORDER)]))
+    .nest("& [data-fm-preview-title]", pairs(&[("flex", "1"), ("min-width", "0"), ("margin", "0"), ("font-size", fs!(15)), ("overflow", "hidden"), ("text-overflow", "ellipsis"), ("white-space", "nowrap")]))
+    .nest("& [data-fm-preview-count]", pairs(&[("color", MUTED), ("font-size", fs!(13))]))
+    .nest(
+        "& [data-fm-preview-head] :is(a, button)",
+        pairs(&[("display", "inline-flex"), ("align-items", "center"), ("height", ctl!(30)), ("padding", pad!(0, 10)), ("border", BORDER), ("border-radius", "var(--radius-control, var(--radius-md))"), ("background", "transparent"), ("color", "inherit"), ("font", "inherit"), ("text-decoration", "none"), ("cursor", "pointer")]),
+    )
+    .nest("& [data-fm-preview-head] :is(a, button):hover", pairs(&[("background", SUBTLE)]))
+    .nest("& [data-fm-preview-head] [hidden]", pairs(&[("display", "none")]))
+    .nest("& [data-fm-preview-body]", pairs(&[("flex", "1"), ("min-height", "0"), ("display", "grid"), ("place-items", "center"), ("overflow", "auto"), ("padding", pad!(12)), ("background", SUBTLE)]))
+    .nest("& [data-fm-preview-body] :is(img, video)", pairs(&[("max-width", "100%"), ("max-height", "100%"), ("object-fit", "contain")]))
+    .nest("& [data-fm-preview-body] iframe", pairs(&[("width", "100%"), ("height", "100%"), ("border", "0"), ("background", "#fff")]))
+    .nest("& [data-fm-preview-body] pre", pairs(&[("align-self", "stretch"), ("justify-self", "stretch"), ("margin", "0"), ("padding", pad!(12)), ("overflow", "auto"), ("white-space", "pre-wrap"), ("font-size", fs!(13)), ("background", "var(--ui-bg, var(--color-surface))"), ("border-radius", "var(--radius-md)")]))
+    .nest("& [data-fm-preview-none]", pairs(&[("color", MUTED)]))
     // How far a file going up has got: a thin bar along the item's foot. One that failed
     // has a button to send it again, in its corner.
     .nest(
@@ -220,6 +243,9 @@ impl Component for FileBrowser {
         let mut config = widget::config(cx, node, &["refresh"], &["view", "url", "uploadUrl"], &["bind", "bindFolder", "bindSelection", "bindOpen"])?;
         config.insert("editable".into(), json!(widget::flag(cx, node, "editable", true)));
         config.insert("loadOnScroll".into(), json!(widget::flag(cx, node, "loadOnScroll", false)));
+        config.insert("preview".into(), json!(widget::flag(cx, node, "preview", false)));
+        // A PDF shows in a frame, only where the document may have frames.
+        config.insert("frames".into(), json!(!cx.policy().blocked_tags.contains("iframe")));
         // Given a height, the files scroll in their area; else with the page.
         config.insert("scrolls".into(), json!(node.prop("height").is_some()));
         config.insert("rootLabel".into(), json!(cx.prop(node, "rootLabel").filter(|v| !v.is_null()).map_or_else(|| cx.label("Files"), |v| expr::stringify(&v))));

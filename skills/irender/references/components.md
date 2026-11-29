@@ -901,7 +901,8 @@ ui-file-browser: Folders and files to browse one folder at a time, as a grid or 
   bindSelection statekey  State key that gets the `id`s selected
   bindOpen     statekey  State key that gets the file opened (a double click, or Enter); `open` fires too
   view         one of: grid, list  How the folder shows to start with (default `grid`); a button switches
-  editable     bool  New folders, renaming, deleting and moving (default true)
+  editable     bool  New folders, renaming, deleting, moving, and copying and pasting (default true)
+  preview      bool  A file opened shows in a dialog, from its `url`: pictures, PDFs, video, audio and text, the folder's other files before and after it
   rootLabel    any  The top folder's name in the breadcrumb (default `Files`)
   height       any  The files' area's height: px or a CSS length (default: as tall as they are)
   locale       string  How dates and sizes are written (default: the document's `lang`)

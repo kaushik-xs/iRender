@@ -1374,6 +1374,20 @@ fn approval_structure_and_mistakes() {
 }
 
 #[test]
+fn file_browser_previews_frames_only_where_allowed() {
+    let root = json!({ "type": "ui-file-browser", "props": { "bind": "files", "preview": true } });
+    let doc = json!({ "version": 1, "state": { "files": [] }, "root": root });
+    let page = render_with(root.clone(), json!({ "files": [] }), json!({})).unwrap().body;
+    assert!(page.contains("&quot;preview&quot;:true") && page.contains("&quot;frames&quot;:true"), "{page}");
+    // A document that may not have frames shows PDFs as having no preview.
+    let mut untrusted = Engine::untrusted();
+    irender_ui_kit::register(&mut untrusted.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let body = untrusted.render(&untrusted.resolve(&doc).unwrap(), &json!({})).unwrap().body;
+    assert!(body.contains("&quot;frames&quot;:false"), "{body}");
+}
+
+#[test]
 fn file_browser_structure_and_mistakes() {
     let page = render_with(
         json!({ "type": "ui-file-browser", "props": { "bind": "files", "bindFolder": "at", "id": "fm", "height": 300, "view": "list" } }),

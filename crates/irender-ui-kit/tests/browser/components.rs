@@ -975,6 +975,74 @@ root: { type: ui-timeline, props: { items: "{{ feed }}", filters: several, bindF
     );
 }
 
+/// `ui-file-browser`: ⌘C and ⌘V copy what's selected into the folder open (a folder with
+/// what's in it, under new names beside the originals), ⌘X and ⌘V move it; and with
+/// `preview`, a file opened shows in a dialog, Next going through the folder's files.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn file_browser_copies_pastes_and_previews() {
+    let Some(result) = run(
+        "file-browser-clipboard",
+        r##"
+state:
+  copied: null
+  files:
+    - { id: docs, name: Docs, folder: true }
+    - { id: plan, name: plan.txt, parent: docs }
+    - { id: pic, name: logo.svg }
+    - { id: notes, name: notes.txt }
+    - { id: old, name: old.zip }
+root: { type: ui-file-browser, attrs: { id: fb }, props: { bind: files, view: list, preview: true } }
+"##,
+        r##"
+        const blob = (t, type) => URL.createObjectURL(new Blob([t], { type }));
+        root.__irender.set("files", S().files.map((f) => f.id === "pic" ? { ...f, url: blob('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>', "image/svg+xml") } : f.id === "notes" ? { ...f, url: blob("Buy milk", "text/plain") } : f.id === "old" ? { ...f, url: "javascript:alert(1)" } : f));
+        await wait(30);
+        $("#fb").addEventListener("copies", (e) => (window.__copies = e.detail.items.map((x) => x.from).join("+")));
+        const list = () => $("#fb [data-fm-files]"), names = (p) => S().files.filter((f) => (f.parent ?? null) === p).map((f) => f.name).sort().join(",");
+        const click = (id, o = {}) => $(`#fb [data-fm-item="${id}"]`).dispatchEvent(new MouseEvent("click", { bubbles: true, ...o }));
+        const k = (key, o = {}) => list().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o }));
+        // Docs and notes copied, pasted beside them: new names, Docs's file copied too; `copy` pairs them.
+        list().focus(); click("docs"); click("notes", { metaKey: true }); k("c", { metaKey: true }); log($("#fb [data-fm-live]").textContent, !!$("#fb [data-fm-paste]"));
+        k("v", { metaKey: true }); await wait(10);
+        log(names(null), __copies, $("#fb [data-fm-live]").textContent);
+        const docs2 = S().files.find((f) => f.name === "Docs (2)").id; log(names(docs2));
+        // Cut and pasted into Docs: moved, the cut dimmed until then.
+        click("notes"); k("x", { metaKey: true }); await wait(0); log($('#fb [data-fm-item="notes"]').hasAttribute("data-cut"));
+        k("Enter", {}); click("docs"); k("Enter"); await wait(10); k("v", { ctrlKey: true }); await wait(10);
+        log(names("docs"), S().files.find((f) => f.id === "notes").parent);
+        // Back up: logo previewed; Next goes to the text, which shows; a script address doesn't.
+        k("Backspace"); await wait(10); click("pic"); k("Enter"); await until(() => $("#fb dialog[open] img"));
+        const d = $("#fb dialog"); log(d.querySelector("[data-fm-preview-title]").textContent, d.querySelector("[data-fm-preview-count]").textContent, !!d.querySelector("img"));
+        d.querySelector("[data-fm-preview-next]").click(); await until(() => d.querySelector("pre") || d.textContent.includes("No preview"));
+        log(d.querySelector("[data-fm-preview-title]").textContent, d.querySelector("pre")?.textContent ?? d.querySelector("[data-fm-preview-body]").textContent);
+        d.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await until(() => d.querySelector("[data-fm-preview-title]").textContent === "old.zip" && !d.textContent.includes("Loading"));
+        log(d.querySelector("[data-fm-preview-body]").textContent, d.querySelector("[data-fm-preview-save]").hidden, !d.querySelector("iframe"));
+        log(document.activeElement === d.querySelector("[data-fm-preview-next]")); d.querySelector("[data-fm-preview-close]").click(); await wait(10);
+        log(d.open, document.activeElement === list(), $("#fb [data-fm-item][data-focus]")?.dataset.fmItem);
+"##,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "2 items copied true",
+            "Docs,Docs (2),logo.svg,notes (2).txt,notes.txt,old.zip docs+plan+notes 2 items pasted",
+            "plan.txt",
+            "true",
+            "notes.txt,plan.txt docs",
+            "logo.svg 1 of 3 true",
+            "notes (2).txt Buy milk",
+            "No preview for this kind of file. true true",
+            "true",
+            // Closed: back in the folder, on the file shown last.
+            "false true old",
+        ],
+        "\n{result}"
+    );
+}
+
 /// `ui-file-browser`: a box dragged from the space selects what it touches (⌘ or Shift as
 /// well as what was), and with `loadOnScroll` the next page comes as the end nears the view.
 #[test]
