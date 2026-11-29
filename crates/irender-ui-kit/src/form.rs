@@ -22,8 +22,9 @@ const PROPS: &[PropDef] = &[
         PropKind::Any,
         "What each state key must be: `{ email: { label, required, type: email|url|number|date, min, max, minLength, maxLength, pattern, match: otherKey, message, remote } }`. \
          Any of them may use state, e.g. `required: \"{{ kind == 'company' }}\"`. \
-         `remote: /api/available` (or `{ url, param, wait, message, headers }`) asks the server once the other rules pass, `wait` ms (default 400) after the value last changed: \
-         GET `url?value=…` (`param` renames it; `{value}` in the url is replaced instead), answered by `true`, `{ valid: true }`, or what's wrong (`false`, a text, `{ valid: false, message }`). \
+         `remote: /api/available` (or `{ url, param, method, with, params, wait, message, headers }`) asks the server once the other rules pass, `wait` ms (default 400) after the value last changed: \
+         GET `url?value=…` (`param` renames it; `{value}` in the url is replaced instead), with the keys named in `with` (e.g. `[workspace]`, or `{ workspace: picked }` to send `picked` as `workspace`) and `params` as more parameters, or `method: POST` with them as JSON; \
+         answered by `true`, `{ valid: true }`, or what's wrong (`false`, a text, `{ valid: false, message }`); a change to a `with` key asks again. \
          A submit waits for it; if the server can't be reached the value passes (it's checked again when sent) and the form fires `failed`",
     ),
     PropDef::new("bindErrors", PropKind::StateKey, "State key that gets `{ key: message }` for the fields left so far (all of them once submitting was tried); give it to each `ui-field`'s `error`"),
@@ -156,7 +157,15 @@ impl Component for Form {
             }
             match r.get("remote") {
                 None | Some(Json::String(_)) => {}
-                Some(Json::Object(o)) if o.contains_key("url") || o.contains_key("$irender") => {}
+                Some(Json::Object(o)) if o.contains_key("url") || o.contains_key("$irender") => {
+                    if let Some(m) = o.get("method").and_then(Json::as_str).filter(|m| !m.eq_ignore_ascii_case("GET") && !m.eq_ignore_ascii_case("POST")) {
+                        return Err(RenderError::new(node, format!("`remote.method` for `{key}` is GET or POST, got `{m}`")));
+                    }
+                    let keys = |w: &Json| w.as_array().is_some_and(|a| a.iter().all(Json::is_string)) || w.as_object().is_some_and(|m| m.values().all(Json::is_string));
+                    if o.get("with").is_some_and(|w| !keys(w)) {
+                        return Err(RenderError::new(node, format!("`remote.with` for `{key}` is a list of state keys, e.g. `[workspace]`, or `{{ param: key }}`")));
+                    }
+                }
                 Some(_) => return Err(RenderError::new(node, format!("`remote` for `{key}` must be a url or `{{ url, param, wait, message }}`"))),
             }
         }

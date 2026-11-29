@@ -27,7 +27,7 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                     answers { id, url } for ui-file-upload. Files over 10 MB get 413.
   api/available JSON: whether a name is free (`?value=<name>`), for ui-form's `remote` rule:
                 { valid } or { valid: false, message }. admin, root, support, help, imran and
-                ada are taken.
+                ada are taken; with `&space=design` (or ops), so are that workspace's codes.
   api/twin/plant         JSON: the packing hall's machines, vehicles and sensors (block twin-01), by id:
                          { "cv-1": { status, speed, temp }, …, "plant": { output, oee, … } }. A motor
                          on line 1 overheats and line 2 stops for a while every few minutes.
@@ -111,6 +111,8 @@ _rendered = {}
 UPLOADS = {}
 # Records sent by the app blocks: queued id -> record id.
 TAKEN = {"admin", "root", "support", "help", "imran", "ada"}
+# Project codes taken in each workspace (the gallery's form, `remote` with `with`).
+TAKEN_IN = {"design": {"atlas", "orbit"}, "ops": {"atlas", "pager"}}
 RECORDS = {}
 MAX_UPLOAD = 10 * 1024 * 1024
 # Resumable (tus) uploads under way: id -> { length, data, name, type, done (an UPLOADS id) }.
@@ -565,7 +567,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path.endswith("/api/available"):
             from urllib.parse import parse_qsl
             query = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
-            name = query.get("value", "").strip().lower()
+            name, space = query.get("value", "").strip().lower(), query.get("space")
+            if space is not None:
+                if name in TAKEN_IN.get(space, set()):
+                    return self.send_json({"valid": False, "message": f"{name} is taken in {space}"})
+                return self.send_json({"valid": True})
             if name in TAKEN:
                 return self.send_json({"valid": False, "message": f"@{name} is taken"})
             return self.send_json({"valid": True})

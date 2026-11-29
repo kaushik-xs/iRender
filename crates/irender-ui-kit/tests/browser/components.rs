@@ -2234,6 +2234,54 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn form_remote_rules_send_other_fields() {
+    check(
+        "form-remote-with",
+        r##"
+state: { code: "", slug: "", workspace: w1, kind: team, errors: {} }
+root:
+  type: ui-form
+  props:
+    bindErrors: errors
+    rules:
+      code: { label: Code, remote: { url: /code, with: [workspace], params: { kind: "{{ kind }}" }, wait: 50 } }
+      slug: { label: Slug, remote: { url: /slug, method: POST, param: slug, with: { space: workspace }, wait: 50 } }
+  children:
+    - { type: ui-input, props: { bind: code }, attrs: { id: code } }
+    - { type: ui-input, props: { bind: slug }, attrs: { id: slug } }
+"##,
+        r##"
+        const asked = [];
+        window.fetch = (u, init = {}) => {
+          asked.push(`${init.method ?? "GET"} ${u}${init.body ? " " + init.body : ""}${init.headers?.["content-type"] ? " " + init.headers["content-type"] : ""}`);
+          const q = new URL(u, "http://x").searchParams, b = init.body ? JSON.parse(init.body) : {};
+          const taken = q.get("workspace") === "w2" || b.slug === "home";
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(taken ? { valid: false, message: "Taken here" } : true) });
+        };
+        type($("#code"), "abc"); await wait(300); $("#code").blur(); await wait(200);
+        log(asked.at(-1), JSON.stringify(S().errors));
+        // Another workspace: asked again, with it.
+        root.__irender.set("workspace", "w2"); await wait(300);
+        log(asked.length, asked.at(-1), JSON.stringify(S().errors));
+        // As JSON, with the value under `param`.
+        type($("#slug"), "home"); await wait(300); $("#slug").blur(); await wait(200);
+        log(asked.at(-1), S().errors.slug);
+        // Back to the first workspace: its answer was had before, so nothing's asked.
+        const n = asked.length; root.__irender.set("workspace", "w1"); await wait(300);
+        log(asked.length - n, asked.at(-1), S().errors.code ?? "none");
+"##,
+        &[
+            "GET /code?value=abc&kind=team&workspace=w1 {}",
+            r#"2 GET /code?value=abc&kind=team&workspace=w2 {"code":"Taken here"}"#,
+            // As JSON, `workspace` sent as `space`.
+            r#"POST /slug {"slug":"home","space":"w2"} application/json Taken here"#,
+            r#"1 POST /slug {"slug":"home","space":"w1"} application/json none"#,
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn import_reads_matches_checks_and_hands_over() {
     check(
         "import",

@@ -2421,3 +2421,12 @@ fn data_sources_queries_and_joined_tables() {
     let four = json!({ "a": { "source": "s", "expand": { "b": { "source": "s", "expand": { "c": { "source": "s", "expand": { "d": { "source": "s" } } } } } } } });
     assert!(err(json!({ "type": "ui-data-query", "props": { "into": "k", "url": "/r", "expand": four } })).contains("three levels"));
 }
+
+#[test]
+fn form_remote_rules_are_checked() {
+    let form = |remote: Json| render_with(json!({ "type": "ui-form", "props": { "rules": { "code": { "remote": remote } } } }), json!({ "code": "" }), json!({}));
+    assert!(form(json!({ "url": "/check", "method": "POST", "with": ["workspace"], "params": { "kind": "team" } })).is_ok());
+    assert!(form(json!({ "url": "/check", "with": { "space": "workspace" } })).is_ok());
+    assert!(form(json!({ "url": "/check", "method": "PUT" })).unwrap_err().to_string().contains("GET or POST"));
+    assert!(form(json!({ "url": "/check", "with": "workspace" })).unwrap_err().to_string().contains("`remote.with`"));
+}

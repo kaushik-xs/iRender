@@ -58,9 +58,21 @@
     // ---- remote rules: the check under way per key, and answers already had.
     const asking = new Map(), answers = new Map(), checking = new Set();
     const spec = (r) => (typeof r.remote === "string" ? { url: r.remote } : r.remote);
+    // What else goes with the value: fixed `params`, and the keys named in `with` (a code
+    // that must be free in the workspace picked), so a change to one asks again. `with` is a
+    // list of keys, sent by their names, or `{ param: key }`.
+    const pairs = (w) => (Array.isArray(w) ? w.map((k) => [k, k]) : isObj(w) ? Object.entries(w) : []);
+    const extra = (s) => ({ ...(isObj(s.params) ? s.params : {}), ...Object.fromEntries(pairs(s.with).map(([p, k]) => [p, api.state[k] ?? null])) });
     function ask(key, r, v, at) {
-      const s = spec(r), text = String(v), param = encodeURIComponent(s.param ?? "value");
-      const url = s.url.includes("{value}") ? s.url.replaceAll("{value}", encodeURIComponent(text)) : `${s.url}${s.url.includes("?") ? "&" : "?"}${param}=${encodeURIComponent(text)}`;
+      const s = spec(r), text = String(v), name = s.param ?? "value", more = extra(s);
+      const post = String(s.method ?? "GET").toUpperCase() === "POST";
+      let url = s.url.includes("{value}") ? s.url.replaceAll("{value}", encodeURIComponent(text)) : s.url;
+      if (!post) {
+        const q = new URLSearchParams();
+        if (!s.url.includes("{value}")) q.set(name, text);
+        for (const [k, x] of Object.entries(more)) if (x !== null && x !== undefined) q.set(k, typeof x === "object" ? JSON.stringify(x) : String(x));
+        if (String(q)) url += (url.includes("?") ? "&" : "?") + q;
+      }
       at.ctl = new AbortController();
       at.timer = null;
       const done = (message) => {
@@ -70,7 +82,8 @@
         if (message !== undefined) answers.set(`${key}\u0000${at.sig}`, message);
         draw();
       };
-      fetch(url, { headers: { accept: "application/json", ...(s.headers ?? {}) }, signal: at.ctl.signal })
+      const init = post ? { method: "POST", body: JSON.stringify({ [name]: v, ...more }), headers: { "content-type": "application/json" } } : { headers: {} };
+      fetch(url, { ...init, headers: { accept: "application/json", ...init.headers, ...(s.headers ?? {}) }, signal: at.ctl.signal })
         .then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return res.json();
@@ -90,7 +103,7 @@
     // What the server said of the key's value: a message, null when accepted, or undefined
     // while it's being asked (it's asked a while after the value last changed).
     function remote(key, r, v) {
-      const sig = JSON.stringify(v);
+      const sig = JSON.stringify([v, extra(spec(r))]);
       let at = asking.get(key);
       if (at?.sig === sig) return at.done ? at.message : undefined;
       if (at) {
