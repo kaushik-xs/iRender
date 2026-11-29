@@ -16,15 +16,16 @@ use std::sync::LazyLock;
 const SCRIPT: &str = include_str!("calendar.js");
 
 pub(crate) const PICKERS: &[&str] = &["day", "week", "month", "quarter", "year"];
+const WEEKS: &[&str] = &["iso", "local"];
 pub(crate) const MODES: &[&str] = &["single", "range", "multiple"];
 
 /// Props both components take.
 macro_rules! calendar_props {
     ($($extra:expr),* $(,)?) => {
         &[
-            PropDef::new("bind", PropKind::StateKey, "State key holding the value: `2026-03-01` (with `time`, `2026-03-01T14:30`; `2026-W09` (an ISO week), `2026-03`, `2026-Q1` or `2026` for the other pickers), `{ from, to }` with `mode: range` (with `time`, `{ from: 2026-03-02T09:00, to: 2026-03-06T17:00 }`), a list with `multiple`"),
+            PropDef::new("bind", PropKind::StateKey, "State key holding the value: `2026-03-01` (with `time`, `2026-03-01T14:30`; `2026-W09` (an ISO week; `2026-03-01`, its first day, with `weeks: local`), `2026-03`, `2026-Q1` or `2026` for the other pickers), `{ from, to }` with `mode: range` (with `time`, `{ from: 2026-03-02T09:00, to: 2026-03-06T17:00 }`), a list with `multiple`"),
             PropDef::new("value", PropKind::Any, "Starting value, when not bound"),
-            PropDef::new("picker", PropKind::Enum(PICKERS), "What is picked: `day` (default), `week` (a whole week, Monday to Sunday, from the days), `month`, `quarter` or `year`"),
+            PropDef::new("picker", PropKind::Enum(PICKERS), "What is picked: `day` (default), `week` (a whole week, or a range of them, from the days; see `weeks`), `month`, `quarter` or `year`"),
             PropDef::new("mode", PropKind::Enum(MODES), "`single` (default), `range` or `multiple`"),
             PropDef::new("time", PropKind::Bool, "A time as well as the day: one, or with `mode: range` a start and an end time (days only, not `multiple`)"),
             PropDef::new("step", PropKind::Number, "With `time`, minutes between times (default 1)"),
@@ -35,6 +36,7 @@ macro_rules! calendar_props {
             PropDef::new("disabledDays", PropKind::Any, "Weekdays that can't be picked: 0 Sunday … 6 Saturday, e.g. `[0, 6]`"),
             PropDef::new("months", PropKind::Number, "Months shown side by side (default 1; 2 suits ranges)"),
             PropDef::new("weekStart", PropKind::Number, "First day of the week, 0 Sunday … 6 Saturday (default: the locale's)"),
+            PropDef::new("weeks", PropKind::Enum(WEEKS), "With `picker: week`: `iso` (default), Monday to Sunday, written `2026-W09`; or `local`, from `weekStart` (or the locale's first day), written as its first day, `2026-03-01`"),
             PropDef::new("fiscalStart", PropKind::Number, "Month a financial year starts, 1–12 (default 1); quarters and years follow it"),
             PropDef::new("presets", PropKind::Any, "Shortcuts beside the calendar: names (`last7`, `thisMonth`, `lastQuarter`, `yearToDate`, …) or `{ label, from, to }`"),
             PropDef::new("dropdowns", PropKind::Bool, "Month and year menus in place of the caption, for dates far away such as birthdays"),
@@ -416,8 +418,9 @@ fn config(cx: &RenderCx<'_>, node: &Node, picker: bool) -> Result<Json, RenderEr
     if picker && flag("input").unwrap_or(false) && mode == "multiple" {
         return Err(RenderError::new(node, "`input` takes one value or a range, not `multiple`"));
     }
-    if kind == "week" && (mode != "single" || flag("input").unwrap_or(false)) {
-        return Err(RenderError::new(node, "`picker: week` picks one week: not with `mode: range`, `multiple` or `input`"));
+    let weeks = s("weeks").unwrap_or_else(|| "iso".into());
+    if kind == "week" && (mode == "multiple" || flag("input").unwrap_or(false)) {
+        return Err(RenderError::new(node, "`picker: week` picks one week or a range of them: not with `multiple` or `input`"));
     }
     if time && (kind != "day" || mode == "multiple") {
         return Err(RenderError::new(node, "`time` goes with days (`picker: day`), one or a range, not `multiple`"));
@@ -487,6 +490,7 @@ fn config(cx: &RenderCx<'_>, node: &Node, picker: bool) -> Result<Json, RenderEr
         "disabledDays": cx.prop(node, "disabledDays").unwrap_or(Json::Null),
         "months": months,
         "weekStart": num("weekStart"),
+        "weeks": weeks,
         "fiscalStart": fiscal,
         "presets": presets,
         "dropdowns": flag("dropdowns").unwrap_or(false),

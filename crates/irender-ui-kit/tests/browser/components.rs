@@ -1929,6 +1929,98 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn date_picker_picks_local_weeks_and_ranges_of_them() {
+    check(
+        "week-local",
+        r##"
+lang: en-US
+state: { wk: "2026-11-22", span: null, run: { from: null, to: null }, runSpan: null }
+root:
+  type: stack
+  children:
+    - { type: ui-calendar, attrs: { id: us }, props: { bind: wk, picker: week, weeks: local, weekStart: 0, bindRange: span } }
+    - { type: ui-calendar, attrs: { id: run }, props: { bind: run, picker: week, mode: range, bindRange: runSpan, value: null, weekStart: 1 } }
+    - { type: ui-date-picker, attrs: { id: dp }, props: { bind: wk, picker: week, weeks: local, weekStart: 0 } }
+"##,
+        r##"
+        const day = (c, k) => $(`#${c} [data-key="${k}"]`);
+        const marks = (c) => $$(`#${c} [aria-pressed=true], #${c} [data-in-range]`).map((b) => b.dataset.key.slice(8)).sort().join(",");
+        // A US week, Sunday 22 to Saturday 28 November, written as its first day.
+        log(marks("us"), day("us", "2026-11-22").hasAttribute("data-range-start"), day("us", "2026-11-28").hasAttribute("data-range-end"), $("#dp [data-cal-trigger]").textContent.trim());
+        day("us", "2026-11-04").click(); await wait(30); log(S().wk, JSON.stringify(S().span));
+        // A range of ISO weeks: two picks, each its whole week, written as the weeks.
+        day("run", "2026-11-11").click(); await wait(30); day("run", "2026-11-25").click(); await wait(30);
+        log(JSON.stringify(S().run), JSON.stringify(S().runSpan), day("run", "2026-11-09").hasAttribute("data-range-start"), day("run", "2026-11-29").hasAttribute("data-range-end"));
+        log($("#run [data-cal-live]")?.textContent ?? "");
+"##,
+        &[
+            "22,23,24,25,26,27,28 true true Nov 22 – 28, 2026",
+            r#"2026-11-01 {"from":"2026-11-01","to":"2026-11-07"}"#,
+            r#"{"from":"2026-W46","to":"2026-W48"} {"from":"2026-11-09","to":"2026-11-29"} true true"#,
+            "Week 46, 2026 (Nov 9 – Nov 15) to Week 48, 2026 (Nov 23 – Nov 29) selected",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn date_picker_reads_dates_typed_in_other_languages() {
+    check(
+        "typed-languages",
+        r##"
+lang: de
+labels: { DD: TT, YYYY: JJJJ }
+state: { de: null, fr: null, ru: null, ar: null, hi: null }
+root:
+  type: stack
+  children:
+    - { type: ui-date-picker, attrs: { id: de }, props: { bind: de, input: true, locale: de-DE } }
+    - { type: ui-date-picker, attrs: { id: fr }, props: { bind: fr, input: true, locale: fr-FR } }
+    - { type: ui-date-picker, attrs: { id: ru }, props: { bind: ru, input: true, locale: ru-RU } }
+    - { type: ui-date-picker, attrs: { id: ar }, props: { bind: ar, input: true, locale: ar-EG } }
+    - { type: ui-date-picker, attrs: { id: hi }, props: { bind: hi, input: true, locale: hi-IN } }
+"##,
+        r##"
+        const enter = async (id, text) => {
+          const f = $(`#${id} [data-cal-input]`); f.focus(); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true }));
+          f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await wait(10);
+          return f;
+        };
+        const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), day = (n) => iso(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + n)));
+        // The placeholder's letters from `labels`.
+        log($("#de [data-cal-input]").placeholder);
+        // German: a month name with its umlaut, or without; and `morgen`.
+        await enter("de", "3. März 2026"); log(S().de); await enter("de", "3 marz 2026"); log(S().de);
+        await enter("de", "morgen"); log(S().de === day(1));
+        // French: an abbreviation with its dot and accent, or neither; `hier`.
+        await enter("fr", "12 févr. 2026"); log(S().fr); await enter("fr", "12 fevr 2026"); log(S().fr);
+        await enter("fr", "hier"); log(S().fr === day(-1));
+        // Russian: the month as it's written in a date (марта, not март).
+        await enter("ru", "8 марта 2026"); log(S().ru);
+        // Arabic: the locale's own digits, and the text it writes read back as the same day.
+        const fa = await enter("ar", "٢٣/١١/٢٠٢٦"); log(S().ar);
+        await enter("ar", fa.value); log(S().ar, fa.getAttribute("aria-invalid"));
+        // Hindi: a month name with its vowel signs, and Devanagari digits.
+        await enter("hi", "५ मार्च २०२६"); log(S().hi);
+"##,
+        &[
+            "TT.MM.JJJJ",
+            "2026-03-03",
+            "2026-03-03",
+            "true",
+            "2026-02-12",
+            "2026-02-12",
+            "true",
+            "2026-03-08",
+            "2026-11-23",
+            "2026-11-23 null",
+            "2026-03-05",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn date_picker_picks_times_in_a_zone() {
     check(
         "time-zone",
