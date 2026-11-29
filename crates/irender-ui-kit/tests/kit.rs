@@ -2423,6 +2423,16 @@ fn data_sources_queries_and_joined_tables() {
 }
 
 #[test]
+fn date_picker_time_zones_are_checked() {
+    let cal = |props: Json| render_with(json!({ "type": "ui-date-picker", "props": props }), json!({ "at": null, "tz": "Asia/Tokyo" }), json!({}));
+    assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "Europe/London" })).is_ok());
+    assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "UTC" })).is_ok());
+    assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "{{ tz }}" })).is_ok());
+    assert!(cal(json!({ "bind": "at", "timeZone": "Europe/London" })).unwrap_err().to_string().contains("goes with `time`"));
+    assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "BST" })).unwrap_err().to_string().contains("a zone's name"));
+}
+
+#[test]
 fn form_remote_rules_are_checked() {
     let form = |remote: Json| render_with(json!({ "type": "ui-form", "props": { "rules": { "code": { "remote": remote } } } }), json!({ "code": "" }), json!({}));
     assert!(form(json!({ "url": "/check", "method": "POST", "with": ["workspace"], "params": { "kind": "team" } })).is_ok());

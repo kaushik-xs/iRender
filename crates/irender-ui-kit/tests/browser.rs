@@ -10593,6 +10593,10 @@ fn data_queries_show_writes_to_their_records_in_chrome() {
                 if path == "/finish" {
                     fin.store(true, Ordering::SeqCst);
                 }
+                // A connection Chrome opened ahead and closed without asking anything.
+                if method.is_empty() {
+                    return;
+                }
                 if !matches!(path.as_str(), "/hold" | "/finish") {
                     seen.lock().unwrap().push(format!("{method} {path}"));
                 }

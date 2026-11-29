@@ -175,6 +175,7 @@ root: …
 "Start time": "Start time"
 "End": "End"
 "Start": "Start"
+"Times in {zone}": "Times in {zone}"
 "Time": "Time"
 "Compare": "Compare"
 "Compare with": "Compare with"

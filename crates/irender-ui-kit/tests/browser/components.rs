@@ -1836,6 +1836,52 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn date_picker_picks_times_in_a_zone() {
+    check(
+        "time-zone",
+        r##"
+lang: en-GB
+state: { at: "2026-03-29T13:30:00Z", tz: Europe/London, span: { from: "2026-07-01T13:00:00Z", to: "2026-07-02T21:00:00Z" } }
+root:
+  type: stack
+  children:
+    - { type: ui-calendar, props: { bind: at, time: true, timeZone: "{{ tz }}" }, attrs: { id: one } }
+    - { type: ui-date-picker, props: { bind: at, time: true, timeZone: "{{ tz }}" }, attrs: { id: dp } }
+    - { type: ui-calendar, props: { bind: span, mode: range, time: true, timeZone: America/New_York }, attrs: { id: two } }
+"##,
+        r##"
+        const t = (id, end) => $(`#${id} [data-cal-time-input${end ? '="' + end + '"' : ""}]`);
+        const pick = (input, v) => { input.value = v; input.dispatchEvent(new Event("change", { bubbles: true })); };
+        const shown = () => `${t("one").value} ${$("#one [data-cal-zone]").textContent} | ${$("#dp [data-cal-trigger]").textContent.trim()}`;
+        // 13:30 UTC on the day the clocks went forward is 14:30 in London.
+        log(shown());
+        pick(t("one"), "09:00"); await wait(30); log(S().at);
+        // Another zone: the same moment, its clock.
+        root.__irender.set("tz", "Asia/Kolkata"); await wait(30); log(shown());
+        // A time the clocks skip (01:30 on 29 March in London) is the hour after.
+        root.__irender.set("tz", "Europe/London"); root.__irender.set("at", "2026-03-29T00:15:00Z"); await wait(30);
+        pick(t("one"), "01:30"); await wait(30); log(S().at, t("one").value);
+        // One that happens twice (01:30 on 25 October) is the first.
+        root.__irender.set("at", "2026-10-25T12:00:00Z"); await wait(30);
+        pick(t("one"), "01:30"); await wait(30); log(S().at, $("#one [data-cal-zone]").textContent);
+        // A range: each end in New York's time.
+        log(t("two", "from").value, t("two", "to").value);
+        pick(t("two", "to"), "18:00"); await wait(30); log(JSON.stringify(S().span));
+"##,
+        &[
+            "14:30 Times in Europe/London (BST) | 29 Mar 2026, 14:30 BST",
+            "2026-03-29T08:00:00Z",
+            "13:30 Times in Asia/Kolkata (GMT+5:30) | 29 Mar 2026, 13:30 GMT+5:30",
+            "2026-03-29T01:30:00Z 02:30",
+            "2026-10-25T00:30:00Z Times in Europe/London (GMT)",
+            "09:00 17:00",
+            r#"{"from":"2026-07-01T13:00:00Z","to":"2026-07-02T22:00:00Z"}"#,
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn form_builder_shows_fields_when_and_checks_patterns() {
     let doc = r##"
 state:

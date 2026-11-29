@@ -2143,6 +2143,7 @@ ui-calendar: An inline calendar: days (with a time), months, quarters or years; 
   mode         one of: single, range, multiple  `single` (default), `range` or `multiple`
   time         bool  A time as well as the day: one, or with `mode: range` a start and an end time (days only, not `multiple`)
   step         number  With `time`, minutes between times (default 1)
+  timeZone     any  With `time`, the zone times are picked in, e.g. `Europe/London` or `{{ venue.timeZone }}`: the value is then the moment, in UTC (`2026-03-01T14:30:00Z`), shown and typed as the clock reads there, with the zone's name beside it
   min          any  Earliest date: `2026-01-01`, or `today`, `today-30d`, `today+1y`; may use state
   max          any  Latest date, as `min`
   disabledDates any  Dates that can't be picked: `2026-12-25`, or `{ from, to }`; may use state
@@ -2168,6 +2169,7 @@ ui-date-picker: A button that opens a calendar in a popover: a day (with a time)
   mode         one of: single, range, multiple  `single` (default), `range` or `multiple`
   time         bool  A time as well as the day: one, or with `mode: range` a start and an end time (days only, not `multiple`)
   step         number  With `time`, minutes between times (default 1)
+  timeZone     any  With `time`, the zone times are picked in, e.g. `Europe/London` or `{{ venue.timeZone }}`: the value is then the moment, in UTC (`2026-03-01T14:30:00Z`), shown and typed as the clock reads there, with the zone's name beside it
   min          any  Earliest date: `2026-01-01`, or `today`, `today-30d`, `today+1y`; may use state
   max          any  Latest date, as `min`
   disabledDates any  Dates that can't be picked: `2026-12-25`, or `{ from, to }`; may use state

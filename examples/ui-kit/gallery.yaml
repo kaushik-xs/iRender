@@ -283,6 +283,8 @@ state:
   due: "2026-11-24"
   meeting: null
   booking: null
+  venueZone: Europe/London
+  venueAt: "2026-03-29T13:30:00Z"
   period: null
   periodDates: null
   compared: { from: "2026-11-01", to: "2026-11-22" }
@@ -1260,6 +1262,14 @@ root:
                       props: { label: Room booking, description: "A range with a start and an end time. booking = {{ booking }}" }
                       children:
                         - { type: ui-date-picker, props: { bind: booking, mode: range, time: true, step: 30, placeholder: Pick the days and times } }
+                    - type: ui-field
+                      props: { label: Venue booking, description: "Picked in the venue's time, kept as the moment in UTC. venueAt = {{ venueAt }}" }
+                      children:
+                        - type: stack
+                          props: { direction: row, gap: 8, wrap: true }
+                          children:
+                            - { type: ui-select, props: { bind: venueZone, options: [{ value: Europe/London, label: London }, { value: America/New_York, label: New York }, { value: Asia/Kolkata, label: Bengaluru }, { value: Australia/Sydney, label: Sydney }] } }
+                            - { type: ui-date-picker, props: { bind: venueAt, time: true, step: 15, timeZone: "{{ venueZone }}", placeholder: Pick a day and time } }
                     - type: ui-field
                       props: { label: Reporting period, description: "periodDates = {{ periodDates }}" }
                       children:

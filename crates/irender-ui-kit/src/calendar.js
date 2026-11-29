@@ -132,9 +132,56 @@
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)]));
     };
 
+    // ---- `timeZone` (with `time`): the value is a moment, `2026-03-01T14:30:00Z`, and the
+    // calendar shows and takes it as the clock reads in that zone. Inside, everything is
+    // that clock's `2026-03-01T14:30`; it's turned into the moment where it's written.
+    const zone = () => {
+      const z = cfg.time && cfg.timeZone ? resolve(cfg.timeZone) : null;
+      if (!z) return null;
+      // A zone the browser knows, by the name it was given (not the one it's filed under).
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: z });
+        return String(z);
+      } catch {
+        return null;
+      }
+    };
+    const clock = (ms, z) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+      return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+    };
+    // Minutes the zone is ahead of UTC at a moment.
+    const ahead = (ms, z) => Math.round((Date.parse(clock(ms, z) + ":00Z") - Math.floor(ms / 6e4) * 6e4) / 6e4);
+    // A moment as the zone's clock reads it; a value that isn't one is left as it is.
+    function toClock(v, z) {
+      if (typeof v !== "string" || !/T\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/i.test(v) || isNaN(Date.parse(v))) return v;
+      return clock(Date.parse(v), z);
+    }
+    // The zone's clock as a moment. A time the clocks skip (spring forward) is the one an
+    // hour on, as if they hadn't; one that happens twice (fall back) is the first.
+    function toMoment(w, z) {
+      if (typeof w !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(w)) return w;
+      const guess = Date.parse(w + ":00Z"), before = guess - ahead(guess - 432e5, z) * 6e4, after = guess - ahead(guess + 432e5, z) * 6e4;
+      const fits = [before, after].filter((t) => clock(t, z) === w);
+      return new Date(fits.length ? Math.min(...fits) : before).toISOString().replace(".000Z", "Z");
+    }
+    const zoned = (v, f) => {
+      const z = zone();
+      if (!z) return v;
+      if (isObj(v)) return { ...v, from: f(v.from, z), to: f(v.to, z) };
+      return f(v, z);
+    };
+    // The zone's short name on a day (`GMT`, `BST`, `GMT+5:30`), to show beside times.
+    function zoneName(day) {
+      const z = zone();
+      if (!z || !day) return "";
+      const at = Date.parse(toMoment(`${day}T12:00`, z));
+      return new Intl.DateTimeFormat(cfg.locale || undefined, { timeZone: z, timeZoneName: "short" }).formatToParts(new Date(at)).find((p) => p.type === "timeZoneName")?.value ?? z;
+    }
+
     // ---- the value: in state when bound, here otherwise
     let local = cfg.value ?? null;
-    const raw = () => (cfg.bind ? api.state[cfg.bind] : local);
+    const raw = () => zoned(cfg.bind ? api.state[cfg.bind] : local, toClock);
     function read() {
       const v = raw();
       if (mode === "range") return { from: keyOf(isObj(v) ? v.from : null), to: keyOf(isObj(v) ? v.to : null) };
@@ -171,13 +218,14 @@
       // The previous period and last year's follow the range.
       const c = readCompare();
       if (c && c.type !== "custom") storeCompare({ type: c.type, ...derive(c.type, v) });
-      if (cfg.bindRange) api.set(cfg.bindRange, rangeOf(v));
-      if (cfg.bind) api.set(cfg.bind, out);
+      const moment = zoned(out, toMoment), span = zoned(rangeOf(v), toMoment);
+      if (cfg.bindRange) api.set(cfg.bindRange, span);
+      if (cfg.bind) api.set(cfg.bind, moment);
       else {
-        local = out;
+        local = moment;
         render();
       }
-      api.emit("change", { value: out, range: rangeOf(v), compare: kinds ? rawCompare() ?? null : undefined });
+      api.emit("change", { value: moment, range: span, compare: kinds ? rawCompare() ?? null : undefined });
     }
 
     // ---- a period to compare with (`compare`, ranges only): the one before, the same
@@ -272,7 +320,8 @@
         if (cfg.time) {
           // One day: its times once; two: each day with its time.
           const a = timeText(fromTime || "00:00"), b = timeText(toTime || "23:59");
-          return v.from === v.to ? `${label(v.from)}, ${a} – ${b}` : `${label(v.from)}, ${a} – ${label(v.to)}, ${b}`;
+          const tz = zone() ? " " + zoneName(v.from) : "";
+          return v.from === v.to ? `${label(v.from)}, ${a} – ${b}${tz}` : `${label(v.from)}, ${a} – ${label(v.to)}, ${b}${tz}`;
         }
         return v.from === v.to ? label(v.from) : `${label(v.from)} – ${label(v.to)}`;
       }
@@ -283,7 +332,7 @@
         const w = isoWeek(v), f = fmt("weekSpan", { month: "short", day: "numeric" });
         return `${L("Week {n}, {year}", { n: +w.slice(6), year: w.slice(0, 4) })} (${f.format(mondayOf(v))} – ${f.format(addDays(mondayOf(v), 6))})`;
       }
-      return cfg.time && time ? `${label(v)}, ${timeText(time)}` : label(v);
+      return cfg.time && time ? `${label(v)}, ${timeText(time)}${zone() ? " " + zoneName(v) : ""}` : label(v);
     }
 
     // A comparison as text: `Feb 1, 2026 – Feb 28, 2026`.
@@ -531,9 +580,11 @@
           return h("label", { "data-cal-time": true }, end ? L("End") : L("Start"), input);
         };
         main.append(h("div", { "data-cal-times": true }, one(false), one(true)));
+        if (zone()) main.append(h("div", { "data-cal-zone": true }, L("Times in {zone}", { zone: `${zone().replace(/_/g, " ")} (${zoneName(v.from || isoDay(new Date()))})` })));
       } else if (cfg.time) {
         const input = h("input", { type: "time", step: String(Math.round(cfg.step * 60)), value: time, "aria-label": L("Time"), "data-cal-time-input": true });
         main.append(h("label", { "data-cal-time": true }, L("Time"), input));
+        if (zone()) main.append(h("div", { "data-cal-zone": true }, L("Times in {zone}", { zone: `${zone().replace(/_/g, " ")} (${zoneName(v || isoDay(new Date()))})` })));
       }
       if (kinds) {
         const box = h("div", { "data-cal-compare": true });
@@ -584,6 +635,7 @@
         const inputs = mode === "range" ? [[`${cfg.name}[from]`, ends(v).from ?? ""], [`${cfg.name}[to]`, ends(v).to ?? ""]]
           : mode === "multiple" ? v.map((k) => [cfg.name, k])
           : [[cfg.name, v ? (cfg.time ? `${v}T${time || "00:00"}` : v) : ""]];
+        if (zone()) for (const i of inputs) i[1] = zoned(i[1], toMoment);
         const cv = c && rawCompare();
         if (cv) inputs.push([`${cfg.name}[compareFrom]`, cv.from ?? ""], [`${cfg.name}[compareTo]`, cv.to ?? ""]);
         hidden.replaceChildren(...inputs.map(([n, val]) => h("input", { type: "hidden", name: n, value: val })));
