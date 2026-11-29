@@ -2454,14 +2454,6 @@ fn transfer_list_options_from_a_server() {
 }
 
 #[test]
-fn week_pickers_take_local_weeks_and_ranges() {
-    let cal = |props: Json| render_with(json!({ "type": "ui-calendar", "props": props }), json!({ "w": null }), json!({}));
-    assert!(cal(json!({ "bind": "w", "picker": "week", "weeks": "local", "weekStart": 0 })).unwrap().body.contains("&quot;weeks&quot;:&quot;local&quot;"));
-    assert!(cal(json!({ "bind": "w", "picker": "week", "mode": "range" })).is_ok());
-    assert!(cal(json!({ "bind": "w", "picker": "week", "mode": "multiple" })).unwrap_err().to_string().contains("not with `multiple` or `input`"));
-}
-
-#[test]
 fn date_picker_time_zones_are_checked() {
     let cal = |props: Json| render_with(json!({ "type": "ui-date-picker", "props": props }), json!({ "at": null, "tz": "Asia/Tokyo" }), json!({}));
     assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "Europe/London" })).is_ok());

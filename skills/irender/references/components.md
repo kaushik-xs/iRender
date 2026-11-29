@@ -2146,9 +2146,9 @@ ui-carousel: Slides in a row that scrolls sideways and snaps to each one: images
   parts: track, previous, next, dots, play
   children: yes
 ui-calendar: An inline calendar: days (with a time), months, quarters or years; one, a range or several; limits, presets, financial years and full keyboard support.
-  bind         statekey  State key holding the value: `2026-03-01` (with `time`, `2026-03-01T14:30`; `2026-W09` (an ISO week; `2026-03-01`, its first day, with `weeks: local`), `2026-03`, `2026-Q1` or `2026` for the other pickers), `{ from, to }` with `mode: range` (with `time`, `{ from: 2026-03-02T09:00, to: 2026-03-06T17:00 }`), a list with `multiple`
+  bind         statekey  State key holding the value: `2026-03-01` (with `time`, `2026-03-01T14:30`; `2026-W09` (an ISO week), `2026-03`, `2026-Q1` or `2026` for the other pickers), `{ from, to }` with `mode: range` (with `time`, `{ from: 2026-03-02T09:00, to: 2026-03-06T17:00 }`), a list with `multiple`
   value        any  Starting value, when not bound
-  picker       one of: day, week, month, quarter, year  What is picked: `day` (default), `week` (a whole week, or a range of them, from the days; see `weeks`), `month`, `quarter` or `year`
+  picker       one of: day, week, month, quarter, year  What is picked: `day` (default), `week` (a whole week, Monday to Sunday, from the days), `month`, `quarter` or `year`
   mode         one of: single, range, multiple  `single` (default), `range` or `multiple`
   time         bool  A time as well as the day: one, or with `mode: range` a start and an end time (days only, not `multiple`)
   step         number  With `time`, minutes between times (default 1)
@@ -2159,7 +2159,6 @@ ui-calendar: An inline calendar: days (with a time), months, quarters or years; 
   disabledDays any  Weekdays that can't be picked: 0 Sunday … 6 Saturday, e.g. `[0, 6]`
   months       number  Months shown side by side (default 1; 2 suits ranges)
   weekStart    number  First day of the week, 0 Sunday … 6 Saturday (default: the locale's)
-  weeks        one of: iso, local  With `picker: week`: `iso` (default), Monday to Sunday, written `2026-W09`; or `local`, from `weekStart` (or the locale's first day), written as its first day, `2026-03-01`
   fiscalStart  number  Month a financial year starts, 1–12 (default 1); quarters and years follow it
   presets      any  Shortcuts beside the calendar: names (`last7`, `thisMonth`, `lastQuarter`, `yearToDate`, …) or `{ label, from, to }`
   dropdowns    bool  Month and year menus in place of the caption, for dates far away such as birthdays
@@ -2173,9 +2172,9 @@ ui-calendar: An inline calendar: days (with a time), months, quarters or years; 
   clearable    bool  A Clear button under the calendar
   children: no
 ui-date-picker: A button that opens a calendar in a popover: a day (with a time), month, quarter or year; one, a range or several; presets, limits and financial years.
-  bind         statekey  State key holding the value: `2026-03-01` (with `time`, `2026-03-01T14:30`; `2026-W09` (an ISO week; `2026-03-01`, its first day, with `weeks: local`), `2026-03`, `2026-Q1` or `2026` for the other pickers), `{ from, to }` with `mode: range` (with `time`, `{ from: 2026-03-02T09:00, to: 2026-03-06T17:00 }`), a list with `multiple`
+  bind         statekey  State key holding the value: `2026-03-01` (with `time`, `2026-03-01T14:30`; `2026-W09` (an ISO week), `2026-03`, `2026-Q1` or `2026` for the other pickers), `{ from, to }` with `mode: range` (with `time`, `{ from: 2026-03-02T09:00, to: 2026-03-06T17:00 }`), a list with `multiple`
   value        any  Starting value, when not bound
-  picker       one of: day, week, month, quarter, year  What is picked: `day` (default), `week` (a whole week, or a range of them, from the days; see `weeks`), `month`, `quarter` or `year`
+  picker       one of: day, week, month, quarter, year  What is picked: `day` (default), `week` (a whole week, Monday to Sunday, from the days), `month`, `quarter` or `year`
   mode         one of: single, range, multiple  `single` (default), `range` or `multiple`
   time         bool  A time as well as the day: one, or with `mode: range` a start and an end time (days only, not `multiple`)
   step         number  With `time`, minutes between times (default 1)
@@ -2186,7 +2185,6 @@ ui-date-picker: A button that opens a calendar in a popover: a day (with a time)
   disabledDays any  Weekdays that can't be picked: 0 Sunday … 6 Saturday, e.g. `[0, 6]`
   months       number  Months shown side by side (default 1; 2 suits ranges)
   weekStart    number  First day of the week, 0 Sunday … 6 Saturday (default: the locale's)
-  weeks        one of: iso, local  With `picker: week`: `iso` (default), Monday to Sunday, written `2026-W09`; or `local`, from `weekStart` (or the locale's first day), written as its first day, `2026-03-01`
   fiscalStart  number  Month a financial year starts, 1–12 (default 1); quarters and years follow it
   presets      any  Shortcuts beside the calendar: names (`last7`, `thisMonth`, `lastQuarter`, `yearToDate`, …) or `{ label, from, to }`
   dropdowns    bool  Month and year menus in place of the caption, for dates far away such as birthdays

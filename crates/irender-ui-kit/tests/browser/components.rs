@@ -1929,41 +1929,6 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
-fn date_picker_picks_local_weeks_and_ranges_of_them() {
-    check(
-        "week-local",
-        r##"
-lang: en-US
-state: { wk: "2026-11-22", span: null, run: { from: null, to: null }, runSpan: null }
-root:
-  type: stack
-  children:
-    - { type: ui-calendar, attrs: { id: us }, props: { bind: wk, picker: week, weeks: local, weekStart: 0, bindRange: span } }
-    - { type: ui-calendar, attrs: { id: run }, props: { bind: run, picker: week, mode: range, bindRange: runSpan, value: null, weekStart: 1 } }
-    - { type: ui-date-picker, attrs: { id: dp }, props: { bind: wk, picker: week, weeks: local, weekStart: 0 } }
-"##,
-        r##"
-        const day = (c, k) => $(`#${c} [data-key="${k}"]`);
-        const marks = (c) => $$(`#${c} [aria-pressed=true], #${c} [data-in-range]`).map((b) => b.dataset.key.slice(8)).sort().join(",");
-        // A US week, Sunday 22 to Saturday 28 November, written as its first day.
-        log(marks("us"), day("us", "2026-11-22").hasAttribute("data-range-start"), day("us", "2026-11-28").hasAttribute("data-range-end"), $("#dp [data-cal-trigger]").textContent.trim());
-        day("us", "2026-11-04").click(); await wait(30); log(S().wk, JSON.stringify(S().span));
-        // A range of ISO weeks: two picks, each its whole week, written as the weeks.
-        day("run", "2026-11-11").click(); await wait(30); day("run", "2026-11-25").click(); await wait(30);
-        log(JSON.stringify(S().run), JSON.stringify(S().runSpan), day("run", "2026-11-09").hasAttribute("data-range-start"), day("run", "2026-11-29").hasAttribute("data-range-end"));
-        log($("#run [data-cal-live]")?.textContent ?? "");
-"##,
-        &[
-            "22,23,24,25,26,27,28 true true Nov 22 – 28, 2026",
-            r#"2026-11-01 {"from":"2026-11-01","to":"2026-11-07"}"#,
-            r#"{"from":"2026-W46","to":"2026-W48"} {"from":"2026-11-09","to":"2026-11-29"} true true"#,
-            "Week 46, 2026 (Nov 9 – Nov 15) to Week 48, 2026 (Nov 23 – Nov 29) selected",
-        ],
-    );
-}
-
-#[test]
-#[ignore = "needs Chrome; run with --ignored"]
 fn date_picker_picks_times_in_a_zone() {
     check(
         "time-zone",

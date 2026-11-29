@@ -113,15 +113,10 @@
       const jan4 = D(y, 1, 4);
       return addDays(jan4, (w - 1) * 7 - ((jan4.getUTCDay() + 6) % 7));
     }
-    // A week's first day: Monday for ISO weeks; with `weeks: local`, `weekStart` (or the
-    // locale's first day), the week then written as that day (`2026-03-01`).
-    const localWeeks = week && cfg.weeks === "local";
     const mondayOf = (k) => {
-      const d = u.start(k), first = localWeeks ? weekStart() : 1;
-      return addDays(d, -((d.getUTCDay() - first + 7) % 7));
+      const d = u.start(k);
+      return addDays(d, -((d.getUTCDay() + 6) % 7));
     };
-    const weekValue = (k) => (localWeeks ? isoDay(mondayOf(k)) : isoWeek(k));
-    const weekEnd = (k) => addDays(mondayOf(k), 6);
     function isoWeek(k) {
       const thu = addDays(mondayOf(k), 3), y = thu.getUTCFullYear();
       return `${y}-W${pad(Math.floor((thu - isoMonday(y, 1)) / (7 * DAY)) + 1)}`;
@@ -185,8 +180,7 @@
     const ends = (v) => (cfg.time ? { from: v.from && withTime(v.from, fromTime, "00:00"), to: v.to && withTime(v.to, toTime, "23:59") } : { from: v.from, to: v.to });
     // The dates a value covers, for `bindRange`.
     function rangeOf(v) {
-      if (week && mode === "range") return v.from ? { from: isoDay(mondayOf(v.from)), to: v.to ? isoDay(weekEnd(v.to)) : null } : null;
-      if (week) return v ? { from: isoDay(mondayOf(v)), to: isoDay(weekEnd(v)) } : null;
+      if (week) return v ? { from: isoDay(mondayOf(v)), to: isoDay(addDays(mondayOf(v), 6)) } : null;
       if (mode === "range" && cfg.time) return v.from ? { ...ends(v), to: v.to ? ends(v).to : null } : null;
       if (mode === "range") return v.from ? { from: isoDay(u.start(v.from)), to: v.to ? isoDay(u.end(v.to)) : null } : null;
       if (mode === "multiple") return v.map((k) => ({ from: isoDay(u.start(k)), to: isoDay(u.end(k)) }));
@@ -195,8 +189,7 @@
       return { from: isoDay(u.start(v)), to: isoDay(u.end(v)) };
     }
     function write(v) {
-      const out = week && mode === "range" ? (v.from ? { from: weekValue(v.from), to: v.to ? weekValue(v.to) : null } : null)
-        : week ? (v ? weekValue(v) : null) : mode === "range" ? (v.from ? { ...ends(v), to: v.to ? ends(v).to : null } : null) : mode === "multiple" ? v : v && cfg.time ? `${v}T${time || "00:00"}` : v;
+      const out = week ? (v ? isoWeek(v) : null) : mode === "range" ? (v.from ? { ...ends(v), to: v.to ? ends(v).to : null } : null) : mode === "multiple" ? v : v && cfg.time ? `${v}T${time || "00:00"}` : v;
       // The previous period and last year's follow the range.
       const c = readCompare();
       if (c && c.type !== "custom") storeCompare({ type: c.type, ...derive(c.type, v) });
@@ -305,12 +298,15 @@
           const tz = zone() ? " " + zoneName(v.from) : "";
           return v.from === v.to ? `${label(v.from)}, ${a} – ${b}${tz}` : `${label(v.from)}, ${a} – ${label(v.to)}, ${b}${tz}`;
         }
-        if (week) return sameWeekOf(v.from, v.to) ? weekText(v.from) : `${weekText(v.from)} – ${weekText(v.to)}`;
         return v.from === v.to ? label(v.from) : `${label(v.from)} – ${label(v.to)}`;
       }
       if (mode === "multiple") return v.length === 0 ? "" : v.length === 1 ? label(v[0]) : L("{n} selected", { n: v.length });
       if (!v) return "";
-      if (week) return weekText(v);
+      // Labels: "Week {n}, {year}"
+      if (week) {
+        const w = isoWeek(v), f = fmt("weekSpan", { month: "short", day: "numeric" });
+        return `${L("Week {n}, {year}", { n: +w.slice(6), year: w.slice(0, 4) })} (${f.format(mondayOf(v))} – ${f.format(addDays(mondayOf(v), 6))})`;
+      }
       return cfg.time && time ? `${label(v)}, ${timeText(time)}${zone() ? " " + zoneName(v) : ""}` : label(v);
     }
 
@@ -318,16 +314,6 @@
     const spanText = (r) => (!r.from ? "" : !r.to ? `${label(r.from)} – …` : r.from === r.to ? label(r.from) : `${label(r.from)} – ${label(r.to)}`);
     // Labels: "Previous period", "Same period last year", "Custom"
     const KINDS = { previous: "Previous period", lastYear: "Same period last year", custom: "Custom" };
-
-    // A week as words: an ISO week by its number and days, a local one by its days.
-    // Labels: "Week {n}, {year}"
-    function weekText(k) {
-      const f = fmt("weekSpan", { month: "short", day: "numeric" });
-      if (localWeeks) return fmt("weekRange", { month: "short", day: "numeric", year: "numeric" }).formatRange(mondayOf(k), weekEnd(k));
-      const w = isoWeek(k);
-      return `${L("Week {n}, {year}", { n: +w.slice(6), year: w.slice(0, 4) })} (${f.format(mondayOf(k))} – ${f.format(weekEnd(k))})`;
-    }
-    const sameWeekOf = (a, b) => !!a && !!b && isoDay(mondayOf(a)) === isoDay(mondayOf(b));
 
     // ---- presets: names, or `{ label, from, to }` with dates or `today±N`
     // Labels: "Today", "Yesterday", "Tomorrow", "Last 7 days", "Last 30 days", "Last 90 days", "Next 7 days", "Next 30 days", "This week", "Last week", "This month", "Last month", "Next month", "This quarter", "Last quarter", "This year", "Last year", "Year to date", "Month to date"
@@ -468,13 +454,11 @@
     function render(keepFocus) {
       const v = read(), lim = limits(), t = u.key(today());
       const focused = keepFocus ?? body.contains(document.activeElement);
-      const sameWeek = (k) => week && mode !== "range" && !!v && sameWeekOf(k, v);
-      const chosen = (k) => (week && mode !== "range" ? sameWeek(k) : mode === "range" ? (week ? k === a || k === b : k === v.from || k === v.to) : mode === "multiple" ? v.includes(k) : k === v);
+      const sameWeek = (k) => week && !!v && isoWeek(k) === isoWeek(v);
+      const chosen = (k) => (week ? sameWeek(k) : mode === "range" ? k === v.from || k === v.to : mode === "multiple" ? v.includes(k) : k === v);
       // A range in progress shows up to the cell under the pointer.
       const span = (r, live) => (r?.from ? [r.from, r.to ?? (live ? hover : null) ?? r.from].sort((x, y) => u.start(x) - u.start(y)) : [null, null]);
-      let [a, b] = mode === "range" ? span(v, !picking) : [null, null];
-      // A range of weeks runs from the first week's first day to the last one's last.
-      if (week && a) [a, b] = [isoDay(mondayOf(a)), isoDay(weekEnd(b))];
+      const [a, b] = mode === "range" ? span(v, !picking) : [null, null];
       const between = (k) => a && u.start(k) > u.start(a) && u.start(k) < u.start(b);
       // The comparison, drawn over the range, and while it's picked up to the pointer.
       const c = readCompare();
@@ -548,9 +532,9 @@
               "aria-current": k === t ? "date" : null,
               "data-today": k === t || null,
               "data-outside": outside || null,
-              "data-in-range": between(k) || (sameWeek(k) && isoDay(mondayOf(k)) !== k && isoDay(weekEnd(k)) !== k) || null,
+              "data-in-range": between(k) || (sameWeek(k) && isoDay(mondayOf(k)) !== k && isoDay(addDays(mondayOf(k), 6)) !== k) || null,
               "data-range-start": (a && k === a) || (sameWeek(k) && isoDay(mondayOf(k)) === k) || null,
-              "data-range-end": (b && k === b) || (sameWeek(k) && isoDay(weekEnd(k)) === k) || null,
+              "data-range-end": (b && k === b) || (sameWeek(k) && isoDay(addDays(mondayOf(k), 6)) === k) || null,
               "data-compare": compared(k) || null,
               "data-compare-start": ca && k === ca ? true : null,
               "data-compare-end": cb && k === cb ? true : null,
@@ -662,12 +646,12 @@
       } else if (!v.from || v.to) {
         hover = null;
         write({ from: k, to: null });
-        say(L("Range starts {date}; pick the end", { date: week ? weekText(k) : label(k, true) }));
+        say(L("Range starts {date}; pick the end", { date: label(k, true) }));
       } else {
         const [from, to] = [v.from, k].sort((x, y) => u.start(x) - u.start(y));
         hover = null;
         write({ from, to });
-        say(L("{from} to {to} selected", { from: week ? weekText(from) : label(from, true), to: week ? weekText(to) : label(to, true) }));
+        say(L("{from} to {to} selected", { from: label(from, true), to: label(to, true) }));
         if (popover && cfg.closeOnSelect) close();
       }
       render(true);
