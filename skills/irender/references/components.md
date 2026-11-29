@@ -2592,7 +2592,8 @@ ui-twin-panel: Content that floats above a `ui-twin`, e.g. a legend, counts or f
   position     one of: top-left, top-center, top-right, bottom-left, bottom-center, bottom-right  Corner or edge of the view (default top-left)
   children: yes
 ui-icon: An SVG icon from the icon kit's packs, drawn in the current text colour.
-  name         string (required)  `pack:icon` (e.g. `logistics:truck`) or a bare `icon`, found in the first pack that has it
+  name         any (required)  `pack:icon` (e.g. `logistics:truck`) or a bare `icon`, found in the first pack that has it. From state only with `names`
+  names        any  Every icon `name` may be, written as it will be, for a `name` from state: each is drawn, and the one `name` is shown
   variant      one of: outline, filled  `outline` (default) or `filled`
   size         any  Number (px) or CSS length; default `1em`, the size of the text around it, times the theme's `size.icon`
   label        any  Accessible name. Without one the icon is decorative and hidden from screen readers

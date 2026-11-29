@@ -89,6 +89,8 @@ root:
             - type: else
               children:
                 - { type: ui-icon, props: { name: status:pending, size: 24, label: Awaiting delivery } }
+            # Or a name from state, with every icon it may be listed in `names`.
+            - { type: ui-icon, props: { name: "{{ done ? 'status:circle-check' : 'status:pending' }}", names: [status:circle-check, status:pending], size: 24, label: "{{ done ? 'Received' : 'Awaiting delivery' }}" }, style: { color: "{{ done ? '#16a34a' : 'inherit' }}" } }
 
     # Controls. Both styles are on the page; the class hides one, and the size is one
     # CSS variable that every icon reads, so changes are instant however many icons there are.

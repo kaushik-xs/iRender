@@ -26,7 +26,8 @@ cargo run -p irender-cli -- icons --json       # for tooling, or as page data
 
 | prop | |
 |---|---|
-| `name` | `pack:icon`, e.g. `logistics:truck`, or a bare `icon`, found in the first pack that has it. Required. |
+| `name` | `pack:icon`, e.g. `logistics:truck`, or a bare `icon`, found in the first pack that has it. Required. From state only with `names`. |
+| `names` | Every icon `name` may be, written as `name` will be (`[check, clock, close]`), for a `name` from state. |
 | `variant` | `outline` (default) or `filled`. |
 | `size` | Number (px) or CSS length. Default `1em`, the size of the text around it. May use state. |
 | `label` | Accessible name (`role="img"`, `aria-label`). Without it the icon is decorative and `aria-hidden`. |
@@ -34,7 +35,13 @@ cargo run -p irender-cli -- icons --json       # for tooling, or as page data
 - Strokes are always 2 grid units, the width the icons are drawn and spaced for, so there's no prop to change it.
 - The icon is an inline `<svg>` drawn in `currentColor`, so `color` (or the surrounding text) sets it. `attrs`, `class` and `style` apply to the `<svg>` as usual.
 - Only the icons a page uses are sent: there's no sprite or font to load.
-- `name` and `variant` are resolved on the server. They can come from server data (`"{{ order.icon }}"`), but not from `state`. To switch icons in the browser (say, outline to filled when an item is selected), use `if` / `else` with one `ui-icon` in each branch.
+- `name` and `variant` are resolved on the server. They can come from server data (`"{{ order.icon }}"`). A `name` from state, or from an item of a list the browser rebuilds, needs the icons it may be listed in `names`: each is drawn, and the one `name` is shown, in a `<span>` of the icon's size (which `attrs`, `class`, `style` and `label` go on). A `name` that's none of them shows nothing. Each listed icon is sent, so keep the list to the few it can be:
+
+  ```yaml
+  - { type: ui-icon, props: { name: "{{ task.done ? 'check' : 'clock' }}", names: [check, clock] } }
+  ```
+
+  `variant` can't come from state; use `if` / `else` with one `ui-icon` in each branch to switch outline to filled.
 - An unknown name is a render error that suggests close names (`unknown icon `trcuk`; did you mean `logistics:truck`?`).
 
 ## Built-in packs

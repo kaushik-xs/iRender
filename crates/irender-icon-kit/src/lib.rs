@@ -30,8 +30,12 @@ mod svg;
 pub use svg::Icon;
 
 use indexmap::IndexMap;
-use irender_core::{ComponentInfo, Node, PropDef, PropKind, StyleBlock, Val};
-use irender_html::{Component, RenderCx, RenderError, Registry};
+use irender_core::{
+    ComponentInfo, Node, Part, PropDef, PropKind, StyleBlock, Val,
+    expr::{BinOp, Expr},
+};
+use irender_html::{Component, Element, RenderCx, RenderError, Registry};
+use serde_json::{Value as Json, json};
 use std::{
     collections::{HashMap, HashSet},
     fmt, fs,
@@ -474,8 +478,9 @@ pub fn register_with(registry: &mut Registry, kit: IconKit) {
 const VARIANTS: &[&str] = &["outline", "filled"];
 
 const PROPS: &[PropDef] = &[
-    PropDef::new("name", PropKind::String, "`pack:icon` (e.g. `logistics:truck`) or a bare `icon`, found in the first pack that has it")
+    PropDef::new("name", PropKind::Any, "`pack:icon` (e.g. `logistics:truck`) or a bare `icon`, found in the first pack that has it. From state only with `names`")
         .required(),
+    PropDef::new("names", PropKind::Any, "Every icon `name` may be, written as it will be, for a `name` from state: each is drawn, and the one `name` is shown"),
     PropDef::new("variant", PropKind::Enum(VARIANTS), "`outline` (default) or `filled`"),
     PropDef::new("size", PropKind::Any, "Number (px) or CSS length; default `1em`, the size of the text around it, times the theme's `size.icon`"),
     PropDef::new("label", PropKind::Any, "Accessible name. Without one the icon is decorative and hidden from screen readers"),
@@ -502,19 +507,21 @@ impl Component for UiIcon {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        for prop in ["name", "variant"] {
+        for prop in ["variant", "names"] {
             if node.prop(prop).is_some_and(|v| cx.is_reactive(v)) {
-                return Err(RenderError::new(
-                    node,
-                    format!("`{prop}` can't use state; icons are drawn on the server. Switch between icons with `if` / `else`"),
-                ));
+                return Err(RenderError::new(node, format!("`{prop}` can't use state; icons are drawn on the server")));
             }
         }
-        let name = cx.prop_string(node, "name").ok_or_else(|| RenderError::new(node, "`name` is required"))?;
         let variant = match cx.prop_string(node, "variant").as_deref() {
             Some("filled") => Variant::Filled,
             _ => Variant::Outline,
         };
+        // With `names`, always all of them, so a list's items drawn on the server match
+        // the ones the browser draws from its template.
+        if let Some(name) = node.prop("name").filter(|v| cx.is_reactive(v) || node.prop("names").is_some()) {
+            return self.render_names(node, cx, name, variant);
+        }
+        let name = cx.prop_string(node, "name").ok_or_else(|| RenderError::new(node, "`name` is required"))?;
         let (_, icon) = self.kit.find(&name, variant).map_err(|e| RenderError::new(node, e.0))?;
 
         let mut sizing = StyleBlock::from_pairs(&[
@@ -547,5 +554,82 @@ impl Component for UiIcon {
         cx.markup(&icon.body);
         cx.close("svg");
         Ok(())
+    }
+}
+
+impl UiIcon {
+    /// A `name` from state: a box of the same size with every icon in `names`, all but the
+    /// one `name` is hidden. (SVG has no `hidden`, so a rule hides them.)
+    fn render_names(&self, node: &Node, cx: &mut RenderCx<'_>, name: &Val, variant: Variant) -> Result<(), RenderError> {
+        let names: Vec<String> = match cx.prop(node, "names") {
+            Some(Json::Array(a)) if !a.is_empty() => a.iter().map(|n| n.as_str().map(str::to_string)).collect::<Option<_>>(),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            RenderError::new(
+                node,
+                "`name` uses state: list the icons it may be in `names` (icons are drawn on the server), or switch between icons with `if` / `else`",
+            )
+        })?;
+        let icons = names
+            .iter()
+            .map(|n| self.kit.find(n, variant).map(|(_, i)| (n, i)).map_err(|e| RenderError::new(node, e.0)))
+            .collect::<Result<Vec<_>, _>>()?;
+        cx.global_css("ui-icon-names", "[data-icon-off]{display:none}");
+
+        let mut sizing = StyleBlock::from_pairs(&[
+            ("display", "inline-flex"),
+            ("flex-shrink", "0"),
+            ("vertical-align", "-0.125em"),
+        ]);
+        let size = node.prop("size").cloned().unwrap_or_else(|| Val::from("calc(1em * var(--size-icon, 1))"));
+        for property in ["width", "height"] {
+            if let Some(v) = cx.style_value(node, property, &size)? {
+                sizing.push(property, v);
+            }
+        }
+        let mut el = cx.element("span", node);
+        el.base_style(sizing);
+        match node.prop("label") {
+            Some(label) => el.attr("role", "img").attr("aria-label", label.clone()),
+            None => el.attr("aria-hidden", "true"),
+        };
+        cx.open(&el, node)?;
+        let name = text_expr(name);
+        for (n, icon) in icons {
+            let mut svg = Element::new("svg");
+            svg.base_style(StyleBlock::from_pairs(&[("width", "100%"), ("height", "100%")]))
+                .attr("xmlns", "http://www.w3.org/2000/svg")
+                .attr("viewBox", icon.view_box.as_str())
+                .attr("aria-hidden", "true")
+                .attr("data-icon", n.as_str());
+            for (k, v) in &icon.attrs {
+                svg.attr(k, v.as_str());
+            }
+            let other = Expr::Binary(BinOp::Ne, Box::new(name.clone()), Box::new(Expr::Lit(json!(n))));
+            svg.attr("data-icon-off", Val::Tpl(irender_core::Template { parts: vec![Part::Expr(other)] }));
+            cx.open(&svg, node)?;
+            cx.markup(&icon.body);
+            cx.close("svg");
+        }
+        cx.close("span");
+        Ok(())
+    }
+}
+
+/// A template as one expression: its only one, or its parts joined as text.
+fn text_expr(v: &Val) -> Expr {
+    match v {
+        Val::Lit(j) => Expr::Lit(j.clone()),
+        Val::Tpl(t) => match t.parts.as_slice() {
+            [Part::Expr(e)] => e.clone(),
+            parts => parts.iter().fold(Expr::Lit(json!("")), |text, p| {
+                let p = match p {
+                    Part::Lit(s) => Expr::Lit(json!(s)),
+                    Part::Expr(e) => e.clone(),
+                };
+                Expr::Binary(BinOp::Add, Box::new(text), Box::new(p))
+            }),
+        },
     }
 }

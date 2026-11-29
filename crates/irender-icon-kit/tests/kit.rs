@@ -99,9 +99,24 @@ fn names_from_server_data_work() {
 }
 
 #[test]
-fn names_that_read_state_are_an_error() {
+fn names_that_read_state_need_the_icons_listed() {
     let err = render(json!({ "name": "{{ n == 1 ? 'check' : 'close' }}" })).unwrap_err();
-    assert!(err.to_string().contains("can't use state"), "{err}");
+    assert!(err.to_string().contains("list the icons it may be in `names`"), "{err}");
+    let err = render(json!({ "name": "{{ n == 1 ? 'check' : 'close' }}", "names": ["check", "trcuk"] })).unwrap_err();
+    assert!(err.to_string().contains("unknown icon `trcuk`"), "{err}");
+    let err = render(json!({ "name": "{{ n == 1 ? 'check' : 'close' }}", "names": "{{ n }}" })).unwrap_err();
+    assert!(err.to_string().contains("`names` can't use state"), "{err}");
+}
+
+#[test]
+fn a_name_from_state_shows_one_of_its_names() {
+    let html = plain(&render(json!({ "name": "{{ n == 1 ? 'check' : 'close' }}", "names": ["check", "close"], "label": "Done" })).unwrap());
+    assert!(html.starts_with(r#"<span role="img" aria-label="Done"><svg"#), "{html}");
+    // Both drawn and kept up to date; the one the name isn't is hidden.
+    let svgs: Vec<_> = html.split("<svg").skip(1).collect();
+    assert_eq!(svgs.len(), 2, "{html}");
+    assert!(svgs[0].contains(r#"data-icon="check""#) && !svgs[0].contains("data-icon-off data-i-b"), "{html}");
+    assert!(svgs[1].contains(r#"data-icon="close""#) && svgs[1].contains("data-icon-off data-i-b"), "{html}");
 }
 
 #[test]
