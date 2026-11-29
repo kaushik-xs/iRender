@@ -1383,6 +1383,8 @@ ui-time-picker: A time of day, typed any way (`9`, `930`, `9:30pm`, `21.30`) or 
   disabled     any  Boolean or expression
   invalid      any  Mark it wrong
   locale       string  How times are written (default: the document's `lang`, else the browser's)
+  timeZone     any  The zone the time is on the clock of, e.g. `Europe/London` (may use state): named in the field, and `now` is its time. With `day`, the value is the moment, in UTC
+  day          any  With `timeZone`, the day the time is on, e.g. `{{ shift.date }}`: the value is then the moment (`2026-03-29T08:00:00Z`), not `HH:MM`
   parts: input
   children: no
 ui-stat: A figure: its label, value, change from before, a small trend line and progress to a target. Children go at the foot.
@@ -1632,6 +1634,7 @@ ui-event-calendar: Events in a month grid, a week of hours, or a list by day, co
   weekStart    number  0 for Sunday, 1 for Monday (default)
   maxPerDay    number  Events shown in a month's day before `+N more` (default 3)
   today        string  The date to treat as today (default: the real one)
+  timeZone     any  The zone whose clock the calendar is drawn on, e.g. `Europe/London` or `{{ venue.timeZone }}` (default: the viewer's): events given as moments (`2026-11-04T09:30:00Z`) are placed where they fall there, moved ones are written back as moments, and today and the time now follow it
   locale       string  Locale for dates and times (default: the document's `lang`, else the browser's)
   emptyText    any  The list view's text for a month with nothing in it
   label        any  Names it for screen readers (default `Calendar`)
@@ -2245,6 +2248,7 @@ ui-data-table: A data table: sorting, column filters, search, paging, row select
   reorderable  bool  Columns can be moved by dragging their header, or Alt and the arrow keys on it
   bindColumns  statekey  State key holding the columns' layout, `{ order, widths, hidden }`, to keep it
   export       any  An Export button that downloads the rows that pass the filters as CSV, or as Excel with a name ending in `.xlsx`: `true`, or the file's name. With `url`, every row matching the query is asked for first, a batch at a time
+  timeZone     any  The zone `date` and `datetime` columns are shown in, e.g. `Europe/London` or `{{ site.timeZone }}`: moments (`2026-03-01T14:30:00Z`) on its clock, `datetime` with its name, and times with no offset taken as its clock's (default: the viewer's)
   exportMax    number  With `url` and `export`: the most rows an export asks the API for (default 10000)
   title        any  Accessible name of the table
   emptyText    any  Shown when no row matches (default `No results.`)

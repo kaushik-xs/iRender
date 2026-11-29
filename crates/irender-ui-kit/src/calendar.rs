@@ -415,11 +415,7 @@ fn config(cx: &RenderCx<'_>, node: &Node, picker: bool) -> Result<Json, RenderEr
     if !time && cx.prop(node, "timeZone").is_some_and(|z| !z.is_null()) {
         return Err(RenderError::new(node, "`timeZone` goes with `time`: a day alone is the same day everywhere"));
     }
-    if let Some(z) = cx.prop_string(node, "timeZone").filter(|z| !node.prop("timeZone").is_some_and(|p| cx.is_reactive(p)))
-        && !(z.contains('/') || z == "UTC" || z.starts_with("Etc/"))
-    {
-        return Err(RenderError::new(node, format!("`timeZone` is a zone's name, like `Europe/London` or `UTC`, got `{z}`")));
-    }
+    check_zone(cx, node)?;
     if picker && flag("input").unwrap_or(false) && mode == "multiple" {
         return Err(RenderError::new(node, "`input` takes one value or a range, not `multiple`"));
     }
@@ -555,6 +551,22 @@ fn live(cx: &mut RenderCx<'_>, node: &Node) -> Result<(), RenderError> {
 
 pub struct Calendar;
 
+/// Adds `zones.js`, the time zone helpers (`timeZone`), before a behaviour's own script.
+pub(crate) fn zones(cx: &mut RenderCx<'_>) {
+    cx.global_js("ui-zones", include_str!("zones.js"));
+}
+
+/// A `timeZone` written out (not from state) must look like a zone's name: the browser
+/// knows which ones there are, the server doesn't.
+pub(crate) fn check_zone(cx: &RenderCx<'_>, node: &Node) -> Result<(), RenderError> {
+    if let Some(z) = cx.prop_string(node, "timeZone").filter(|_| !node.prop("timeZone").is_some_and(|p| cx.is_reactive(p)))
+        && !(z.contains('/') || z == "UTC" || z.starts_with("Etc/"))
+    {
+        return Err(RenderError::new(node, format!("`timeZone` is a zone's name, like `Europe/London` or `UTC`, got `{z}`")));
+    }
+    Ok(())
+}
+
 impl Component for Calendar {
     fn name(&self) -> &'static str {
         "ui-calendar"
@@ -575,6 +587,7 @@ impl Component for Calendar {
         crate::flips(cx);
         let config = config(cx, node, false)?;
         let value = current(cx, node);
+        zones(cx);
         cx.global_js("ui-calendar", SCRIPT);
         let id = instance_id(cx, node, "calendar");
         let mut root = cx.element("div", node);
@@ -618,6 +631,7 @@ impl Component for DatePicker {
         crate::flips(cx);
         let config = config(cx, node, true)?;
         let value = current(cx, node);
+        zones(cx);
         cx.global_js("ui-calendar", SCRIPT);
         let id = instance_id(cx, node, "date-picker");
         let pop = id_with(&id, "-calendar");

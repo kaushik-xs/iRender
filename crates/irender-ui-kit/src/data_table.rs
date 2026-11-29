@@ -93,6 +93,11 @@ const PROPS: &[PropDef] = &[
     PropDef::new("reorderable", PropKind::Bool, "Columns can be moved by dragging their header, or Alt and the arrow keys on it"),
     PropDef::new("bindColumns", PropKind::StateKey, "State key holding the columns' layout, `{ order, widths, hidden }`, to keep it"),
     PropDef::new("export", PropKind::Any, "An Export button that downloads the rows that pass the filters as CSV, or as Excel with a name ending in `.xlsx`: `true`, or the file's name. With `url`, every row matching the query is asked for first, a batch at a time"),
+    PropDef::new(
+        "timeZone",
+        PropKind::Any,
+        "The zone `date` and `datetime` columns are shown in, e.g. `Europe/London` or `{{ site.timeZone }}`: moments (`2026-03-01T14:30:00Z`) on its clock, `datetime` with its name, and times with no offset taken as its clock's (default: the viewer's)",
+    ),
     PropDef::new("exportMax", PropKind::Number, "With `url` and `export`: the most rows an export asks the API for (default 10000)"),
     PropDef::new("title", PropKind::Any, "Accessible name of the table"),
     PropDef::new("emptyText", PropKind::Any, "Shown when no row matches (default `No results.`)"),
@@ -1387,6 +1392,11 @@ impl Component for DataTable {
         if expand.is_some() {
             crate::data_source::scripts(cx);
             cx.global_css("ui-pulse", crate::display::PULSE);
+        }
+        if let Some(z) = node.prop("timeZone") {
+            crate::calendar::check_zone(cx, node)?;
+            crate::calendar::zones(cx);
+            config["timeZone"] = dynamic(cx, node, "timeZone", z)?;
         }
         cx.global_js("ui-data-table", SCRIPT);
 

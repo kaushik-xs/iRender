@@ -1,7 +1,9 @@
 // irender-ui-kit: the `ui-event-calendar` behaviour. Draws `events` in a month grid, a
 // week of hours, or a list by day, and moves through time with the toolbar or the keys.
 // Events: { id, title, start, end, allDay, category, tone, description }; `start` and
-// `end` are dates ("2026-11-04") or local times ("2026-11-04T09:30"). A click on an
+// `end` are dates ("2026-11-04"), times on the calendar's clock ("2026-11-04T09:30"), or
+// moments ("2026-11-04T09:30:00Z"), placed where they fall on the clock of `timeZone` (or
+// the viewer's). A click on an
 // event writes it to `bindEvent` (and fires `open`); on a day, its date to `bindDay`
 // (and fires `day`), for adding one. With `bindEvents`, events move: dragged to another
 // time or day (or resized by a timed one's foot), or with Alt and the arrow keys; the
@@ -32,16 +34,24 @@
   // ---- dates, as local days
   const pad = (n) => String(n).padStart(2, "0");
   const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  // `timeZone`: the clock events are drawn on. A moment is turned into that clock's time
+  // (the viewer's, without it), and a moved one is written back as a moment, in UTC.
+  const Z = window.__irenderZones;
+  const zone = () => Z.valid(resolve(cfg.timeZone));
+  const reading = (d) => `${iso(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const onClock = (s) => (!Z.isMoment(s) ? s : zone() ? Z.clock(Date.parse(s), zone()) : reading(new Date(Date.parse(s))));
   const parse = (s) => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(s ?? ""));
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(onClock(s) ?? ""));
     return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)) : null;
   };
+  // Now, on the calendar's clock.
+  const now = () => (zone() ? parse(Z.clock(Date.now(), zone())) : new Date());
   const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   const addMonths = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), 28));
   const startOfWeek = (d) => addDays(day(d), -((d.getDay() - weekStart + 7) % 7));
   const sameDay = (a, b) => a && b && iso(a) === iso(b);
-  const today = () => (cfg.today ? parse(cfg.today) : day(new Date()));
+  const today = () => (cfg.today ? parse(cfg.today) : day(now()));
   const fmt = (o) => new Intl.DateTimeFormat(locale, o);
   const time = (d) => fmt({ hour: "numeric", minute: "2-digit" }).format(d);
   const timed = (s) => /T\d{2}:\d{2}/.test(String(s ?? ""));
@@ -266,7 +276,7 @@
         col.append(c);
       }
       if (sameDay(d, today()) && !cfg.today) {
-        const now = new Date(), at = (now.getHours() + now.getMinutes() / 60 - hourFrom) / hours;
+        const n = now(), at = (n.getHours() + n.getMinutes() / 60 - hourFrom) / hours;
         if (at >= 0 && at <= 1) col.append(make("div", { "data-ev-now": "", style: `top: ${at * 100}%`, "aria-hidden": "true" }));
       }
       grid.append(col);
@@ -367,6 +377,11 @@
   function draw(focus) {
     const list = events();
     $("[data-ev-title]").textContent = title();
+    const tz = $("[data-ev-zone]"), z = zone();
+    if (tz) {
+      tz.hidden = !z;
+      tz.textContent = z ? L("Times in {zone}", { zone: `${z.replace(/_/g, " ")} (${Z.name(z, iso(cursor), cfg.locale)})` }) : "";
+    }
     for (const b of $$("[data-ev-view]")) b.setAttribute("aria-pressed", b.getAttribute("data-ev-view") === view ? "true" : "false");
     body.setAttribute("data-view", view);
     const marked = marks();
@@ -481,7 +496,12 @@
   // ---- moving events
   const snap = cfg.snap ?? 15;
   const MIN = 6e4, DAY = 864e5;
-  const stamp = (d, allDay) => (allDay ? iso(d) : `${iso(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
+  // Written as it was: a day, a time on the clock, or a moment (`was` one).
+  const stamp = (d, allDay, was) => {
+    if (allDay) return iso(d);
+    if (!Z.isMoment(was)) return reading(d);
+    return zone() ? Z.toMoment(reading(d), zone()) : d.toISOString().replace(".000Z", "Z");
+  };
   // Moves event `key` by `days` and `minutes`, and its end by `longer` minutes more;
   // writes the list back. Days are counted on the calendar, so a move over a clock change
   // keeps the time of day.
@@ -500,15 +520,15 @@
       // leaves that day out.
       if (e.series && String(x.id ?? i) === e.series) {
         const { repeat, ...rest } = x, rule = isObj(repeat) ? repeat : { every: repeat };
-        moved = { ...rest, id: window.__irenderKit.id(), start: stamp(start, e.allDay) };
-        if (x.end || longer) moved.end = stamp(e.allDay ? at(e.endAt, 0) : end, e.allDay);
+        moved = { ...rest, id: window.__irenderKit.id(), start: stamp(start, e.allDay, x.start) };
+        if (x.end || longer) moved.end = stamp(e.allDay ? at(e.endAt, 0) : end, e.allDay, x.end || x.start);
         return [{ ...x, repeat: { ...rule, except: [...(Array.isArray(rule.except) ? rule.except : []), e.occurrence] } }, moved];
       }
       if (String(x.id ?? i) !== key) return x;
-      moved = { ...x, start: stamp(start, e.allDay) };
+      moved = { ...x, start: stamp(start, e.allDay, x.start) };
       // An end it had moves with it; one it didn't stays unwritten unless it was resized.
-      if (x.end !== undefined && x.end !== null && x.end !== "") moved.end = stamp(e.allDay ? at(e.endAt, 0) : end, e.allDay);
-      else if (longer) moved.end = stamp(end, false);
+      if (x.end !== undefined && x.end !== null && x.end !== "") moved.end = stamp(e.allDay ? at(e.endAt, 0) : end, e.allDay, x.end);
+      else if (longer) moved.end = stamp(end, false, x.start);
       return moved;
     });
     if (!moved) return null;
@@ -647,7 +667,7 @@
   draw(false);
   return {
     update() {
-      const now = [resolve(cfg.events), resolve(cfg.categories), resolve(cfg.days), picked()];
+      const now = [resolve(cfg.events), resolve(cfg.categories), resolve(cfg.days), picked(), zone()];
       if (last && now.every((v, i) => v === last[i])) return;
       last = now;
       const focused = body.contains(document.activeElement) && document.activeElement.matches("[data-ev-day]");

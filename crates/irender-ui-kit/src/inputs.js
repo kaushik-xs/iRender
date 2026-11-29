@@ -421,8 +421,21 @@
     const DAY = 86400;
     const pad = (n) => String(n).padStart(2, "0");
     const text = (s) => `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}${cfg.seconds ? `:${pad(s % 60)}` : ""}`;
+    // `timeZone`: times are that zone's clock; with `day`, the value is the moment, in UTC.
+    // A moment from state is read on the zone's clock (the viewer's, without one).
+    const Z = window.__irenderZones;
+    const zone = () => Z.valid(K.value(api, cfg.timeZone));
+    const day = () => {
+      const d = K.value(api, cfg.day);
+      return typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null;
+    };
+    const onClock = (t) => {
+      if (!Z.isMoment(t)) return t;
+      const at = Date.parse(t), d = new Date(at);
+      return zone() ? Z.clock(at, zone()).slice(11) : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
     const secs = (t) => {
-      const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(t ?? ""));
+      const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(onClock(t) ?? ""));
       return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 3600 + +m[2] * 60 + +(m[3] ?? 0) : null;
     };
     const fmt = new Intl.DateTimeFormat(cfg.locale || undefined, { hour: "numeric", minute: "2-digit", ...(cfg.seconds ? { second: "2-digit" } : {}), timeZone: "UTC", ...(cfg.hour12 === undefined ? {} : { hour12: !!cfg.hour12 }) });
@@ -440,6 +453,7 @@
       if (s === "noon") return 12 * 3600;
       if (s === "midnight") return 0;
       if (s === "now") {
+        if (zone()) return secs(Z.clock(Date.now(), zone()).slice(11));
         const d = new Date();
         return d.getHours() * 3600 + d.getMinutes() * 60;
       }
@@ -472,7 +486,7 @@
       return typed ? out.filter((o) => fold(o.label).startsWith(q) || fold(o.label).replace(/\D/g, "").startsWith(q.replace(/\D/g, "") || "x")) : out;
     };
     function put(s) {
-      const v = s === null ? null : text(s);
+      const v = s === null ? null : zone() && day() ? Z.toMoment(`${day()}T${text(s).slice(0, 5)}`, zone()) : text(s);
       if ((api.state[cfg.bind] ?? null) !== v) {
         api.set(cfg.bind, v);
         api.emit("change", { value: v });
@@ -492,6 +506,19 @@
     });
     let last;
     tool.append(icon("clock", 15));
+    // The zone, named in the field.
+    const named = () => {
+      let tag = el.querySelector("[data-in-zone]");
+      if (!zone()) return tag?.remove();
+      if (!tag) {
+        tag = document.createElement("span");
+        tag.setAttribute("data-in-zone", "");
+        tool.before(tag);
+      }
+      tag.textContent = Z.name(zone(), day() ?? new Date().toISOString().slice(0, 10), cfg.locale);
+      tag.title = zone();
+    };
+    named();
     const openAt = () => {
       box.open();
       if (value() === null) return;
@@ -522,10 +549,14 @@
       }
       box.key(e);
     });
+    // Another zone shows the same moment on its clock.
+    let shownIn;
     function draw() {
-      const v = api.state[cfg.bind] ?? null;
-      if (last !== undefined && v === last) return check(value());
+      named();
+      const v = api.state[cfg.bind] ?? null, z = zone();
+      if (last !== undefined && v === last && z === shownIn) return check(value());
       last = v;
+      shownIn = z;
       if (document.activeElement !== input) input.value = show(value());
       check(value());
     }

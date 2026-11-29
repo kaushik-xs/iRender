@@ -2430,6 +2430,13 @@ fn date_picker_time_zones_are_checked() {
     assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "{{ tz }}" })).is_ok());
     assert!(cal(json!({ "bind": "at", "timeZone": "Europe/London" })).unwrap_err().to_string().contains("goes with `time`"));
     assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "BST" })).unwrap_err().to_string().contains("a zone's name"));
+    // The other components that show times: the same names, and a day only with a zone.
+    let any = |ty: &str, props: Json| render_with(json!({ "type": ty, "props": props }), json!({ "at": null, "tz": "Asia/Tokyo" }), json!({}));
+    assert!(any("ui-time-picker", json!({ "bind": "at", "timeZone": "{{ tz }}", "day": "2026-03-29" })).is_ok());
+    assert!(any("ui-time-picker", json!({ "bind": "at", "day": "2026-03-29" })).unwrap_err().to_string().contains("`day` goes with `timeZone`"));
+    assert!(any("ui-event-calendar", json!({ "events": [], "timeZone": "London" })).unwrap_err().to_string().contains("a zone's name"));
+    assert!(any("ui-data-table", json!({ "rows": [], "timeZone": "America/New_York", "columns": [{ "field": "at", "format": "datetime" }] })).is_ok());
+    assert!(any("ui-data-table", json!({ "rows": [], "timeZone": "EST", "columns": [{ "field": "at" }] })).unwrap_err().to_string().contains("a zone's name"));
 }
 
 #[test]

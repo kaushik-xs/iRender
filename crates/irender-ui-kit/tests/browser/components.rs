@@ -1882,6 +1882,57 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn tables_calendars_and_times_in_a_zone() {
+    check(
+        "zones",
+        r##"
+lang: en-GB
+state:
+  tz: Europe/London
+  rows: [ { id: 1, at: "2026-07-01T13:00:00Z" }, { id: 2, at: "2026-07-01T09:30" }, { id: 3, at: "2026-07-01" } ]
+  evs: [ { id: a, title: Talk, start: "2026-07-01T13:00:00Z", end: "2026-07-01T14:00:00Z" }, { id: b, title: Lunch, start: "2026-07-01T12:00", end: "2026-07-01T13:00" } ]
+  shift: null
+  shiftDay: "2026-03-29"
+root:
+  type: stack
+  children:
+    - { type: ui-data-table, attrs: { id: t }, props: { rows: "{{ rows }}", timeZone: "{{ tz }}", pageSize: 0, columns: [ { field: at, label: At, format: datetime } ] } }
+    - { type: ui-event-calendar, attrs: { id: ev }, props: { events: "{{ evs }}", bindEvents: evs, view: week, date: "2026-07-01", today: "2026-07-01", hours: [6, 22], timeZone: "{{ tz }}" } }
+    - { type: ui-time-picker, attrs: { id: tp }, props: { bind: shift, timeZone: "{{ tz }}", day: "{{ shiftDay }}", label: Start } }
+"##,
+        r##"
+        const cells = () => $$("#t [data-dt-body] td[data-dt-col=at]").map((c) => c.textContent.trim()).join(" | ");
+        const chip = (k) => $(`#ev [data-ev-event="${k}"]`);
+        const when = (k) => `${chip(k).closest("[data-ev-date-col]")?.dataset.evDateCol} ${chip(k).querySelector("time")?.textContent}`;
+        // A moment on London's clock, with its name; a time with no offset taken as London's; a day as it is.
+        log(cells());
+        // The talk at 14:00 in London, lunch where it was written; the zone named.
+        log(when("a"), when("b"), $("#ev [data-ev-zone]").textContent);
+        // Moved a quarter of an hour later: written back as a moment.
+        chip("a").focus(); chip("a").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); await wait(30);
+        log(S().evs[0].start, S().evs[0].end);
+        // A start time on the shift's day, in London: the moment.
+        const tp = $("#tp input"); tp.focus(); tp.value = "9:00"; tp.dispatchEvent(new Event("input", { bubbles: true })); tp.blur(); await wait(30);
+        log(S().shift, $("#tp [data-in-zone]").textContent);
+        // In Tokyo: the same moments on its clock.
+        root.__irender.set("tz", "Asia/Tokyo"); await wait(30);
+        log(cells());
+        log(when("a"), $("#tp input").value, $("#tp [data-in-zone]").textContent);
+"##,
+        &[
+            "1 Jul 2026, 14:00 BST | 1 Jul 2026, 09:30 BST | 1 Jul 2026, 00:00",
+            "2026-07-01 14:00 2026-07-01 12:00 Times in Europe/London (BST)",
+            "2026-07-01T13:15:00Z 2026-07-01T14:15:00Z",
+            "2026-03-29T08:00:00Z BST",
+            // The moment moves to Tokyo's clock; the time with no offset is Tokyo's now.
+            "1 Jul 2026, 22:00 GMT+9 | 1 Jul 2026, 09:30 GMT+9 | 1 Jul 2026, 00:00",
+            "2026-07-01 22:15 17:00 GMT+9",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn form_builder_shows_fields_when_and_checks_patterns() {
     let doc = r##"
 state:

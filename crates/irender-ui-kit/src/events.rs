@@ -47,6 +47,11 @@ const PROPS: &[PropDef] = &[
     PropDef::new("weekStart", PropKind::Number, "0 for Sunday, 1 for Monday (default)"),
     PropDef::new("maxPerDay", PropKind::Number, "Events shown in a month's day before `+N more` (default 3)"),
     PropDef::new("today", PropKind::String, "The date to treat as today (default: the real one)"),
+    PropDef::new(
+        "timeZone",
+        PropKind::Any,
+        "The zone whose clock the calendar is drawn on, e.g. `Europe/London` or `{{ venue.timeZone }}` (default: the viewer's): events given as moments (`2026-11-04T09:30:00Z`) are placed where they fall there, moved ones are written back as moments, and today and the time now follow it",
+    ),
     PropDef::new("locale", PropKind::String, "Locale for dates and times (default: the document's `lang`, else the browser's)"),
     PropDef::new("emptyText", PropKind::Any, "The list view's text for a month with nothing in it"),
     PropDef::new("label", PropKind::Any, "Names it for screen readers (default `Calendar`)"),
@@ -81,6 +86,7 @@ static CALENDAR: LazyLock<StyleBlock> = LazyLock::new(|| {
     ]);
     let b = pairs(&[("display", "flex"), ("flex-direction", "column"), ("gap", gap!(12)), ("min-width", "0"), ("color", TEXT), ("font-size", fs!(14))])
         .nest("& [data-ev-bar]", pairs(&[("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", gap!(8))]))
+        .nest("& [data-ev-zone]", pairs(&[("color", MUTED), ("font-size", fs!(12))]))
         .nest("& [data-ev-title]", pairs(&[("margin-block", "0 0"), ("margin-inline", concat!(gap!(4), " auto")), ("font-size", fs!(17)), ("font-weight", "var(--font-weight-semibold, 600)"), ("min-width", "0")]))
         .nest("& [data-ev-views]", pairs(&[("display", "inline-flex"), ("padding", "2px"), ("border-radius", "var(--radius-control, var(--radius-md))"), ("background", "color-mix(in srgb, var(--color-text) 6%, transparent)")]))
         .nest(
@@ -311,7 +317,9 @@ impl Component for EventCalendar {
             Some(c) => dynamic(cx, node, "categories", c)?,
             None => Json::Null,
         };
+        crate::calendar::check_zone(cx, node)?;
         crate::widget::kit(cx);
+        crate::calendar::zones(cx);
         cx.global_js("ui-event-calendar", SCRIPT);
         let config = json!({
             "events": dynamic(cx, node, "events", node.prop("events").expect("required"))?,
@@ -331,6 +339,7 @@ impl Component for EventCalendar {
             "weekStart": week_start as i64,
             "maxPerDay": cx.prop(node, "maxPerDay").map(|v| expr::to_num(&v).max(1.0) as i64),
             "today": cx.prop_string(node, "today"),
+            "timeZone": node.prop("timeZone").map(|z| dynamic(cx, node, "timeZone", z)).transpose()?,
             "locale": crate::locale(cx, node),
             "emptyText": node.prop("emptyText").map(|v| expr::stringify(&cx.eval(v))),
         });
@@ -365,6 +374,10 @@ impl Component for EventCalendar {
         title.attr("data-ev-title", true).attr("aria-live", "polite");
         cx.open(&title, node)?;
         cx.close("h3");
+        let mut zone = Element::new("span");
+        zone.attr("data-ev-zone", true).attr("hidden", true);
+        cx.open(&zone, node)?;
+        cx.close("span");
         if views.len() > 1 {
             let mut group = Element::new("div");
             group.attr("data-ev-views", true).attr("role", "group").attr("aria-label", cx.label("View"));

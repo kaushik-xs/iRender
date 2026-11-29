@@ -82,6 +82,7 @@ static BOX: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("& [data-country]:focus-visible", forms::focus_ring().set("outline-offset", "-2px"))
     .nest("& [data-in-search]", pairs(&[("position", "sticky"), ("top", "-4px"), ("z-index", "1"), ("box-sizing", "border-box"), ("width", "100%"), ("margin-bottom", gap!(4)), ("border-bottom", "var(--border-width, 1px) solid var(--color-border) !important"), ("background", BG_POPOVER), ("flex", "none")]))
     // Time: the clock that opens the list.
+    .nest("& [data-in-zone]", pairs(&[("flex", "none"), ("color", MUTED), ("font-size", fs!(12)), ("white-space", "nowrap")]))
     .nest("& [data-in-tool]", widget::tool().set("margin-inline-end", "4px"))
     .nest("& [data-in-tool]:hover", pairs(&[("background", SUBTLE), ("color", TEXT)]))
     .nest("& [data-in-tool]:focus-visible", forms::focus_ring())
@@ -287,6 +288,8 @@ const TIME_PROPS: &[PropDef] = &[
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
     PropDef::new("invalid", PropKind::Any, "Mark it wrong"),
     PropDef::new("locale", PropKind::String, "How times are written (default: the document's `lang`, else the browser's)"),
+    PropDef::new("timeZone", PropKind::Any, "The zone the time is on the clock of, e.g. `Europe/London` (may use state): named in the field, and `now` is its time. With `day`, the value is the moment, in UTC"),
+    PropDef::new("day", PropKind::Any, "With `timeZone`, the day the time is on, e.g. `{{ shift.date }}`: the value is then the moment (`2026-03-29T08:00:00Z`), not `HH:MM`"),
 ];
 
 impl Component for TimePicker {
@@ -302,7 +305,12 @@ impl Component for TimePicker {
         if !(1.0..=720.0).contains(&step) {
             return Err(RenderError::new(node, "`step` must be from 1 to 720 minutes"));
         }
-        let mut config = widget::config(cx, node, &["min", "max", "disabledTimes", "durationFrom"], &["hour12"], &["bind"])?;
+        if node.prop("day").is_some() && node.prop("timeZone").is_none() {
+            return Err(RenderError::new(node, "`day` goes with `timeZone`: it's the day the zone's time is on"));
+        }
+        crate::calendar::check_zone(cx, node)?;
+        crate::calendar::zones(cx);
+        let mut config = widget::config(cx, node, &["min", "max", "disabledTimes", "durationFrom", "timeZone", "day"], &["hour12"], &["bind"])?;
         config.insert("step".into(), json!(step));
         config.insert("seconds".into(), json!(flag(cx, node, "seconds", false)));
         open(cx, node, "ui-time-picker", config, false)?;

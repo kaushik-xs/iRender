@@ -828,6 +828,7 @@ root: …
 "All day": "All day"
 "Until {time}": "Until {time}"
 "Nothing in {month}.": "Nothing in {month}."
+"Times in {zone}": "Times in {zone}"
 "{title} moved to {date}": "{title} moved to {date}"
 "to {time}": "to {time}"
 ```

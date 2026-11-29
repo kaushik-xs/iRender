@@ -172,13 +172,20 @@
     if (blank(v) || !c.format) return text(v);
     const loc = cfg.locale || undefined;
     if (c.format === "date" || c.format === "datetime") {
-      const d = new Date(v);
+      // `timeZone`: moments shown on that zone's clock, with its name, and a time with no
+      // offset (`2026-03-01T09:30`) taken as that clock's.
+      const z = cfg.timeZone ? window.__irenderZones?.valid(resolve(cfg.timeZone)) : null;
+      const clockTime = z && !dateOnly(v) && typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(v);
+      const d = new Date(clockTime ? window.__irenderZones.toMoment(v.slice(0, 16), z) : v);
       if (isNaN(d)) return text(v);
-      const key = c.key + (dateOnly(v) ? ":utc" : "");
+      const key = c.key + (dateOnly(v) ? ":utc" : z ? `:${z}` : "");
       if (!formats.has(key)) {
         const o = c.format === "date" ? { dateStyle: "medium" } : { dateStyle: "medium", timeStyle: "short" };
         // A plain date is midnight UTC; shown in UTC it stays the same day everywhere.
         if (dateOnly(v)) o.timeZone = "UTC";
+        else if (z) Object.assign(o, { timeZone: z }, c.format === "datetime" ? { timeZoneName: "short" } : {});
+        // `dateStyle` doesn't take a zone's name: the parts it stands for do.
+        if (o.timeZoneName) Object.assign(o, { dateStyle: undefined, timeStyle: undefined, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
         formats.set(key, new Intl.DateTimeFormat(loc, o));
       }
       return formats.get(key).format(d);
