@@ -433,6 +433,7 @@ ui-data-source: Says how one kind of record is fetched by id (people, items, acc
   retain       number  Days private fields may stay on the device without being fetched again (default 30)
   version      any  With `device`: the shape of what's kept, e.g. `2`; what was kept under another one is let go (a changed API, say)
   maxAge       number  With `device`: days what's kept may be shown before it's let go (default: no limit)
+  maxBytes     number  With `device`: about this many bytes kept on the device at most (as JSON, sealed fields as sealed), the newest kept first and older ones let go; a source's records, or a query's answers for its `url` (default: no limit)
   maxRecords   number  With `device`: at most this many records kept on the device, those fetched longest ago let go first (default: no limit)
   clear        any  When this becomes true, its records (of `scope`, or every one without) are let go from the device and the page, e.g. `{{ !user }}`
   write        any  Changes made here, also offline: `{ url, create, method, version, conflict }`. A `submit` to `url` (`/api/people/{id}`: PATCH, PUT or POST changes, DELETE deletes) or `create` (POST) changes the record at once and is sent when there's a connection, with the version it was made on: `If-Match` with the record's ETag (`version: etag`, default), or a field (`version: version`) sent in the body too. A 409 or 412 is settled by `conflict`: `merge` (default: both sides' changes, asking only about a field both changed), `server-wins`, `client-wins` or `ask`
@@ -457,6 +458,7 @@ ui-data-query: Fills a state key with rows from an API, or with records by id, j
   retain       number  Days private fields may stay on the device without being fetched again (default 30)
   version      any  With `device`: the shape of what's kept, e.g. `2`; what was kept under another one is let go (a changed API, say)
   maxAge       number  With `device`: days what's kept may be shown before it's let go (default: no limit)
+  maxBytes     number  With `device`: about this many bytes kept on the device at most (as JSON, sealed fields as sealed), the newest kept first and older ones let go; a source's records, or a query's answers for its `url` (default: no limit)
   keep         number  With `device`: answers kept for this `url` (one per set of `params`), those loaded longest ago let go first (default 50)
   sync         any  Asks only for what changed since the last answer: `true` or `{ param, cursor, deleted, tombstone, key, full, ids }`. The answer's `cursor` (default `cursor`) is sent back as `?since=` (`param`); its rows replace those with the same `key` (default `id`) or are added, and rows whose `tombstone` field (default `deleted`) is true, or whose ids are in its `deleted` list, go. Everything is loaded again every `full` hours (default 24). `ids` is an address (with the same `params`) answering the ids there are now, a list of ids or of records: rows not in it go at each delta, for an API without tombstones
   every        number  Seconds between loads while the page is in sight (at least 5); it also loads when the connection comes back

@@ -10046,7 +10046,7 @@ fn data_queries_ask_with_their_etag_in_chrome() {
 
 /// What's kept on the device is let go when it was kept for another `version` or longer
 /// ago than `maxAge`, a source keeps at most `maxRecords`, and a query at most `keep`
-/// answers for its `url`, the oldest going first.
+/// most `keep` answers for its `url`, the oldest going first.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn data_kept_on_the_device_is_versioned_and_bounded_in_chrome() {
@@ -10094,10 +10094,13 @@ fn data_kept_on_the_device_is_versioned_and_bounded_in_chrome() {
             });
         }
     });
-    let doc = serde_json::json!({ "version": 1, "state": { "ids": null, "people": null, "f": "a", "rows": null },
+    let doc = serde_json::json!({ "version": 1, "state": { "ids": null, "people": null, "f": "a", "rows": null, "nids": null, "notes": null },
         "root": { "type": "stack", "children": [
             { "type": "ui-data-source", "props": { "name": "people", "batch": { "url": "/people" }, "persist": "device", "scope": "u1", "version": 2, "maxAge": 30, "maxRecords": 2 } },
             { "type": "ui-data-query", "props": { "source": "people", "ids": "{{ ids }}", "into": "people" } },
+            // Each record is 31 bytes as JSON: two fit.
+            { "type": "ui-data-source", "props": { "name": "notes", "batch": { "url": "/people" }, "persist": "device", "scope": "u1", "maxBytes": 70 } },
+            { "type": "ui-data-query", "props": { "source": "notes", "ids": "{{ nids }}", "into": "notes" } },
             { "type": "ui-data-query", "props": { "url": "/rows", "params": { "f": "{{ f }}" }, "into": "rows", "persist": "device", "scope": "u1", "keep": 2 } } ] } });
     let driver = r##"<script>
     document.addEventListener("DOMContentLoaded", async () => {
@@ -10128,6 +10131,13 @@ fn data_kept_on_the_device_is_versioned_and_bounded_in_chrome() {
         await wait(300);
         const answers = (await db.entries("records", ["q", "u1", ""].join(SEP))).map(([k]) => JSON.parse(k.split(SEP)[2])[1].f).sort();
         log("answers", answers.join(","));
+        for (const n of ["n1", "n2", "n3"]) {
+          set("nids", [...(S().nids ?? []), n]);
+          await until(() => S().notes?.length === S().nids.length && S().notes.every(Boolean));
+          await wait(300);
+        }
+        const notes = (await db.entries("records", ["r", "u1", "notes", ""].join(SEP))).map(([k]) => k.split(SEP)[3]).sort();
+        log("notes", notes.join(","), S().notes.length);
       } catch (e) { log("EXCEPTION", e.stack); }
       pre.textContent = out.join("\n"); pre.id = "result";
       fetch("/finish");
@@ -10146,10 +10156,12 @@ fn data_kept_on_the_device_is_versioned_and_bounded_in_chrome() {
             // Two at most: p2, kept longest ago, went.
             "kept p1,p3",
             "answers b,c",
+            // About 70 bytes: n1, fetched longest ago, went (still shown, from memory).
+            "notes n2,n3 3",
         ],
         "\n{result}"
     );
-    assert_eq!(*log.lock().unwrap(), ["/people?ids=p1,p3"]);
+    assert_eq!(*log.lock().unwrap(), ["/people?ids=p1,p3", "/people?ids=n1", "/people?ids=n2", "/people?ids=n3"]);
 }
 
 /// `expand` inside a joined record: each person's team is joined into the person, in a
@@ -10860,7 +10872,7 @@ fn data_queries_sync_what_changed_in_chrome() {
 /// Changes made here (`write`): shown at once and queued (kept on the device) while
 /// there's no connection, two edits sent as one; a server that changed other fields
 /// meanwhile is merged with; `ask` waits for `ui-data-conflicts`; a refused change goes
-/// back; a record made here takes the server's id; a `submit` button goes the same way.
+/// a change naming a record made here waits for it to be saved, and is sent with its id.
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
@@ -10939,11 +10951,17 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
                         let list: Vec<_> = ids.split(',').filter_map(|i| db.get(i).cloned()).collect();
                         ("200 OK", serde_json::Value::Array(list).to_string())
                     }
+                    // The next record made is refused for now (503), to be tried again.
+                    (_, "/busy") => {
+                        db.insert("busy".into(), true.into());
+                        ("200 OK", "{}".into())
+                    }
+                    ("POST", "/people") if db.remove("busy").is_some() => ("503 Service Unavailable", "{}".into()),
                     ("POST", "/people") => {
                         let mut rec = body.clone();
-                        rec["id"] = "p9".into();
+                        rec["id"] = if db.contains_key("p9") { "p10" } else { "p9" }.into();
                         rec["version"] = 1.into();
-                        db.insert("p9".into(), rec.clone());
+                        db.insert(rec["id"].as_str().unwrap().into(), rec.clone());
                         ("201 Created", rec.to_string())
                     }
                     ("PATCH", p) => {
@@ -11030,6 +11048,18 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
         $("#save").click();
         await until(() => S().p.phone === "333" && !S().pw.length);
         log("submit", S().p.phone, S().p.version);
+        // Made here and tried again later: a card naming it waits, and is sent with its id.
+        await fetch("/busy");
+        const kid = (await fetch("/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Kid" }) }).then((r) => r.json())).id;
+        const made2 = () => D.writes().find((w) => w.kind === "create");
+        await until(() => made2()?.tries === 1 && made2().status === "waiting");
+        await patch("/cards/c1", { ownerId: kid });
+        await wait(300);
+        log("held", S().cw[0]?.status, S().c.ownerId === kid, JSON.stringify(D.lookup("people", [kid])[0].value?.name));
+        made2().next = 0;
+        D.flush();
+        await until(() => !S().pw.length && !S().cw.length && S().c.ownerId === "p10");
+        log("named", S().c.ownerId, JSON.stringify(D.lookup("people", [kid])[0].value?.name), D.lookup("people", [kid])[0].value?.id);
       } catch (e) { log("EXCEPTION", e.stack); }
       pre.id = "result";
       fetch("/finish");
@@ -11052,6 +11082,8 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
             "dismissed true",
             "created true \"New\"",
             "submit 333 4",
+            "held waiting true \"Kid\"",
+            "named p10 \"Kid\" p10",
         ],
         "\n{result}"
     );
@@ -11059,4 +11091,8 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
     // Sent once with the old version (409), then on theirs.
     assert!(log.iter().any(|q| q.starts_with("PATCH /people/p1") && q.contains("\"version\":1")), "{log:?}");
     assert!(log.iter().any(|q| q.starts_with("PATCH /people/p1") && q.contains("\"version\":2") && q.contains("Ana B")), "{log:?}");
+    // The card went once, after the record it names was made, and with the server's id.
+    assert!(log.iter().all(|q| !q.contains("tmp-")), "{log:?}");
+    assert_eq!(log.iter().filter(|q| q.starts_with("PATCH /cards/c1") && q.contains("ownerId")).collect::<Vec<_>>().len(), 1, "{log:?}");
+    assert!(log.iter().any(|q| q.starts_with("PATCH /cards/c1") && q.contains("\"ownerId\":\"p10\"")), "{log:?}");
 }

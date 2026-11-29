@@ -105,21 +105,32 @@
   // once a page.
   let asked = false;
   const lasting = () => asked || ((asked = true), self.navigator?.storage?.persist?.().catch(() => {}));
-  // At most `max` entries under `prefix` (those `mine` picks), the newest kept. One at a
-  // time per prefix: writes meanwhile have it run once more after, not once each.
+  // About how much room an entry takes: its JSON, and its sealed fields as sealed.
+  const size = (k) => {
+    try {
+      return (JSON.stringify(k.v ?? null)?.length ?? 0) + (k.enc?.data?.byteLength ?? 0);
+    } catch {
+      return 0;
+    }
+  };
+  // At most `max` entries under `prefix` (those `mine` picks), and at most about `bytes`
+  // (`maxBytes`), the newest kept: one bigger than that alone isn't kept. One at a time
+  // per prefix: writes meanwhile have it run once more after, not once each.
   const trimming = new Map();
-  async function trim(prefix, max, mine = () => true) {
-    if (!(max > 0)) return;
+  async function trim(prefix, max, mine = () => true, bytes = 0) {
+    if (!(max > 0) && !(bytes > 0)) return;
     if (trimming.has(prefix)) return void trimming.set(prefix, true);
     trimming.set(prefix, false);
     try {
       const all = (await O.db.entries("records", prefix).catch(() => [])).filter(([k, v]) => v && mine(k));
       all.sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0));
-      if (all.length > max) await O.db.putMany("records", all.slice(max).map(([k]) => [k, null])).catch(() => {});
+      let used = 0;
+      const gone = all.filter(([, v], i) => (max > 0 && i >= max) || (bytes > 0 && (used += size(v)) > bytes));
+      if (gone.length) await O.db.putMany("records", gone.map(([k]) => [k, null])).catch(() => {});
     } finally {
       const again = trimming.get(prefix);
       trimming.delete(prefix);
-      if (again) trim(prefix, max, mine);
+      if (again) trim(prefix, max, mine, bytes);
     }
   }
 
@@ -138,6 +149,8 @@
   const device = (s) => !!O && s.cfg?.persist === "device" && !blank(s.scope);
   const slot = (s, id) => ["r", s.scope, s.name, id].join(SEP);
   const idOf = (id) => String(id);
+  // A record made here is known by its server id once saved; its temporary one leads there.
+  const real = (s, id) => s.alias.get(idOf(id)) ?? idOf(id);
   // Fetch failures are tried again after a while, not each time a row draws.
   const RETRY = 15e3;
   const fresh = (s, r) => {
@@ -213,7 +226,7 @@
     let more = false;
     for (const id of ids) {
       if (blank(id) || typeof id === "object") continue;
-      const k = idOf(id);
+      const k = real(s, id);
       if (!fresh(s, s.recs.get(k)) && !s.wanted.has(k)) {
         s.wanted.add(k);
         more = true;
@@ -357,8 +370,8 @@
       const pairs = await Promise.all(list.map(async ([id, v, etag]) => [slot(s, id), v === null ? { v: null, enc: null, at: Date.now() } : await keep(s.cfg, v, etag ? { etag } : {})]));
       await O.db.putMany("records", pairs);
       O.tell({ type: "records", scope: s.scope, name: s.name, ids: list.map(([id]) => id), from: me });
-      // `maxRecords`: the ones fetched longest ago go first.
-      trim(["r", s.scope, s.name, ""].join(SEP), Number(s.cfg.maxRecords));
+      // `maxRecords` and `maxBytes`: the ones fetched longest ago go first.
+      trim(["r", s.scope, s.name, ""].join(SEP), Number(s.cfg.maxRecords), undefined, Number(s.cfg.maxBytes));
     } catch { /* not kept: fetched again next time */ }
   }
   // Another tab kept newer records: shown here too.
@@ -426,7 +439,7 @@
       const raw = at(row, e.from ?? `${name}Id`), many = Array.isArray(raw);
       const ids = (many ? raw : [raw]).filter((x) => !blank(x) && typeof x !== "object");
       if (ask) want(e.source, ids);
-      const s = source(e.source), recs = ids.map((id) => s.recs.get(idOf(id)));
+      const s = source(e.source), recs = ids.map((id) => s.recs.get(real(s, id)));
       // Records joined in turn (a person's team): their own `expand`, its fields in them.
       const inner = isObj(e.expand) ? recs.map((r) => (r && isObj(r.v) ? joinRow(r.v, e.expand, ask) : null)) : null;
       sig += recs.map((r) => r?.n ?? "-").join(",") + (inner ? ":" + inner.map(oid).join(",") : "") + ";";
@@ -463,7 +476,7 @@
     want(name, ids);
     const s = source(name);
     return ids.map((id) => {
-      const r = blank(id) ? null : s.recs.get(idOf(id));
+      const r = blank(id) ? null : s.recs.get(real(s, id));
       return { value: r && r.v !== undefined ? r.v : null, loading: !blank(id) && (!r || (r.s === "loading" && r.v === undefined)), failed: r?.s === "error" };
     });
   }
@@ -479,7 +492,7 @@
   // record of a source, or some. One changed here and not yet saved keeps what it has: it's
   // fetched again when it's saved.
   function invalidate(name, ids) {
-    const s = source(name), only = ids && new Set(ids.filter((id) => !blank(id)).map(idOf));
+    const s = source(name), only = ids && new Set(ids.filter((id) => !blank(id)).map((id) => real(s, id)));
     for (const [id, r] of s.recs) if ((!only || only.has(id)) && !r.pending && r.s !== "loading") s.recs.set(id, { ...r, at: 0, again: false, n: r.n + 1 });
     touch(name);
   }
@@ -496,6 +509,25 @@
   // version, at, tries, next, status (waiting, sending, conflict, refused), error, theirs, fields }
   const wslot = (w) => ["w", w.scope ?? "", String(w.at).padStart(15, "0"), w.id].join(SEP);
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  // `v` with `from` (a temporary id) as `to` wherever it's a value: the same `v` if it isn't.
+  const renamed = (v, from, to) => {
+    if (v === from) return to;
+    if (Array.isArray(v)) {
+      const n = v.map((x) => renamed(x, from, to));
+      return n.some((x, i) => x !== v[i]) ? n : v;
+    }
+    if (!isObj(v)) return v;
+    let n = null;
+    for (const [k, x] of Object.entries(v)) {
+      const y = renamed(x, from, to);
+      if (y !== x) (n ||= { ...v })[k] = y;
+    }
+    return n ?? v;
+  };
+  const names = (v, id) => renamed(v, id, null) !== v;
+  // A change to a record made here and not saved yet, or naming one (an appointment for a
+  // new patient), waits for it: it's sent after, with the server's id.
+  const held = (w) => writes.some((x) => x !== w && x.kind === "create" && ((x.source === w.source && x.rid === w.rid) || names(w.changes, x.rid)));
   const writer = (s) => (isObj(s?.cfg?.write) ? s.cfg.write : null);
   const versionOf = (s, rec) => {
     const how = writer(s)?.version ?? "etag";
@@ -620,7 +652,7 @@
   function flushWrites() {
     if (flushing) return flushing.then(() => writes.some((w) => w.status === "waiting" && w.next <= Date.now()) && flushWrites());
     // The next one ready each time: a merged change goes again at once.
-    const ready = (w) => w.status === "waiting" && w.next <= Date.now() && writer(sources.get(w.source)) && sources.get(w.source).scope === w.scope;
+    const ready = (w) => w.status === "waiting" && w.next <= Date.now() && writer(sources.get(w.source)) && sources.get(w.source).scope === w.scope && !held(w);
     const go = async () => {
       for (let w = writes.find(ready); w; w = writes.find(ready)) {
         const s = sources.get(w.source);
@@ -655,15 +687,30 @@
     if (res.ok) {
       dropWrite(w);
       let rid = w.rid;
-      // Made here: from now on it's known by the server's id, in writes still waiting too.
+      // Made here: from now on it's known by the server's id, in writes still waiting and
+      // in the records that name it (of any source), as the server has it (a number stays one).
       if (w.kind === "create" && isObj(answer) && !blank(at(answer, key))) {
-        rid = idOf(at(answer, key));
-        s.recs.delete(w.rid);
-        s.wrote.delete(w.rid);
-        s.alias.set(w.rid, rid);
-        for (const x of writes) if (x.source === s.name && x.rid === w.rid) (x.rid = rid), saveWrite(x);
-        if (O && device(s)) O.db.del("records", slot(s, w.rid)).catch(() => {});
-        emitAll("created", { source: s.name, temp: w.rid, id: rid });
+        const temp = w.rid, theirs = at(answer, key);
+        rid = idOf(theirs);
+        s.recs.delete(temp);
+        s.wrote.delete(temp);
+        s.alias.set(temp, rid);
+        for (const x of writes) {
+          const changes = renamed(x.changes, temp, theirs), base = renamed(x.base, temp, theirs), mine = x.source === s.name && x.rid === temp;
+          if (!mine && changes === x.changes && base === x.base) continue;
+          Object.assign(x, { changes, base }, mine ? { rid } : {});
+          saveWrite(x);
+        }
+        for (const o of sources.values()) {
+          const kept = [];
+          for (const [id, r] of o.recs) {
+            const v = renamed(r.v, temp, theirs);
+            if (v !== r.v) put(o, id, { ...r, v }), kept.push([id, v, r.etag]);
+          }
+          writeKept(o, kept);
+        }
+        if (O && device(s)) O.db.del("records", slot(s, temp)).catch(() => {});
+        emitAll("created", { source: s.name, temp, id: rid });
       }
       wrote(s, rid, w.kind === "create");
       if (w.kind === "delete") put(s, rid, { s: "missing", v: null, at: Date.now() });
@@ -901,7 +948,7 @@
           } catch {
             return false;
           }
-        }))
+        }, Number(cfg.maxBytes)))
         .catch(() => {});
     }
     async function fromDevice(q, id) {

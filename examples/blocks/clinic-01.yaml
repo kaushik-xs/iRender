@@ -61,10 +61,11 @@ root:
         private: [name, mrn, born, phone, allergies]
         retain: 7
         # What's kept is let go after a week, and when the API's shape changes (a new
-        # version), and at most 500 patients are kept.
+        # version), and at most 500 patients (or about 2 MB of them) are kept.
         version: 1
         maxAge: 7
         maxRecords: 500
+        maxBytes: 2000000
         clear: "{{ signedOut }}"
         # Edits, also offline: sent with the version they were made on. A phone someone
         # else changed meanwhile is asked about (ui-data-conflicts in the card).
