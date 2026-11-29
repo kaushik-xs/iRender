@@ -2386,6 +2386,10 @@ fn data_sources_queries_and_joined_tables() {
     assert!(err(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "write": { "method": "PATCH" } } })).contains("needs `url`"));
     assert!(err(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "write": { "url": "/p" } } })).contains("`{id}`"));
     assert!(err(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "write": { "url": "/p/{id}", "conflict": "mine" } } })).contains("merge, server-wins"));
+    // `sync`: an address for what changed, checked as the others are.
+    assert!(err(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "sync": { "every": 30 } } })).contains("with `url`"));
+    assert!(err(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "sync": { "url": "javascript:x" } } })).contains("http(s)"));
+    assert!(render_with(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "sync": { "url": "/p/changes", "every": 30 } } }), json!({}), json!({})).is_ok());
     assert!(err(json!({ "type": "ui-data-source", "props": { "name": "people", "one": "/p/{id}", "write": { "url": "/p/{id}", "method": "DELETE" } } })).contains("PATCH, PUT or POST"));
     let cols = json!([{ "field": "id" }, { "field": "owner.name" }]);
     assert!(err(json!({ "type": "ui-data-table", "props": { "rows": "{{ k }}", "expand": { "owner": "people" },

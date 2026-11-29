@@ -10476,6 +10476,10 @@ fn data_tables_edit_records_through_their_source_in_chrome() {
                 let method = request.split_whitespace().next().unwrap_or("").to_string();
                 let path = request.split_whitespace().nth(1).unwrap_or("").to_string();
                 let body = request.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+                // A connection Chrome opened ahead and closed without asking anything.
+                if method.is_empty() {
+                    return;
+                }
                 let (ty, status, out) = match (method.as_str(), path.as_str()) {
                     (_, "/") => ("text/html", "200 OK", html.lock().unwrap().clone()),
                     (_, "/hold") => {
@@ -10881,6 +10885,166 @@ fn data_queries_sync_what_changed_in_chrome() {
     assert_eq!(a[..4], ["who=a", "who=a&since=c1", "who=a&since=c2", "who=a&since=c3"], "{log:?}");
     // `full: 0`: never a delta.
     assert!(log.iter().filter(|q| q.contains("who=b")).all(|q| !q.contains("since")), "{log:?}");
+}
+
+/// A source with `sync` asks for its cursor before its first records, then for what
+/// changed since: changed records are put in, deleted ones are none, one kept on the device
+/// but not in memory is let go there, and records past `ttl` are synced rather than
+/// fetched again. A 410 starts again (a new cursor, the records fetched); an invalidated
+/// record is fetched.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_sources_sync_what_changed_in_chrome() {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let page = Arc::new(Mutex::new(String::new()));
+    let done = Arc::new(AtomicBool::new(false));
+    let mut start = HashMap::new();
+    for id in ["p1", "p2", "p3"] {
+        start.insert(id.to_string(), serde_json::json!({ "id": id, "name": format!("{id} v1") }));
+    }
+    // What changed, and when: (cursor, id, the record or none).
+    let data = Arc::new(Mutex::new((start, 1usize, Vec::<(usize, String, Option<serde_json::Value>)>::new(), false)));
+    let (seen, html, fin, db) = (log.clone(), page.clone(), done.clone(), data.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let (seen, html, fin, db) = (seen.clone(), html.clone(), fin.clone(), db.clone());
+            std::thread::spawn(move || {
+                let request = read_request(&mut stream);
+                let target = request.split_whitespace().nth(1).unwrap_or("").replace("%2C", ",");
+                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                if path == "/people" || path == "/changes" {
+                    seen.lock().unwrap().push(target.clone());
+                }
+                let mut db = db.lock().unwrap();
+                let (people, cursor, changes, gone) = &mut *db;
+                let (status, ty, body) = match path {
+                    "/" => ("200 OK", "text/html", html.lock().unwrap().clone()),
+                    "/hold" => {
+                        drop(db);
+                        for _ in 0..1200 {
+                            if fin.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                        ("404 Not Found", "text/plain", String::new())
+                    }
+                    "/finish" => {
+                        fin.store(true, Ordering::SeqCst);
+                        ("200 OK", "application/json", "{}".into())
+                    }
+                    "/people" => {
+                        let ids = query.strip_prefix("ids=").unwrap_or("");
+                        ("200 OK", "application/json", serde_json::Value::Array(ids.split(',').filter_map(|i| people.get(i).cloned()).collect()).to_string())
+                    }
+                    // p1 and p3 renamed, p2 deleted.
+                    "/edit" => {
+                        *cursor += 1;
+                        for id in ["p1", "p3"] {
+                            let rec = serde_json::json!({ "id": id, "name": format!("{id} v2") });
+                            people.insert(id.into(), rec.clone());
+                            changes.push((*cursor, id.into(), Some(rec)));
+                        }
+                        people.remove("p2");
+                        changes.push((*cursor, "p2".into(), None));
+                        ("200 OK", "application/json", "{}".into())
+                    }
+                    "/gone" => {
+                        *gone = true;
+                        ("200 OK", "application/json", "{}".into())
+                    }
+                    "/changes" if std::mem::take(gone) => ("410 Gone", "application/json", "{}".into()),
+                    "/changes" => {
+                        let since: usize = query.strip_prefix("since=c").and_then(|n| n.parse().ok()).unwrap_or(*cursor);
+                        let later = changes.iter().filter(|(n, ..)| *n > since);
+                        let data: Vec<_> = later.clone().filter_map(|(_, _, r)| r.clone()).collect();
+                        let deleted: Vec<_> = later.filter(|(_, _, r)| r.is_none()).map(|(_, id, _)| id.clone()).collect();
+                        ("200 OK", "application/json", serde_json::json!({ "cursor": format!("c{cursor}"), "data": data, "deleted": deleted }).to_string())
+                    }
+                    _ => ("404 Not Found", "application/json", "{}".into()),
+                };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {ty}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    let doc = serde_json::json!({ "version": 1, "state": { "ids": null, "ps": null },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-data-source", "props": { "name": "people", "batch": { "url": "/people" }, "ttl": 5, "persist": "device", "scope": "u1", "sync": { "url": "/changes" } } },
+            { "type": "ui-data-query", "props": { "source": "people", "ids": "{{ ids }}", "into": "ps" } } ] } });
+    let driver = r##"<script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      const out = []; const pre = document.createElement("pre"); pre.id = "progress"; document.body.append(pre); const log = (...a) => { out.push(a.join(" ")); pre.textContent = out.join("\n"); };
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f) => { for (let i = 0; i < 3000 && !f(); i++) await wait(10); };
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state, set = (k, v) => root.__irender.set(k, v), D = window.__irenderData;
+      const db = window.__irenderOffline.db, SEP = "\u0001";
+      const names = () => (S().ps ?? []).map((p) => p.name).join(",");
+      try {
+        // Kept from an earlier visit, and not shown now.
+        await db.put("records", ["r", "u1", "people", "p3"].join(SEP), { v: { id: "p3", name: "Kept p3" }, enc: null, at: Date.now(), ver: null });
+        set("ids", ["p1", "p2"]);
+        await until(() => names() === "p1 v1,p2 v1");
+        log("first", names());
+        await fetch("/edit");
+        const ok = await D.sync("people");
+        await until(() => names() === "p1 v2");
+        await wait(200);
+        const p3 = await db.get("records", ["r", "u1", "people", "p3"].join(SEP));
+        const mark = await db.get("records", ["s", "u1", "people"].join(SEP));
+        log("synced", ok, names(), p3 ?? "let go", mark?.cursor);
+        // Past `ttl`: synced, not fetched.
+        await wait(5200);
+        set("ids", ["p1"]);
+        await wait(500);
+        log("old", names());
+        // Too old a cursor: a new one, and the records fetched.
+        await fetch("/gone");
+        log("gone", await D.sync("people"));
+        set("ids", ["p1", "p2"]);
+        await wait(500);
+        log("again", names());
+        D.invalidate("people", ["p1"]);
+        await wait(500);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      pre.textContent = out.join("\n"); pre.id = "result";
+      fetch("/finish");
+    });
+    </script><img src="/hold" alt="" hidden>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap();
+    *page.lock().unwrap() = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive_url(&format!("http://127.0.0.1:{port}/")) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        ["first p1 v1,p2 v1", "synced true p1 v2 let go c2", "old p1 v2", "gone false", "again p1 v2"],
+        "\n{result}"
+    );
+    assert_eq!(
+        *log.lock().unwrap(),
+        [
+            // The cursor first, then the records.
+            "/changes",
+            "/people?ids=p1,p2",
+            "/changes?since=c1",
+            // Past `ttl`.
+            "/changes?since=c2",
+            // 410: a new cursor, then the records fetched.
+            "/changes?since=c2",
+            "/changes",
+            "/people?ids=p1,p2",
+            // Invalidated.
+            "/people?ids=p1",
+        ]
+    );
 }
 
 /// Changes made here (`write`): shown at once and queued (kept on the device) while

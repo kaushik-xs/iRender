@@ -134,6 +134,11 @@ const SOURCE_PROPS: &[PropDef] = &[
         PropKind::Any,
         "Changes made here, also offline: `{ url, create, method, version, conflict }`. A `submit` to `url` (`/api/people/{id}`: PATCH, PUT or POST changes, DELETE deletes) or `create` (POST) changes the record at once and is sent when there's a connection, with the version it was made on: `If-Match` with the record's ETag (`version: etag`, default), or a field (`version: version`) sent in the body too. A 409 or 412 is settled by `conflict`: `merge` (default: both sides' changes, asking only about a field both changed), `server-wins`, `client-wins` or `ask`",
     ),
+    PropDef::new(
+        "sync",
+        PropKind::Any,
+        "Records kept up to date by asking what changed: `{ url, param, cursor, pick, deleted, tombstone, params, every }`. Before the first records are fetched, `url` is asked for its cursor (the answer's `cursor`, or the field `cursor` names); once records are past `ttl`, it's asked with `?since=` (`param`) that cursor for what changed since, and the records here are put in (those whose `tombstone` field, default `deleted`, is true, or whose ids are in the answer's `deleted` list, become none), instead of each being fetched again. `every`: seconds between syncs while the page is in sight (at least 5). A 410 starts again",
+    ),
     PropDef::new("bindWrites", PropKind::StateKey, "State key that gets this source's changes not yet saved: `[{ id, record, kind, status, error, changes, fields }]`, status waiting, sending, conflict or refused"),
 ];
 
@@ -151,8 +156,12 @@ impl Component for DataSource {
         }
     }
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        let config = widget::config(cx, node, &["scope", "clear"], &["name", "key", "batch", "one", "pick", "ttl", "missingTtl", "concurrency", "wait", "headers", "persist", "private", "retain", "version", "maxAge", "maxBytes", "maxRecords", "write"], &["bindWrites"])?;
+        let config = widget::config(cx, node, &["scope", "clear"], &["name", "key", "batch", "one", "pick", "ttl", "missingTtl", "concurrency", "wait", "headers", "persist", "private", "retain", "version", "maxAge", "maxBytes", "maxRecords", "sync", "write"], &["bindWrites"])?;
         check_keeping(cx, node)?;
+        if let Some(sync) = config.get("sync") {
+            let Some(u) = sync.get("url") else { return Err(RenderError::new(node, "`sync` is `{ url, param, cursor, pick, deleted, tombstone, every }`, with `url`")) };
+            check(cx, node, "sync.url", u)?;
+        }
         if let Some(w) = config.get("write") {
             let Json::Object(w) = w else { return Err(RenderError::new(node, "`write` is `{ url, create, method, version, conflict }`")) };
             if !w.contains_key("url") && !w.contains_key("create") {

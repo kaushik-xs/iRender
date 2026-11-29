@@ -158,7 +158,7 @@
     if (r.s === "loading" || r.again) return true;
     // At least five seconds: what's drawn asks again each time it's drawn.
     const ttl = Math.max(5, Number(s.cfg?.ttl ?? 300)) * 1e3;
-    return Date.now() - r.at < (r.s === "error" ? Math.min(RETRY, ttl) : r.s === "missing" ? missingTtl(s) : ttl);
+    return Date.now() - known(s, r) < (r.s === "error" ? Math.min(RETRY, ttl) : r.s === "missing" ? missingTtl(s) : ttl);
   };
   // How long an id with no record is taken at its word: `missingTtl`, else `ttl`.
   const missingTtl = (s) => Math.max(5, Number(s.cfg?.missingTtl ?? s.cfg?.ttl ?? 300)) * 1e3;
@@ -252,20 +252,46 @@
       if (r && r.v !== undefined) r.again = true;
       else put(s, id, { s: "loading", at: 0 });
     }
+    // `sync`: its cursor first (kept, or the server's now), so that nothing changing
+    // between it and these records' fetch is missed.
+    const scope = s.scope;
+    await syncStart(s);
+    if (s.scope !== scope) return;
     // What's kept shows first; only what's missing, or older than `ttl`, is fetched.
     if (device(s)) {
-      const scope = s.scope, cold = ids.filter((id) => s.recs.get(id)?.v === undefined);
+      const cold = ids.filter((id) => s.recs.get(id)?.v === undefined);
       const found = await readKept(s, cold).catch(() => new Map());
       if (s.scope !== scope) return;
       for (const [id, k] of found) put(s, id, { s: k.v === null ? "missing" : "ready", ...k, again: true });
       const ttl = Number(s.cfg.ttl ?? 300) * 1e3;
       ids = ids.filter((id) => {
         const r = s.recs.get(id);
-        if (r && r.s !== "loading" && !r.partial && Date.now() - r.at < (r.s === "missing" ? missingTtl(s) : ttl)) return (r.again = false), false;
+        if (r && r.s !== "loading" && !r.partial && Date.now() - known(s, r) < (r.s === "missing" ? missingTtl(s) : ttl)) return (r.again = false), false;
         return true;
       });
       if (!ids.length) return;
     }
+    // Records here that are only old: one call asks what changed since the cursor. If it
+    // can't be asked, they're fetched as without `sync`.
+    if (s.synced) {
+      const old = ids.filter((id) => {
+        const r = s.recs.get(id);
+        return r && r.v !== undefined && !r.partial && !r.unsynced && (r.s === "ready" || r.s === "missing");
+      });
+      if (old.length) {
+        ids = ids.filter((id) => !old.includes(id));
+        syncNow(s).then((ok) => {
+          if (s.scope !== scope) return;
+          for (const id of old) if (s.recs.has(id)) s.recs.get(id).again = false;
+          if (ok) touch(s.name);
+          else fetchIds(s, old);
+        });
+      }
+    }
+    fetchIds(s, ids);
+  }
+  function fetchIds(s, ids) {
+    if (!ids.length) return;
     const cfg = s.cfg, jobs = [];
     if (isObj(cfg.batch)) for (const chunk of chunks(cfg.batch, ids)) jobs.push(() => fetchMany(s, chunk));
     else if (!blank(cfg.one)) for (const id of ids) jobs.push(() => fetchOne(s, id));
@@ -351,6 +377,89 @@
     }
   }
 
+  // ---- `sync: { url, param, cursor, pick, deleted, tombstone, every }`: what changed in a
+  // source since the server's cursor, asked for in one call rather than each record again.
+  // A record here is right as of the last sync (`synced.at`: when it was asked for) unless
+  // the sync said otherwise: changed ones are put in, deleted ones are none, and those
+  // kept on the device but not in memory are let go there, to be fetched when asked for.
+  // The first call (no cursor yet) is only for the cursor. A record with changes of its
+  // own still waiting isn't touched. 410 (the cursor's too old) starts again.
+  const syncOf = (s) => (isObj(s.cfg?.sync) && !blank(s.cfg.sync.url) ? s.cfg.sync : null);
+  const sslot = (s) => ["s", s.scope ?? "", s.name].join(SEP);
+  const ver = (cfg) => (blank(cfg.version) ? null : String(cfg.version));
+  // When a record was last known right: fetched, or synced since.
+  const known = (s, r) => (s.synced && !r.partial && !r.unsynced && (r.s === "ready" || r.s === "missing") ? Math.max(r.at, s.synced.at) : r.at);
+  // The cursor, once a scope: kept on the device, or asked for.
+  function syncStart(s) {
+    if (!syncOf(s)) return Promise.resolve();
+    if (s.syncStarted && s.syncFor === s.scope) return s.syncStarted;
+    const scope = s.scope;
+    s.syncFor = scope;
+    s.synced = null;
+    s.syncStarted = (async () => {
+      if (device(s)) {
+        const k = await O.db.get("records", sslot(s)).catch(() => null);
+        if (s.scope !== scope) return;
+        if (k && !blank(k.cursor) && (k.ver ?? null) === ver(s.cfg)) return void (s.synced = { cursor: k.cursor, at: k.at });
+      }
+      // Not to be had now: asked for again after a while, with the next fetch.
+      if (!(await syncNow(s))) setTimeout(() => s.syncFor === scope && !s.synced && (s.syncStarted = null), RETRY);
+    })();
+    return s.syncStarted;
+  }
+  // True when what's here is now right as of the server's cursor.
+  function syncNow(s) {
+    const S = syncOf(s);
+    if (!S) return Promise.resolve(false);
+    if (s.syncing) return s.syncing;
+    const scope = s.scope, sent = Date.now(), from = s.synced;
+    s.syncing = (async () => {
+      try {
+        const p = params(S.params);
+        if (from) p.set(S.param ?? "since", String(from.cursor));
+        const { answer, missing } = await getJson(join(String(S.url), p), {}, s.cfg.headers);
+        if (s.scope !== scope) return false;
+        if (missing) {
+          // Too old (or no such address): records here are fetched again as they're
+          // asked for, after a new cursor.
+          s.synced = null;
+          if (from) s.syncStarted = null;
+          if (device(s)) O.db.put("records", sslot(s), null).catch(() => {});
+          for (const [id, r] of s.recs) if (r.s === "ready" || r.s === "missing") s.recs.set(id, { ...r, at: 0, unsynced: true, n: r.n + 1 });
+          touch(s.name);
+          return false;
+        }
+        if (from) synced(s, S, answer);
+        const cursor = at(answer, S.cursor ?? "cursor");
+        s.synced = blank(cursor) ? null : { cursor, at: sent };
+        if (device(s)) O.db.put("records", sslot(s), s.synced ? { ...s.synced, ver: ver(s.cfg) } : null).catch(() => {});
+        return !!s.synced;
+      } catch {
+        return false;
+      } finally {
+        s.syncing = null;
+      }
+    })();
+    return s.syncing;
+  }
+  function synced(s, S, answer) {
+    const key = s.cfg.key ?? "id", tomb = S.tombstone ?? "deleted", now = Date.now(), kept = [], gone = [];
+    const one = (id, v) => {
+      const r = s.recs.get(id);
+      if (r && r.v !== undefined) {
+        if (r.pending) return;
+        put(s, id, v === null ? { s: "missing", v: null, at: now } : { s: "ready", v, at: now });
+        kept.push([id, v]);
+      } else if (device(s)) gone.push([slot(s, id), null]);
+    };
+    const list = records(answer, S.pick);
+    if (Array.isArray(list)) for (const r of list) if (isObj(r) && !blank(at(r, key))) one(idOf(at(r, key)), at(r, tomb) === true ? null : r);
+    const deleted = at(answer, S.deleted ?? "deleted");
+    if (Array.isArray(deleted)) for (const d of deleted) if (!blank(isObj(d) ? at(d, key) : d)) one(idOf(isObj(d) ? at(d, key) : d), null);
+    writeKept(s, kept);
+    if (gone.length) O.db.putMany("records", gone).catch(() => {});
+  }
+
   // ---- kept on the device
   async function readKept(s, ids) {
     const out = new Map();
@@ -411,12 +520,13 @@
     for (const s of sources.values()) {
       if ((name && s.name !== name) || (scope != null && s.scope !== String(scope))) continue;
       s.recs.clear();
+      s.synced = s.syncStarted = null;
       touch(s.name);
     }
     if (!O) return;
     const mine = (key) => {
       const [kind, sc, n] = key.split(SEP);
-      return (scope == null || sc === String(scope)) && (!name || (kind === "r" && n === name));
+      return (scope == null || sc === String(scope)) && (!name || ((kind === "r" || kind === "s") && n === name));
     };
     const all = await O.db.entries("records").catch(() => []);
     await O.db.putMany("records", all.filter(([key]) => mine(key)).map(([key]) => [key, null])).catch(() => {});
@@ -490,10 +600,10 @@
   }
   // Fetched again the next time they're asked for (at once, where they're drawn): every
   // record of a source, or some. One changed here and not yet saved keeps what it has: it's
-  // fetched again when it's saved.
+  // fetched again when it's saved. With `sync` they're fetched, not synced.
   function invalidate(name, ids) {
     const s = source(name), only = ids && new Set(ids.filter((id) => !blank(id)).map((id) => real(s, id)));
-    for (const [id, r] of s.recs) if ((!only || only.has(id)) && !r.pending && r.s !== "loading") s.recs.set(id, { ...r, at: 0, again: false, n: r.n + 1 });
+    for (const [id, r] of s.recs) if ((!only || only.has(id)) && !r.pending && r.s !== "loading") s.recs.set(id, { ...r, at: 0, again: false, unsynced: true, n: r.n + 1 });
     touch(name);
   }
 
@@ -878,6 +988,8 @@
     lookup,
     invalidate,
     retry,
+    // `sync`: what changed asked for now (a Refresh button); true once it's in.
+    sync: (name) => syncNow(source(name)),
     // Records written here since `since` (ms), or not yet sent: `[{ id, value, made }]`,
     // value null when deleted.
     // Changes from a component (an editable table's cells), as a `submit` to `write` would
@@ -927,6 +1039,14 @@
       cleared = clear;
     }
     update();
+    // `sync.every`: what changed is asked for every so many seconds while the page is in
+    // sight (at least 5), and when the connection comes back, once there are records.
+    const S = isObj(cfg.sync) ? cfg.sync : null, s = source(cfg.name);
+    const again = () => el.isConnected && s.synced && s.recs.size && syncNow(s);
+    if (S && Number(S.every) > 0) {
+      const tick = setInterval(() => (el.isConnected ? document.visibilityState === "visible" && again() : clearInterval(tick)), Math.max(5, Number(S.every)) * 1e3);
+    }
+    if (S) addEventListener("online", again);
     return { update };
   };
 

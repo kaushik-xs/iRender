@@ -59,6 +59,8 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 patient's (it goes up by one), else 409 with the patient as it is now; an
                 empty phone is 422.
   api/patients/<id>/touch  POST: someone else changes the patient's phone (block clinic-01).
+  api/patients/changes  GET: the patients changed (touched or saved) since `since=<cursor>`,
+                as { data: [patient], cursor }; without `since`, only the cursor.
   api/records   POST anything as JSON: answers { id, size }, the same for the same x-queued-id.
   api/uploads/<id>/<name>  GET: an uploaded file back.
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
@@ -238,6 +240,8 @@ def make_patients(n=90):
 
 
 PATIENTS = make_patients()
+# The ids of patients as they change, in order: a cursor is how many there were.
+PATIENT_CHANGES = []
 
 
 STARTED = time.time()
@@ -528,6 +532,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path.endswith("/api/live/metrics"):
             return self.send_json(metrics())
+        if path.endswith("/api/patients/changes"):
+            return self.patient_changes()
         if path.endswith("/api/live/stream"):
             return self.stream()
         if path.endswith("/api/budget"):
@@ -604,6 +610,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(404)
             patient["phone"] = f"+44 7{random.randint(100, 999)} {random.randint(100000, 999999)}"
             patient["version"] += 1
+            PATIENT_CHANGES.append(patient["id"])
             return self.send_json(patient)
         self.send_error(404)
 
@@ -626,6 +633,7 @@ class Handler(SimpleHTTPRequestHandler):
             if field in change:
                 patient[field] = change[field]
         patient["version"] += 1
+        PATIENT_CHANGES.append(patient["id"])
         self.send_json(patient)
 
     def query(self):
@@ -640,6 +648,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(400, "not JSON")
         time.sleep(0.7)
         self.send_json({"data": {i: PATIENTS[i] for i in ids if isinstance(i, str) and i in PATIENTS}})
+
+    def patient_changes(self):
+        """The patients changed since `since` (a cursor from before), each once."""
+        since = self.query().get("since")
+        now = len(PATIENT_CHANGES)
+        if since is None or not since.isdigit():
+            return self.send_json({"data": [], "cursor": str(now)})
+        if int(since) > now:
+            return self.send_json({"error": "That cursor isn't this server's"}, 410)
+        ids = dict.fromkeys(PATIENT_CHANGES[int(since):])
+        self.send_json({"data": [PATIENTS[i] for i in ids], "cursor": str(now)})
 
     def record(self):
         """Takes anything as JSON and answers with an id; one sent again (the same
