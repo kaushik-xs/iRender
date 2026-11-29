@@ -47,6 +47,8 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 its account (`accountId`: api/accounts) by id only.
   api/directory JSON: 2,000 people for ui-transfer-list's `optionsUrl`, `?q=&offset=&limit=`,
                 as { options: [{ value, label, description }], total }.
+  api/staff     JSON: the same 2,000 people for ui-approval's `peopleUrl`, `?q=&limit=`, as
+                { people: [{ id, name }] }: names (or teams) with what's typed in them.
   api/tree      JSON: a tree's children, `?parent=<id>`, for ui-tree's `childrenUrl`: folders
                 of folders, and Archive with 1,500 files in it.
   api/people    JSON: people by id, many at a time (`?ids=u-01,u-02`, a list) after 600 ms,
@@ -604,6 +606,11 @@ class Handler(SimpleHTTPRequestHandler):
             found = [p for p in DIRECTORY if q in p["label"].lower() or q in p["description"].lower()]
             offset, limit = int(query.get("offset") or 0), min(200, int(query.get("limit") or 50))
             return self.send_json({"options": found[offset:offset + limit], "total": len(found)})
+        if path.endswith("/api/staff"):
+            query = self.query()
+            q = query.get("q", "").strip().lower()
+            found = [{"id": p["value"], "name": p["label"], "team": p["description"]} for p in DIRECTORY if q in p["label"].lower() or q in p["description"].lower()]
+            return self.send_json({"people": found[:min(50, int(query.get("limit") or 20))]})
         if path.endswith("/api/tree"):
             parent = self.query().get("parent", "")
             if parent == "archive":

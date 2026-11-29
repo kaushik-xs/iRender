@@ -27,6 +27,11 @@ const PROPS: &[PropDef] = &[
     PropDef::new("owner", PropKind::Any, "The `id` of whoever sent it: after changes or a rejection, they can send it again"),
     PropDef::new("bindStatus", PropKind::StateKey, "State key that gets `pending`, `changes`, `rejected` or `approved`, as it changes"),
     PropDef::new("people", PropKind::Any, "Who an approver can hand their turn to: `[{ id, name, avatar }]`"),
+    PropDef::new(
+        "peopleUrl",
+        PropKind::Any,
+        "Who an approver can hand their turn to, searched on the server as they type: GET `<url>?q=&limit=20`, answering `[{ id, name, avatar }]` or `{ people }`",
+    ),
     PropDef::new("readOnly", PropKind::Bool, "Only shows where it stands: no buttons"),
     PropDef::new("locale", PropKind::String, "How times are written (default: the document's `lang`)"),
     PropDef::new("label", PropKind::Any, "Names it for screen readers (default `Approval`)"),
@@ -97,6 +102,34 @@ static APPROVAL: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-ap-rounds] > summary", pairs(&[("cursor", "pointer"), ("color", MUTED)]))
         .nest("& [data-ap-rounds] ol", pairs(&[("margin", "6px 0 0"), ("padding-inline-start", "18px"), ("display", "grid"), ("gap", gap!(4))]))
         .nest("& [data-ap-handoff]", pairs(&[("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", gap!(8))]))
+        // `peopleUrl`: a search box with the people found under it.
+        .nest("& [data-ap-find]", pairs(&[("position", "relative"), ("min-width", sp!(220))]))
+        .nest(
+            "& [data-ap-find] input",
+            pairs(&[("box-sizing", "border-box"), ("width", "100%"), ("min-height", ctl!(32)), ("padding", pad!(0, 8)), ("border", BORDER), ("border-radius", "var(--radius-control, var(--radius-md))"), ("background", "var(--ui-bg, transparent)"), ("color", "inherit"), ("font", "inherit")]),
+        )
+        .nest("& [data-ap-find] input:focus-visible", forms::focus_ring())
+        .nest(
+            "& [data-ap-found]",
+            pairs(&[
+                ("position", "absolute"),
+                ("z-index", "20"),
+                ("inset-inline", "0"),
+                ("top", "calc(100% + 4px)"),
+                ("margin", "0"),
+                ("padding", pad!(4)),
+                ("list-style", "none"),
+                ("max-height", sp!(240)),
+                ("overflow", "auto"),
+                ("border", BORDER),
+                ("border-radius", "var(--radius-md)"),
+                ("background", "var(--color-popover, var(--color-surface, #fff))"),
+                ("box-shadow", "var(--shadow-md, 0 4px 12px rgb(0 0 0 / 0.12))"),
+            ]),
+        )
+        .nest("& [data-ap-found] li", pairs(&[("padding", pad!(6, 8)), ("border-radius", "var(--radius-sm)"), ("cursor", "pointer")]))
+        .nest("& [data-ap-found] li:hover, & [data-ap-found] li[aria-selected=true]", pairs(&[("background", "color-mix(in srgb, var(--color-text) 8%, transparent)")]))
+        .nest("& [data-ap-found-status]", pairs(&[("color", MUTED), ("font-size", fs!(13))]))
         .nest("& [data-ap-handoff] select", pairs(&[("min-height", ctl!(32)), ("padding", pad!(0, 8)), ("border", "var(--border-width, 1px) solid var(--color-border)"), ("border-radius", "var(--radius-control, var(--radius-md))"), ("background", "var(--ui-bg, transparent)"), ("color", "inherit"), ("font", "inherit")]))
         // ---- the approvers
         .nest("& [data-ap-people]", pairs(&[("display", "flex"), ("flex-direction", "column"), ("gap", gap!(8)), ("margin", "0"), ("padding", "0"), ("list-style", "none")]))
@@ -189,7 +222,13 @@ impl Component for Approval {
                 }
             }
         }
-        let mut config = widget::config(cx, node, &["me", "owner", "people"], &[], &["bind", "bindStatus"])?;
+        if let Some(u) = node.prop("peopleUrl").filter(|u| !cx.is_reactive(u)) {
+            let u = expr::stringify(&cx.eval(u));
+            if !crate::combobox::safe_search_url(&u) {
+                return Err(RenderError::new(node, format!("`peopleUrl` must be a path or an http(s) URL, got `{u}`")));
+            }
+        }
+        let mut config = widget::config(cx, node, &["me", "owner", "people", "peopleUrl"], &[], &["bind", "bindStatus"])?;
         config.insert("readOnly".into(), json!(widget::flag(cx, node, "readOnly", false)));
         config.insert("locale".into(), json!(crate::locale(cx, node)));
         let id = instance_id(cx, node, "approval");

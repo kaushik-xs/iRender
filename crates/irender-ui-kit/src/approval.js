@@ -6,7 +6,8 @@
 // decision back with its comment and time. The one who sent it (`owner`) can send it again
 // after changes or a rejection, which keeps the decisions as an earlier round and clears
 // them. A stage can be `due` by a date; an approver can hand their turn to one of `people`,
-// and take it back while it's undecided. A stage with `parallel: true` runs alongside the
+// and take it back while it's undecided; with `peopleUrl`, whom is searched for on the
+// server as they type. A stage with `parallel: true` runs alongside the
 // one before it: the group is current together, and done when all of it is.
 // Everything it writes is text.
 (window.__irenderBehaviors ||= {})["ui-approval"] = (el, api) => {
@@ -103,6 +104,8 @@
 
   // ---- drawing
   let last = null, draft = "", wrong = null;
+  // `peopleUrl`: what's typed, the people found, the one marked and the one picked.
+  const F = { q: "", found: [], active: -1, chosen: null, status: "", seq: 0, timer: 0, box: null, list: null, note: null, stage: -1 };
   function draw() {
     const { list, states, current, overall, open, group } = standing();
     const who = (d) => list.flatMap((s) => s.approvers ?? []).find((p) => p.decision === d);
@@ -179,9 +182,11 @@
         h("label", { for: id }, group.length > 1 ? L("Your decision on {stage}, {name}", { stage: list[turn].title ?? L("Stage {n}", { n: turn + 1 }), name: me.name }) : L("Your decision, {name}", { name: me.name })), note,
         wrong ? h("span", { "data-ap-error": true, id: `${id}-error` }, wrong) : null,
         h("div", { "data-ap-buttons": true }, act("approved", L("Approve")), act("changes", L("Request changes")), act("rejected", L("Reject")))));
-      // Handing the turn to someone else, from `people` not already on this stage.
+      // Handing the turn to someone else, from `people` not already on this stage, or
+      // someone found on the server.
       const others = (Array.isArray(K.value(api, cfg.people)) ? K.value(api, cfg.people) : []).filter((p) => isObj(p) && !(list[turn].approvers ?? []).some((a) => same(a.id, p.id)));
-      if (others.length) {
+      if (cfg.peopleUrl != null) parts.push(finder(turn, me));
+      else if (others.length) {
         const pid = `${cfg.id}-handoff`;
         const pick = h("select", { id: pid }, h("option", { value: "" }, L("Pick someone")), ...others.map((p) => h("option", { value: String(p.id) }, p.name ?? String(p.id))));
         // Labels: "Hand it to", "Hand over"
@@ -204,11 +209,107 @@
     const focused = view.contains(document.activeElement) ? document.activeElement.getAttribute("data-ap-act") ?? (document.activeElement.tagName === "TEXTAREA" ? "note" : null) : null;
     view.replaceChildren(...parts);
     if (focused === "note") view.querySelector("textarea")?.focus();
+    else if (focused === "find" && F.box) {
+      F.box.focus();
+      F.box.setSelectionRange(F.box.value.length, F.box.value.length);
+    }
     else if (focused) (view.querySelector(`[data-ap-act="${focused}"]`) ?? summary).focus?.();
 
     if (cfg.bindStatus && api.state[cfg.bindStatus] !== overall) api.set(cfg.bindStatus, overall);
     if (last !== null && last !== overall && (overall === "approved" || overall === "rejected")) api.emit("done", { status: overall });
     last = overall;
+  }
+
+  // ---- `peopleUrl`: a combobox; the list under it is the people found for what's typed.
+  function finder(turn, me) {
+    if (F.stage !== turn) Object.assign(F, { q: "", found: [], active: -1, chosen: null, status: "", stage: turn });
+    const pid = `${cfg.id}-handoff`, lid = `${pid}-found`;
+    F.box = h("input", { id: pid, type: "text", role: "combobox", autocomplete: "off", "aria-autocomplete": "list", "aria-controls": lid, "aria-describedby": `${lid}-status`, placeholder: L("Search people"), "data-ap-act": "find" });
+    F.box.value = F.q;
+    F.box.addEventListener("input", () => {
+      Object.assign(F, { q: F.box.value, chosen: null, active: -1 });
+      clearTimeout(F.timer);
+      F.timer = setTimeout(() => search(turn), 250);
+    });
+    F.box.addEventListener("keydown", (e) => {
+      const n = F.found.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!n) return F.q.trim() && search(turn);
+        F.active = e.key === "ArrowDown" ? (F.active + 1) % n : (F.active - 1 + n) % n;
+        showFound();
+      } else if (e.key === "Enter" && F.active >= 0 && n) {
+        e.preventDefault();
+        choose(F.found[F.active]);
+      } else if (e.key === "Escape" && n) {
+        e.preventDefault();
+        Object.assign(F, { found: [], active: -1, status: "" });
+        showFound();
+      }
+    });
+    F.box.addEventListener("blur", () => setTimeout(() => {
+      if (document.activeElement === F.box) return;
+      Object.assign(F, { found: [], active: -1 });
+      showFound();
+    }, 150));
+    F.list = h("ul", { id: lid, role: "listbox", "aria-label": L("People found"), "data-ap-found": true });
+    F.note = h("span", { id: `${lid}-status`, "data-ap-found-status": true });
+    showFound();
+    // Labels: "Hand it to", "Hand over", "Pick someone to hand it to"
+    return h("div", { "data-ap-handoff": true }, h("label", { for: pid }, L("Hand it to")), h("div", { "data-ap-find": true }, F.box, F.list), F.note,
+      h("div", { "data-ap-buttons": true }, h("button", { type: "button", "data-ap-act": "handoff", onclick: () => handoff(turn, me, F.chosen) }, L("Hand over"))));
+  }
+  // The list and the box's state, from `F`, without drawing the rest again.
+  function showFound() {
+    if (!F.list) return;
+    const lid = F.list.id, open = F.found.length > 0;
+    F.list.replaceChildren(...F.found.map((p, n) => {
+      const li = h("li", { id: `${lid}-${n}`, role: "option", "aria-selected": String(n === F.active), "data-ap-found-id": String(p.id) }, p.name ?? String(p.id));
+      // Picked with the mouse without the box losing focus first.
+      li.addEventListener("mousedown", (e) => e.preventDefault());
+      li.addEventListener("click", () => choose(p));
+      return li;
+    }));
+    F.list.hidden = !open;
+    F.box.setAttribute("aria-expanded", String(open));
+    if (F.active >= 0 && open) {
+      F.box.setAttribute("aria-activedescendant", `${lid}-${F.active}`);
+      F.list.children[F.active]?.scrollIntoView?.({ block: "nearest" });
+    } else F.box.removeAttribute("aria-activedescendant");
+    F.note.textContent = F.status;
+  }
+  function choose(p) {
+    Object.assign(F, { chosen: p, q: p.name ?? String(p.id), found: [], active: -1, status: "" });
+    F.box.value = F.q;
+    showFound();
+    F.box.focus();
+  }
+  async function search(turn) {
+    const q = F.q.trim(), id = ++F.seq;
+    if (!q) {
+      Object.assign(F, { found: [], active: -1, status: "" });
+      return showFound();
+    }
+    // Labels: "Searching…", "No one found", "Couldn't search: {error}", "{n} found"
+    F.status = L("Searching…");
+    showFound();
+    try {
+      const u = String(K.value(api, cfg.peopleUrl));
+      const res = await fetch(u + (u.includes("?") ? "&" : "?") + new URLSearchParams({ q, limit: "20" }), { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error(String(res.status));
+      const a = await res.json();
+      if (id !== F.seq) return;
+      const all = Array.isArray(a) ? a : isObj(a) ? a.people ?? a.options ?? a.items ?? a.rows ?? [] : [];
+      const on = stages()[turn]?.approvers ?? [];
+      F.found = all.filter((p) => isObj(p) && p.id != null && !on.some((x) => same(x.id, p.id)));
+      F.active = -1;
+      F.status = F.found.length ? "" : L("No one found");
+      if (F.found.length) say(L(["{n} found", "{n} found"], { n: F.found.length }));
+    } catch (e) {
+      if (id !== F.seq) return;
+      Object.assign(F, { found: [], active: -1, status: L("Couldn't search: {error}", { error: e.message }) });
+    }
+    showFound();
   }
 
   // The summary as a sentence or two, for screen readers.
@@ -241,6 +342,7 @@
     const next = stages().map((s, k) => (k !== i ? s : { ...s, approvers: (s.approvers ?? []).map((p) => (same(p.id, from.id) ? taken : p)) }));
     api.set(cfg.bind, next);
     api.emit("handoff", { stage: next[i].id ?? i, from: from.id, to: to.id });
+    Object.assign(F, { q: "", chosen: null, stage: -1 });
     draw();
     say(L("Handed to {name}", { name: taken.name }) + ". " + told());
   }

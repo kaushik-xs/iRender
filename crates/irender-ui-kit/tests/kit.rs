@@ -1337,6 +1337,14 @@ fn whiteboard_structure_and_mistakes() {
 }
 
 #[test]
+fn approval_people_from_a_server() {
+    let ap = |url: &str| render_with(json!({ "type": "ui-approval", "props": { "bind": "flow", "peopleUrl": url } }), json!({ "flow": [] }), json!({}));
+    assert!(ap("api/people").unwrap().body.contains("&quot;peopleUrl&quot;:&quot;api/people&quot;"));
+    let err = ap("javascript:alert(1)").unwrap_err().to_string();
+    assert!(err.contains("`peopleUrl` must be a path or an http(s) URL"), "{err}");
+}
+
+#[test]
 fn approval_structure_and_mistakes() {
     let page = render_with(
         json!({ "type": "ui-approval", "props": { "bind": "flow", "me": "{{ me }}", "id": "ap" } }),

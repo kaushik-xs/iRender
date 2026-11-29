@@ -95,6 +95,11 @@ root: …
 "Hand it to": "Hand it to"
 "Hand over": "Hand over"
 "Take back your turn from {name}": "Take back your turn from {name}"
+"Pick someone to hand it to": "Pick someone to hand it to"
+"Searching…": "Searching…"
+"No one found": "No one found"
+"Couldn't search: {error}": "Couldn't search: {error}"
+"{n} found": "{n} found"
 "Your turn again": "Your turn again"
 "Overdue by {n} days": { one: "Overdue by {n} day", other: "Overdue by {n} days" }
 "All {n} stages signed off": { one: "{n} stage signed off", other: "All {n} stages signed off" }
@@ -116,10 +121,11 @@ root: …
 "Reject": "Reject"
 "Pick someone": "Pick someone"
 "Send it again": "Send it again"
+"Search people": "Search people"
+"People found": "People found"
 "Say why you're rejecting it": "Say why you're rejecting it"
 "Say what needs to change": "Say what needs to change"
 "{decision}: {stage}": "{decision}: {stage}"
-"Pick someone to hand it to": "Pick someone to hand it to"
 "Handed to {name}": "Handed to {name}"
 "Sent again": "Sent again"
 ```

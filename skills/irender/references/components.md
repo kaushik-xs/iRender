@@ -914,6 +914,7 @@ ui-approval: A sign-off in stages, each approved when its rule is met: who decid
   owner        any  The `id` of whoever sent it: after changes or a rejection, they can send it again
   bindStatus   statekey  State key that gets `pending`, `changes`, `rejected` or `approved`, as it changes
   people       any  Who an approver can hand their turn to: `[{ id, name, avatar }]`
+  peopleUrl    any  Who an approver can hand their turn to, searched on the server as they type: GET `<url>?q=&limit=20`, answering `[{ id, name, avatar }]` or `{ people }`
   readOnly     bool  Only shows where it stands: no buttons
   locale       string  How times are written (default: the document's `lang`)
   label        any  Names it for screen readers (default `Approval`)

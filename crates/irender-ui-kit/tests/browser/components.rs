@@ -1249,6 +1249,59 @@ root:
     );
 }
 
+/// `ui-approval` with `peopleUrl`: whom to hand a turn to is searched for on the server as
+/// it's typed, picked from the list by the keys or the mouse; those already on the stage
+/// are left out, and a search that fails says so.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn approval_searches_people_on_the_server() {
+    // The server: people whose names start with what's asked for (and `fail` fails).
+    let head = r#"<script>window.__asked = []; const PEOPLE = [{ id: "ravi", name: "Ravi Kumar" }, { id: "rai", name: "Rai Okafor" }, { id: "rana", name: "Rana Haddad" }, { id: "mei", name: "Mei Lin" }];
+window.fetch = async (u) => { const q = new URL(u, location.href).searchParams; __asked.push(q.get("q") + ":" + q.get("limit")); if (q.get("q") === "fail") return new Response("", { status: 503 });
+  return new Response(JSON.stringify({ people: PEOPLE.filter((p) => p.name.toLowerCase().startsWith(q.get("q").toLowerCase())) }), { headers: { "content-type": "application/json" } }); };</script>"#;
+    let doc = r##"
+state:
+  stages: [ { id: mgr, title: Manager, approvers: [ { id: ravi, name: Ravi Kumar } ] } ]
+root: { type: ui-approval, props: { bind: stages, me: ravi, peopleUrl: api/people } }
+"##;
+    let driver = r##"
+        const box = $("[data-ap-handoff] input"), list = () => $("[data-ap-found]");
+        const found = () => $$("[data-ap-found] li").map((li) => li.textContent + (li.getAttribute("aria-selected") === "true" ? "*" : "")).join(",");
+        log(box.getAttribute("role"), box.getAttribute("aria-expanded"), list().hidden);
+        // Typed: one search after the pause, without Ravi, who's on the stage.
+        type(box, "r"); type(box, "ra"); await until(() => __asked.length && !list().hidden);
+        log(__asked.join(" "), found(), box.getAttribute("aria-expanded"));
+        // Down twice marks the second; Enter picks her, and the box shows her name.
+        key("ArrowDown"); key("ArrowDown"); log(found(), box.getAttribute("aria-activedescendant") === list().children[1].id);
+        key("Enter"); await wait(0); log(box.value, list().hidden);
+        $("[data-ap-act=handoff]").click(); await wait(30);
+        log(JSON.stringify(S().stages[0].approvers));
+        // Back to Ravi, then a search that fails, and one that finds no one.
+        root.__irender.set("stages", [{ id: "mgr", title: "Manager", approvers: [{ id: "ravi", name: "Ravi Kumar" }] }]); await wait(30);
+        const b2 = $("[data-ap-handoff] input");
+        type(b2, "fail"); await until(() => $("[data-ap-found-status]").textContent.startsWith("Couldn't")); log($("[data-ap-found-status]").textContent);
+        type(b2, "zed"); await until(() => $("[data-ap-found-status]").textContent === "No one found"); log("none");
+        // Picked with the mouse; the box keeps focus.
+        type(b2, "me"); await until(() => !list().hidden); $("[data-ap-found] li").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); $("[data-ap-found] li").click(); await wait(0);
+        log(b2.value, document.activeElement === b2);
+"##;
+    let Some(out) = run_with("approval-search", doc, driver, head) else { return };
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        [
+            "combobox false true",
+            "ra:20 Rai Okafor,Rana Haddad true",
+            "Rai Okafor,Rana Haddad* true",
+            "Rana Haddad true",
+            r#"[{"id":"rana","name":"Rana Haddad","for":{"id":"ravi","name":"Ravi Kumar"}}]"#,
+            "Couldn't search: 503",
+            "none",
+            "Mei Lin true",
+        ],
+        "\n{out}"
+    );
+}
+
 /// `ui-approval` with stages side by side: Legal and Security together after the manager,
 /// each decided on its own, the group done when both are; a turn handed on, taken back.
 #[test]
