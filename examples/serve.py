@@ -44,6 +44,8 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 query as api/shipments (offset, limit, sort, q, filters, facets). Each names
                 its requester and assignee (`requesterId`, `assigneeId`: api/people) and
                 its account (`accountId`: api/accounts) by id only.
+  api/directory JSON: 2,000 people for ui-transfer-list's `optionsUrl`, `?q=&offset=&limit=`,
+                as { options: [{ value, label, description }], total }.
   api/tree      JSON: a tree's children, `?parent=<id>`, for ui-tree's `childrenUrl`: folders
                 of folders, and Archive with 1,500 files in it.
   api/people    JSON: people by id, many at a time (`?ids=u-01,u-02`, a list) after 600 ms,
@@ -113,6 +115,16 @@ _rendered = {}
 UPLOADS = {}
 # Records sent by the app blocks: queued id -> record id.
 TAKEN = {"admin", "root", "support", "help", "imran", "ada"}
+# A company directory, for a transfer list that loads its options as they're searched.
+DIRECTORY = [
+    {"value": f"e{i:04d}", "label": f"{f} {m}. {l}", "description": t}
+    for i, (f, m, l, t) in enumerate(
+        ((f, "ABCDE"[b // 20], l, ["Sales", "Support", "Finance", "Engineering", "Operations", "People"][(a * 7 + b) % 6]) for a, f in enumerate(["Aarav", "Ada", "Bea", "Chen", "Dara", "Elif", "Femi", "Gia", "Hugo", "Ines", "Jun", "Kofi", "Lena", "Mateo", "Nia", "Omar", "Priya", "Quinn", "Ravi", "Sara"]) for b, l in enumerate(["Shah", "Okafor", "Lind", "Wu", "Novak", "Kaya", "Adeyemi", "Rossi", "Martin", "Silva", "Park", "Mensah", "Vogel", "Ruiz", "Bello", "Haddad", "Iyer", "Doyle", "Rao", "Berg"] * 5)),
+        start=1,
+    )
+]
+
+
 # Project codes taken in each workspace (the gallery's form, `remote` with `with`).
 TAKEN_IN = {"design": {"atlas", "orbit"}, "ops": {"atlas", "pager"}}
 RECORDS = {}
@@ -566,6 +578,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(bottling())
         if path.endswith("/api/twin/coldstore"):
             return self.send_json(coldstore())
+        if path.endswith("/api/directory"):
+            query = self.query()
+            q = query.get("q", "").strip().lower()
+            found = [p for p in DIRECTORY if q in p["label"].lower() or q in p["description"].lower()]
+            offset, limit = int(query.get("offset") or 0), min(200, int(query.get("limit") or 50))
+            return self.send_json({"options": found[offset:offset + limit], "total": len(found)})
         if path.endswith("/api/tree"):
             parent = self.query().get("parent", "")
             if parent == "archive":

@@ -126,7 +126,10 @@ pub struct TransferList;
 
 const TRANSFER_PROPS: &[PropDef] = &[
     PropDef::new("bind", PropKind::StateKey, "State key for the chosen values, a list in their order").required(),
-    PropDef::new("options", PropKind::Any, "All of them: values or `{ value, label, description, group, disabled }`; may use state").required(),
+    PropDef::new("options", PropKind::Any, "All of them: values or `{ value, label, description, group, disabled }`; may use state (or `optionsUrl`)"),
+    PropDef::new("optionsUrl", PropKind::Any, "What there is, from the server a page at a time as it's searched and scrolled: GET `<url>?q=&offset=&limit=`, answering a list or `{ options, total }`"),
+    PropDef::new("pageSize", PropKind::Number, "With `optionsUrl`, options asked for at a time (default 50)"),
+    PropDef::new("labels", PropKind::Any, "With `optionsUrl`, options for values chosen before they're loaded, so they show their names: `[{ value, label }]`; may use state"),
     PropDef::new("titles", PropKind::Any, "The two lists' names (default `[Available, Chosen]`)"),
     PropDef::new("search", PropKind::Bool, "A search box over each list (default true)"),
     PropDef::new("reorderable", PropKind::Bool, "The chosen ones can be put in order, by dragging or with Alt and the arrow keys"),
@@ -174,7 +177,16 @@ impl Component for TransferList {
         if cx.prop_string(node, "bind").is_none() {
             return Err(RenderError::new(node, "`ui-transfer-list` needs `bind`"));
         }
-        let mut config = widget::config(cx, node, &["options", "disabled", "titles"], &["max"], &["bind"])?;
+        if node.prop("options").is_none() && node.prop("optionsUrl").is_none() {
+            return Err(RenderError::new(node, "`ui-transfer-list` needs `options`, or `optionsUrl` to load them"));
+        }
+        if let Some(u) = node.prop("optionsUrl").filter(|u| !cx.is_reactive(u)) {
+            let u = irender_core::expr::stringify(&cx.eval(u));
+            if !crate::combobox::safe_search_url(&u) {
+                return Err(RenderError::new(node, format!("`optionsUrl` must be a path or an http(s) URL, got `{u}`")));
+            }
+        }
+        let mut config = widget::config(cx, node, &["options", "disabled", "titles", "optionsUrl", "labels"], &["max", "pageSize"], &["bind"])?;
         config.insert("search".into(), json!(flag(cx, node, "search", true)));
         config.insert("reorderable".into(), json!(flag(cx, node, "reorderable", false)));
         widget::kit(cx);

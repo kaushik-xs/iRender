@@ -2434,6 +2434,14 @@ fn data_sources_queries_and_joined_tables() {
 }
 
 #[test]
+fn transfer_list_options_from_a_server() {
+    let tl = |props: Json| render_with(json!({ "type": "ui-transfer-list", "props": props }), json!({ "team": [] }), json!({}));
+    assert!(tl(json!({ "bind": "team", "optionsUrl": "/api/people", "pageSize": 25, "labels": [{ "value": "p1", "label": "Ada" }] })).is_ok());
+    assert!(tl(json!({ "bind": "team" })).unwrap_err().to_string().contains("needs `options`, or `optionsUrl`"));
+    assert!(tl(json!({ "bind": "team", "optionsUrl": "javascript:alert(1)" })).unwrap_err().to_string().contains("`optionsUrl` must be a path"));
+}
+
+#[test]
 fn date_picker_time_zones_are_checked() {
     let cal = |props: Json| render_with(json!({ "type": "ui-date-picker", "props": props }), json!({ "at": null, "tz": "Asia/Tokyo" }), json!({}));
     assert!(cal(json!({ "bind": "at", "time": true, "timeZone": "Europe/London" })).is_ok());

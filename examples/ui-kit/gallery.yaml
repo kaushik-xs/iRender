@@ -82,6 +82,7 @@ state:
   tsMany: []
   tsNodes: [ { id: office, label: Office, children: [ { id: sales, label: Sales }, { id: finance, label: Finance } ] }, { id: field, label: Field, children: [ { id: north, label: North }, { id: south, label: South } ] } ]
   tlPicked: [name, status]
+  tlTeam: [e9999]
   qbQuery: { op: and, rules: [ { field: age, operator: gte, value: 18 }, { op: or, rules: [ { field: plan, operator: is, value: Pro }, { field: city, operator: contains, value: lon } ] } ] }
   qbHits: []
   qbRows: [ { name: Ada, age: 36, plan: Pro, city: Paris }, { name: Bo, age: 15, plan: Pro, city: London }, { name: Cy, age: 51, plan: Free, city: London } ]
@@ -1722,6 +1723,9 @@ root:
                     - { type: ui-field, props: { label: One }, children: [ { type: ui-tree-select, props: { bind: tsOne, nodes: "{{ tsNodes }}", path: true, expanded: true } } ] }
                     - { type: ui-field, props: { label: Several }, children: [ { type: ui-tree-select, props: { bind: tsMany, nodes: "{{ tsNodes }}", multiple: true } } ] }
                 - { type: ui-transfer-list, props: { bind: tlPicked, options: [ { value: name, label: Name }, { value: status, label: Status }, { value: owner, label: Owner, description: Who looks after it }, { value: due, label: Due date } ], reorderable: true, height: 160, titles: [Columns, Shown] } }
+                - type: ui-text
+                  props: { variant: muted, text: "From the server: 2,000 people, 50 at a time as you scroll, searched there as you type (optionsUrl, serve.py's api/directory). Ada left before the page opened: her name comes from labels." }
+                - { type: ui-transfer-list, props: { bind: tlTeam, optionsUrl: api/directory, labels: [{ value: e9999, label: "Ada Novak (left)" }], titles: [Directory, Team], height: 220 } }
                 - { type: if, props: { when: "{{ api.tree_select.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.tree_select }}", as: c }

@@ -1749,6 +1749,9 @@ root: …
 "{n} removed": { one: "{n} removed", other: "{n} removed" }
 "Available": "Available"
 "Chosen": "Chosen"
+"Loading…": "Loading…"
+"Couldn't load them.": "Couldn't load them."
+"Try again": "Try again"
 "No results": "No results"
 "Nothing left": "Nothing left"
 "None chosen": "None chosen"

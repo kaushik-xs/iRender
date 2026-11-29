@@ -291,13 +291,47 @@
   // ---------------------------------------------------------------- transfer list
   B["ui-transfer-list"] = (el, api) => {
     const cfg = api.config, sides = {}, picked = { from: new Set(), to: new Set() }, on = { from: 0, to: 0 };
-    const options = () => (K.value(api, cfg.options) ?? []).map(choice);
+    // `optionsUrl`: what there is comes from the server a page at a time, as it's searched
+    // and scrolled (`?q=&offset=&limit=`, answering a list or `{ options, total }`). Chosen
+    // values keep the options seen, else `labels`, for their names.
+    const remote = cfg.optionsUrl != null, size = Math.max(1, cfg.pageSize ?? 50);
+    const R = { list: [], total: null, done: false, loading: false, error: false, seq: 0 }, seen = new Map();
+    const options = () => (remote ? R.list : (K.value(api, cfg.options) ?? []).map(choice));
+    const known = (v) => options().find((o) => o.value === v) ?? seen.get(v) ?? (K.value(api, cfg.labels) ?? []).map(choice).find((o) => o.value === v) ?? { value: v, label: String(v) };
+    async function page(reset) {
+      if (!remote) return;
+      if (reset) Object.assign(R, { list: [], total: null, done: false, error: false, loading: false });
+      if (R.loading || R.done) return;
+      const id = ++R.seq, q = sides.from.search.value.trim();
+      R.loading = true;
+      draw();
+      try {
+        const u = String(K.value(api, cfg.optionsUrl));
+        const res = await fetch(u + (u.includes("?") ? "&" : "?") + new URLSearchParams({ q, offset: String(R.list.length), limit: String(size) }), { headers: { accept: "application/json" } });
+        if (!res.ok) throw new Error(String(res.status));
+        const a = await res.json();
+        if (id !== R.seq) return;
+        const batch = (Array.isArray(a) ? a : a?.options ?? a?.items ?? a?.rows ?? []).map(choice);
+        batch.forEach((o) => seen.set(o.value, o));
+        R.list = R.list.concat(batch);
+        R.total = Number.isFinite(a?.total) ? a.total : null;
+        R.done = batch.length < size || (R.total != null && R.list.length >= R.total);
+      } catch {
+        if (id !== R.seq) return;
+        R.error = true;
+      }
+      R.loading = false;
+      draw();
+    }
+    // Near the end of what's loaded: the next page.
+    const nearEnd = () => remote && !R.done && !R.loading && !R.error && sides.from.box.scrollTop + sides.from.box.clientHeight >= sides.from.box.scrollHeight - 40;
+    let typing = 0;
     const chosen = () => list(api.state[cfg.bind]);
     const off = () => !!K.value(api, cfg.disabled);
     const uid = `t-${K.id()}`;
     let last = null;
     for (const side of ["from", "to"]) {
-      const search = make("input", { type: "search", "aria-label": L("Search"), placeholder: L("Search…"), input: () => draw() });
+      const search = make("input", { type: "search", "aria-label": L("Search"), placeholder: L("Search…"), input: () => (remote && side === "from" ? (clearTimeout(typing), (typing = setTimeout(() => page(true), 250))) : draw()) });
       const box = make("div", { role: "listbox", tabindex: 0, "aria-multiselectable": "true", id: `${uid}-${side}` });
       const title = make("span", { id: `${uid}-${side}-t` }), count = make("small");
       box.setAttribute("aria-labelledby", title.id);
@@ -308,8 +342,9 @@
     el.append(sides.from.el, moves, sides.to.el);
     const shown = (side) => {
       const has = chosen(), q = fold(sides[side].search.value.trim()), all = options();
-      const own = side === "from" ? all.filter((o) => !has.includes(o.value)) : has.map((v) => all.find((o) => o.value === v) ?? { value: v, label: String(v) });
-      return q ? own.filter((o) => fold(o.label).includes(q) || fold(o.description).includes(q)) : own;
+      const own = side === "from" ? all.filter((o) => !has.includes(o.value)) : has.map(known);
+      // The server searched what there is already.
+      return q && !(remote && side === "from") ? own.filter((o) => fold(o.label).includes(q) || fold(o.description).includes(q)) : own;
     };
     function move(side, values) {
       if (off()) return;
@@ -335,7 +370,7 @@
         const s = sides[side], all = shown(side);
         on[side] = K.clamp(on[side], 0, Math.max(0, all.length - 1));
         s.title.textContent = titles[side === "from" ? 0 : 1] ?? (side === "from" ? L("Available") : L("Chosen"));
-        s.count.textContent = side === "to" && cfg.max != null ? `${all.length} / ${cfg.max}` : String(all.length);
+        s.count.textContent = side === "to" && cfg.max != null ? `${all.length} / ${cfg.max}` : side === "from" && remote ? (R.total != null ? String(R.total) : `${R.list.length}${R.done ? "" : "+"}`) : String(all.length);
         for (const v of [...picked[side]]) if (!all.some((o) => o.value === v)) picked[side].delete(v);
         const kids = [];
         let group = null;
@@ -343,7 +378,10 @@
           if (side === "from" && o.group && o.group !== group) kids.push(make("div", { "data-t-group": "", role: "presentation" }, (group = o.group)));
           kids.push(make("div", { role: "option", id: `${uid}-${side}-${i}`, "data-i": i, "aria-selected": String(picked[side].has(o.value)), "aria-disabled": o.disabled ? "true" : null, "data-on": i === on[side], draggable: off() || o.disabled ? null : "true" }, make("span", null, o.label, o.description ? make("small", null, o.description) : null)));
         });
-        s.box.replaceChildren(...(kids.length ? kids : [make("div", { "data-t-none": "" }, s.search.value ? L("No results") : side === "from" ? L("Nothing left") : L("None chosen"))]));
+        // From the server: loading, or what went wrong, after what's there.
+        const state = side === "from" && remote ? (R.loading ? make("div", { "data-t-none": "", role: "presentation" }, L("Loading…")) : R.error ? make("div", { "data-t-none": "", role: "presentation" }, L("Couldn't load them."), " ", make("button", { type: "button", "data-t-retry": "", click: () => ((R.error = false), page(!R.list.length)) }, L("Try again"))) : null) : null;
+        s.box.replaceChildren(...(kids.length ? kids : state ? [] : [make("div", { "data-t-none": "" }, s.search.value ? L("No results") : side === "from" ? L("Nothing left") : L("None chosen"))]), ...(state ? [state] : []));
+        s.box.setAttribute("aria-busy", String(side === "from" && remote && R.loading));
         if (all.length) s.box.setAttribute("aria-activedescendant", `${uid}-${side}-${on[side]}`);
         else s.box.removeAttribute("aria-activedescendant");
       }
@@ -372,6 +410,7 @@
         on[side] = i;
         draw();
       });
+      if (side === "from") box.addEventListener("scroll", () => nearEnd() && page(false));
       box.addEventListener("dblclick", (e) => {
         const o = shown(side)[at(e.target)];
         if (o) move(side, [o.value]);
@@ -398,6 +437,7 @@
         e.preventDefault();
         draw();
         box.querySelector("[data-on]")?.scrollIntoView({ block: "nearest" });
+        if (side === "from" && remote && on.from >= shown("from").length - 3) page(false);
       });
       box.addEventListener("dragstart", (e) => {
         const o = shown(side)[at(e.target)];
@@ -428,6 +468,7 @@
     let drag = null;
     el.addEventListener("dragend", () => ((drag = null), el.querySelectorAll("[data-drop]").forEach((n) => n.removeAttribute("data-drop"))));
     draw();
+    page(true);
     return { update: draw };
   };
 

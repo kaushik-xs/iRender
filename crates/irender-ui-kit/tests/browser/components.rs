@@ -1971,6 +1971,65 @@ root: { type: ui-tree, attrs: { id: tr }, props: { nodes: "{{ nodes }}", bind: s
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn transfer_list_loads_options_from_the_server() {
+    // The server, in place before the list asks it for its first page.
+    let head = r##"<script>
+        const people = Array.from({ length: 120 }, (_, i) => ({ value: `p${i + 1}`, label: `Person ${i + 1}` }));
+        const asked = (window.asked = []);
+        window.fetch = (u) => {
+          const q = new URL(u, "http://x").searchParams, text = q.get("q"), at = +q.get("offset"), n = +q.get("limit");
+          asked.push(`${text}|${at}|${n}`);
+          if (text === "fail") return Promise.resolve({ ok: false, status: 500 });
+          const all = people.filter((p) => p.label.toLowerCase().includes(text.toLowerCase()));
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ options: all.slice(at, at + n), total: all.length }) });
+        };
+    </script>"##;
+    let Some(result) = run_with(
+        "transfer-remote",
+        r##"
+state: { team: [p999] }
+root: { type: ui-transfer-list, attrs: { id: tl }, props: { bind: team, optionsUrl: /people, pageSize: 20, labels: [{ value: p999, label: "Ada (left)" }] } }
+"##,
+        r##"
+        const asked = window.asked;
+        const from = $('#tl [data-t-list=from] [role=listbox]'), to = $('#tl [data-t-list=to] [role=listbox]');
+        const names = (box) => $$("[role=option]", box).map((o) => o.textContent);
+        const count = (side) => $(`#tl [data-t-list=${side}] [data-t-head] small`).textContent;
+        await wait(30);
+        // The first page, with the total; the value chosen before, by its label.
+        log(names(from).length, names(from)[0], count("from"), names(to).join(","), asked.join(" "));
+        // Scrolled to the end: the next page.
+        from.style.height = "120px"; from.scrollTop = from.scrollHeight; from.dispatchEvent(new Event("scroll")); await wait(30);
+        log(names(from).length, asked.at(-1));
+        // Chosen: it keeps its name, whatever's searched next.
+        $$("[role=option]", from)[2].click(); $("#tl [data-m=add]").click(); await wait(10);
+        log(JSON.stringify(S().team), names(to).join(","));
+        // Typing asks the server, after a pause.
+        type($('#tl [data-t-list=from] input[type=search]'), "person 11"); await wait(300);
+        log(asked.at(-1), names(from).length, count("from"), names(to).join(","));
+        // A page that fails says so, with a retry.
+        type($('#tl [data-t-list=from] input[type=search]'), "fail"); await wait(300);
+        log(!!$("#tl [data-t-retry]"), $('#tl [data-t-list=from] [data-t-none]').textContent);
+"##,
+        head,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "20 Person 1 120 Ada (left) |0|20",
+            "40 |20|20",
+            r#"["p999","p3"] Ada (left),Person 3"#,
+            "person 11|0|20 11 11 Ada (left),Person 3",
+            "true Couldn't load them. Try again",
+        ],
+        "\n{result}"
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn form_builder_shows_fields_when_and_checks_patterns() {
     let doc = r##"
 state:

@@ -994,7 +994,10 @@ ui-query-builder: Conditions put together with and / or, nested in groups: for s
   children: no
 ui-transfer-list: Two lists: what there is and what's chosen, moved between with buttons, a double click, Enter or dragging.
   bind         statekey (required)  State key for the chosen values, a list in their order
-  options      any (required)  All of them: values or `{ value, label, description, group, disabled }`; may use state
+  options      any  All of them: values or `{ value, label, description, group, disabled }`; may use state (or `optionsUrl`)
+  optionsUrl   any  What there is, from the server a page at a time as it's searched and scrolled: GET `<url>?q=&offset=&limit=`, answering a list or `{ options, total }`
+  pageSize     number  With `optionsUrl`, options asked for at a time (default 50)
+  labels       any  With `optionsUrl`, options for values chosen before they're loaded, so they show their names: `[{ value, label }]`; may use state
   titles       any  The two lists' names (default `[Available, Chosen]`)
   search       bool  A search box over each list (default true)
   reorderable  bool  The chosen ones can be put in order, by dragging or with Alt and the arrow keys
