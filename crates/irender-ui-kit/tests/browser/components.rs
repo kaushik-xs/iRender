@@ -1148,7 +1148,7 @@ root: { type: ui-file-browser, attrs: { id: fb }, props: { bind: files, view: li
         const docs2 = S().files.find((f) => f.name === "Docs (2)").id; log(names(docs2));
         // Cut and pasted into Docs: moved, the cut dimmed until then.
         click("notes"); k("x", { metaKey: true }); await wait(0); log($('#fb [data-fm-item="notes"]').hasAttribute("data-cut"));
-        k("Enter", {}); click("docs"); k("Enter"); await wait(10); k("v", { ctrlKey: true }); await wait(10);
+        click("docs"); k("Enter"); await wait(10); k("v", { ctrlKey: true }); await wait(10);
         log(names("docs"), S().files.find((f) => f.id === "notes").parent);
         // Back up: logo previewed; Next goes to the text, which shows; a script address doesn't.
         k("Backspace"); await wait(10); click("pic"); k("Enter"); await until(() => $("#fb dialog[open] img"));

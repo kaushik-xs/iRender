@@ -1754,15 +1754,17 @@ fn card_style_tints_text_on_backgrounds_and_motion_in_chrome() {
       const theme = window.__irenderTheme, html = document.documentElement;
       const css = (id, prop, sel) => getComputedStyle(sel ? document.querySelector(`#${id} ${sel}`) : document.getElementById(id))[prop];
       const on = () => ["card", "sidebar", "header"].filter((n) => html.hasAttribute("data-on-" + n)).join(",") || "none";
+      // Mixed colours to four places: Firefox and Chrome differ in the sixth.
+      const r4 = (s) => s.replace(/\d\.\d{5,}/g, (n) => (+n).toFixed(4));
       theme.choose("light"); await tick();
       out.push(`default ${css("card", "boxShadow") !== "none"} ${css("card", "backgroundColor")} ${on()}`);
       theme.setOption("card-style", "flat"); await tick();
-      out.push(`flat ${css("card", "boxShadow")} ${css("card", "borderTopColor")} ${css("card", "backgroundColor")} outline ${css("outline", "backgroundColor")}`);
+      out.push(r4(`flat ${css("card", "boxShadow")} ${css("card", "borderTopColor")} ${css("card", "backgroundColor")} outline ${css("outline", "backgroundColor")}`));
       theme.setOption("card-style", null);
       // A dark card in light mode: light text on it, and on what's inside.
       theme.setOption("palette", "custom"); theme.setCustom("card", "#1e293b"); await tick();
       out.push(`dark card ${on()} ${css("card", "color")} title ${css("card", "color", "h3")} field ${css("field", "color")}`);
-      out.push(`muted ${css("card", "color", "p")}`);
+      out.push(r4(`muted ${css("card", "color", "p")}`));
       // In dark mode the theme's text reads on it already.
       theme.choose("dark"); await tick();
       theme.setCustom("card-dark", "#1e293b"); await tick();
@@ -1804,10 +1806,10 @@ fn card_style_tints_text_on_backgrounds_and_motion_in_chrome() {
         [
             "default true rgb(255, 255, 255) none",
             // Flat: no border or shadow, a step off the card colour; other variants keep theirs.
-            "flat none rgba(0, 0, 0, 0) color(srgb 0.961412 0.961412 0.961725) outline rgb(255, 255, 255)",
+            "flat none rgba(0, 0, 0, 0) color(srgb 0.9614 0.9614 0.9617) outline rgb(255, 255, 255)",
             "dark card card rgb(250, 250, 250) title rgb(250, 250, 250) field rgb(250, 250, 250)",
             // Muted text mixed from the light text into the slate.
-            "muted color(srgb 0.652549 0.668941 0.695765)",
+            "muted color(srgb 0.6525 0.6689 0.6958)",
             "dark mode none -",
             "cleared none rgb(9, 9, 11)",
             "tints sidebar,header side rgb(24, 24, 27) rgb(250, 250, 250) head rgb(24, 24, 27) rgb(250, 250, 250)",
@@ -11759,6 +11761,7 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
         await until(() => made2()?.tries === 1 && made2().status === "waiting");
         await patch("/cards/c1", { ownerId: bad });
         await patch(`/people/${bad}`, { phone: "1" });
+        await until(() => S().c.ownerId === bad && S().pw.length);
         log("waiting", S().c.ownerId === bad, S().cw[0]?.status, S().pw.length);
         made2().next = 0;
         D.flush();
