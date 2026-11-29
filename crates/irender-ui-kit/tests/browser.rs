@@ -2666,6 +2666,108 @@ fn data_table_remote_rows_in_chrome() {
     assert!(log.iter().any(|q| q.contains("sort=-n")), "{log:?}");
 }
 
+/// Export from a table of rows from `url` asks the API for every row of the query (its
+/// sort and search), a batch at a time and by what came back (this API gives at most 300),
+/// up to `exportMax`, rather than only the rows loaded.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_remote_export_in_chrome() {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = log.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            let target = request.split_whitespace().nth(1).unwrap_or("").to_string();
+            if target.is_empty() {
+                continue;
+            }
+            let query: std::collections::HashMap<String, String> = target
+                .split_once('?')
+                .map(|(_, q)| q.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.replace("%2C", ",").replace('+', " "))).collect())
+                .unwrap_or_default();
+            seen.lock().unwrap().push(target.split_once('?').map_or(String::new(), |(_, q)| q.to_string()));
+            let num = |k: &str, d: usize| query.get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
+            let (offset, limit) = (num("offset", 0), num("limit", 1000).min(300));
+            let mut all: Vec<usize> = (0..1000).filter(|i| query.get("q").is_none_or(|q| i.to_string().contains(q.as_str()))).collect();
+            if query.get("sort").is_some_and(|s| s == "-n") {
+                all.reverse();
+            }
+            let rows: Vec<_> = all.iter().skip(offset).take(limit).map(|i| serde_json::json!({ "id": i, "n": i })).collect();
+            let body = serde_json::json!({ "rows": rows, "total": all.len() }).to_string();
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let url = format!("http://127.0.0.1:{port}/rows");
+    let cols = serde_json::json!([{ "field": "n", "label": "N" }]);
+    let doc = serde_json::json!({ "version": 1, "state": { "q": "" },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-data-table", "props": { "id": "all", "url": url, "paging": "pages", "pageSize": 20, "pageSizes": [], "export": "rows.csv", "bindSearch": "q", "search": true, "columns": cols } },
+            { "type": "ui-data-table", "props": { "id": "capped", "url": url, "paging": "more", "pageSize": 20, "export": "rows.csv", "exportMax": 450, "columns": cols } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+      const until = async (f) => { for (let i = 0; i < 2e6 && !f(); i++) await (i % 50 ? tick() : wait(10)); };
+      const root = document.querySelector("[data-i-root]");
+      const T = (id) => document.getElementById(id);
+      const idle = (t) => until(() => !t.hasAttribute("data-loading"));
+      const live = (t) => t.querySelector("[data-dt-footer] [data-dt-live]").textContent;
+      HTMLAnchorElement.prototype.click = function () {};
+      const exported = async (t) => {
+        let got = null;
+        const take = (e) => (got = e.detail);
+        t.addEventListener("export", take);
+        t.querySelector("[data-dt-export]").click();
+        await until(() => got);
+        t.removeEventListener("export", take);
+        const lines = got.csv.slice(1).trim().split("\r\n");
+        return `${got.rows} ${lines.length - 1} ${lines[1]} ${lines.at(-1)}`;
+      };
+      try {
+        const a = T("all"), c = T("capped");
+        await idle(a); await idle(c);
+        // Sorted the other way: every row, in that order, not the 20 shown.
+        a.querySelector("[data-dt-sort=n]").click(); await wait(30); await idle(a);
+        a.querySelector("[data-dt-sort=n]").click(); await wait(30); await idle(a);
+        log("sorted", await exported(a), live(a));
+        // Searched: the rows that match.
+        root.__irender.set("q", "7"); await wait(400); await idle(a);
+        log("searched", await exported(a));
+        log("capped", await exported(c), live(c));
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("data-table-remote-export", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "sorted 1000 1000 999 0 Exported 1,000 rows",
+            // 0 to 999 with a 7 in them, still the other way round.
+            "searched 271 271 997 7",
+            "capped 450 450 0 449 Exported the first 450 of 1,000 rows",
+        ],
+        "\n{result}"
+    );
+    let log = log.lock().unwrap();
+    // Asked by what came back: 300 at a time, though 500 were asked for.
+    assert!(log.iter().any(|q| q.contains("sort=-n") && q.contains("offset=300&limit=500")), "{log:?}");
+    assert!(log.iter().any(|q| q.contains("offset=300&limit=150")), "{log:?}");
+}
+
 /// A remote table asks its API for facets and totals with a query's first batch, and
 /// uses them for the select filter's choices and the footer.
 #[test]

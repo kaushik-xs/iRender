@@ -608,6 +608,10 @@ root: …
 "Load more": "Load more"
 "{name} moved to column {n} of {count}": "{name} moved to column {n} of {count}"
 "Exported {n} rows": { one: "Exported {n} row", other: "Exported {n} rows" }
+"Exporting {done} of {total} rows…": "Exporting {done} of {total} rows…"
+"Exporting {done} rows…": "Exporting {done} rows…"
+"Couldn't export: {error}": "Couldn't export: {error}"
+"Exported the first {n} of {total} rows": "Exported the first {n} of {total} rows"
 "Saved view {name}": "Saved view {name}"
 "Views": "Views"
 "(edited)": "(edited)"

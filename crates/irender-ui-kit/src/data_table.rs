@@ -92,7 +92,8 @@ const PROPS: &[PropDef] = &[
     PropDef::new("resizable", PropKind::Bool, "Columns can be made wider or narrower by dragging their header's edge"),
     PropDef::new("reorderable", PropKind::Bool, "Columns can be moved by dragging their header, or Alt and the arrow keys on it"),
     PropDef::new("bindColumns", PropKind::StateKey, "State key holding the columns' layout, `{ order, widths, hidden }`, to keep it"),
-    PropDef::new("export", PropKind::Any, "An Export button that downloads the rows that pass the filters as CSV, or as Excel with a name ending in `.xlsx`: `true`, or the file's name"),
+    PropDef::new("export", PropKind::Any, "An Export button that downloads the rows that pass the filters as CSV, or as Excel with a name ending in `.xlsx`: `true`, or the file's name. With `url`, every row matching the query is asked for first, a batch at a time"),
+    PropDef::new("exportMax", PropKind::Number, "With `url` and `export`: the most rows an export asks the API for (default 10000)"),
     PropDef::new("title", PropKind::Any, "Accessible name of the table"),
     PropDef::new("emptyText", PropKind::Any, "Shown when no row matches (default `No results.`)"),
     PropDef::new("locale", PropKind::String, "Locale for formatted numbers and dates (default: the document's `lang`, else the browser's)"),
@@ -1321,7 +1322,7 @@ impl Component for DataTable {
             .and_then(|c| views.iter().find(|v| v["id"] == json!(c)).map(|v| expr::stringify(&v["name"])))
             .unwrap_or_else(|| cx.label("Views"));
         let search_fields = cx.prop(node, "searchFields").filter(|v| !v.is_null());
-        let config = json!({
+        let mut config = json!({
             "rows": dynamic(cx, node, "rows", rows_val)?,
             "url": url.map(|u| dynamic(cx, node, "url", u)).transpose()?,
             "params": node.prop("params").map(|p| dynamic(cx, node, "params", p)).transpose()?,
@@ -1372,6 +1373,7 @@ impl Component for DataTable {
             "filters": state_of(bind("bindFilters")),
             "searchText": state_of(bind("bindSearch")),
         });
+        config["exportMax"] = json!(cx.prop(node, "exportMax").filter(|v| !v.is_null()).map_or(10_000.0, |v| expr::to_num(&v).max(1.0)));
         let clickable = bind("bindRow").is_some();
         let locale = crate::locale(cx, node);
         let search_text = state_of(bind("bindSearch")).map(|v| expr::stringify(&v)).unwrap_or_default();

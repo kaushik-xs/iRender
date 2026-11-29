@@ -50,6 +50,8 @@ root:
                 rowKey: id
                 paging: scroll
                 pageSize: 50
+                # Every shipment that matches, not only those scrolled to: asked for in batches.
+                export: shipments.csv
                 virtual: true
                 height: 520
                 search: Search id, carrier, city…

@@ -2238,7 +2238,8 @@ ui-data-table: A data table: sorting, column filters, search, paging, row select
   resizable    bool  Columns can be made wider or narrower by dragging their header's edge
   reorderable  bool  Columns can be moved by dragging their header, or Alt and the arrow keys on it
   bindColumns  statekey  State key holding the columns' layout, `{ order, widths, hidden }`, to keep it
-  export       any  An Export button that downloads the rows that pass the filters as CSV, or as Excel with a name ending in `.xlsx`: `true`, or the file's name
+  export       any  An Export button that downloads the rows that pass the filters as CSV, or as Excel with a name ending in `.xlsx`: `true`, or the file's name. With `url`, every row matching the query is asked for first, a batch at a time
+  exportMax    number  With `url` and `export`: the most rows an export asks the API for (default 10000)
   title        any  Accessible name of the table
   emptyText    any  Shown when no row matches (default `No results.`)
   locale       string  Locale for formatted numbers and dates (default: the document's `lang`, else the browser's)

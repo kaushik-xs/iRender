@@ -1443,10 +1443,17 @@
   el.addEventListener("pointerup", endMoving);
   el.addEventListener("pointercancel", endMoving);
 
-  // ---- CSV of the rows that pass the filters, in the order and columns shown
+  // ---- CSV of the rows that pass the filters, in the order and columns shown. A table of
+  // rows from `url` that hasn't every one of them asks the API for them all first, in the
+  // query's sort, search and filters, a batch at a time (at most `exportMax`).
   function exportCsv() {
     const shownCols = colOrder.map((k) => byKey.get(k)).filter((c) => c && c.field && !hidden.has(c.key));
+    if (remote && R.key && (mode === "pages" || cfg.groupRemote || !R.done)) return exportAll(shownCols);
     const seq = (groupList ? groupList.flatMap((x) => x.rows) : filtered).filter((i) => isDataRow(data[i]));
+    save(shownCols, seq.map((i) => data[i]));
+  }
+  function save(shownCols, rows, said) {
+    const done = said ?? L(["Exported {n} row", "Exported {n} rows"], { n: rows.length });
     if (/\.xlsx$/i.test(cfg.export)) {
       // Numbers as numbers, in their column's format, and dates as dates.
       const at0 = (c) => (c.decimals != null ? "0." + "0".repeat(c.decimals) : "0.00").replace(/\.$/, "");
@@ -1455,16 +1462,48 @@
         const label = c.edit?.type === "select" ? fmt(c, v) : v;
         return c.format && c.format !== "date" && c.format !== "datetime" && isNum(v) ? Number(v) : label;
       };
-      const book = [shownCols.map((c) => c.label || c.field), ...seq.map((i) => shownCols.map((c) => value(c, at(kept(data[i]), c.field))))];
-      api.emit("export", { rows: seq.length, file: cfg.export });
+      const book = [shownCols.map((c) => c.label || c.field), ...rows.map((r) => shownCols.map((c) => value(c, at(kept(r), c.field))))];
+      api.emit("export", { rows: rows.length, file: cfg.export });
       window.__irenderSheets.save(window.__irenderSheets.workbook(book, cfg.title || "Rows", formats), cfg.export);
-      return sayCols(L(["Exported {n} row", "Exported {n} rows"], { n: seq.length }));
+      return sayCols(done);
     }
-    const lines = [shownCols.map((c) => c.label || c.field), ...seq.map((i) => shownCols.map((c) => at(kept(data[i]), c.field)))];
+    const lines = [shownCols.map((c) => c.label || c.field), ...rows.map((r) => shownCols.map((c) => at(kept(r), c.field)))];
     const csv = "﻿" + window.__irenderSheets.toCsv(lines) + "\r\n";
-    api.emit("export", { csv, rows: seq.length, file: cfg.export });
+    api.emit("export", { csv, rows: rows.length, file: cfg.export });
     window.__irenderSheets.save(new Blob([csv], { type: "text/csv;charset=utf-8" }), cfg.export);
-    sayCols(L(["Exported {n} row", "Exported {n} rows"], { n: seq.length }));
+    sayCols(done);
+  }
+  let exporting = false;
+  async function exportAll(shownCols) {
+    if (exporting) return;
+    exporting = true;
+    const button = $("[data-dt-export]"), q = JSON.parse(R.key), max = cfg.exportMax, rows = [];
+    if (button) button.disabled = true;
+    let total = null, failed = null;
+    try {
+      if (!okUrl(q.url)) throw new Error("url");
+      // Rows, not a row per group; offsets by what came back, for an API with a smaller limit.
+      const p = queryParams({ ...q, groupBy: null });
+      while (rows.length < max) {
+        p.set("offset", String(rows.length));
+        p.set("limit", String(Math.min(500, max - rows.length)));
+        const res = await fetch(q.url + (q.url.includes("?") ? "&" : "?") + p, { headers: { accept: "application/json" } });
+        if (!res.ok) throw new Error(String(res.status));
+        const answer = await res.json();
+        const batch = (Array.isArray(answer) ? answer : Array.isArray(answer?.rows) ? answer.rows : []).filter(isObj);
+        if (Number.isFinite(answer?.total)) total = answer.total;
+        rows.push(...batch.slice(0, max - rows.length));
+        if (!batch.length || (total != null && rows.length >= total) || mode === "none") break;
+        sayCols(total != null ? L("Exporting {done} of {total} rows…", { done: num(rows.length), total: num(total) }) : L("Exporting {done} rows…", { done: num(rows.length) }));
+      }
+    } catch (e) {
+      failed = e.message;
+    }
+    exporting = false;
+    if (button) button.disabled = false;
+    if (failed) return sayCols(L("Couldn't export: {error}", { error: failed }));
+    const short = total != null && total > rows.length;
+    save(shownCols, rows, short ? L("Exported the first {n} of {total} rows", { n: num(rows.length), total: num(total) }) : null);
   }
 
   // ---- saved views: a name for the table's sort, filters, search, columns, grouping
