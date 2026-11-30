@@ -33,6 +33,11 @@ impl Asset {
         Self { name, file: file_name(name, &css, "css"), content: AssetContent::Style(css) }
     }
 
+    pub(crate) fn theme(name: &'static str, theme: &irender_core::Theme) -> Self {
+        let css = irender_style::StyleCompiler::new(theme).linked_theme_css();
+        Self { name, file: file_name(name, &css, "css"), content: AssetContent::Style(css) }
+    }
+
     /// The file's text.
     pub fn text(&self) -> &str {
         match &self.content {
@@ -64,10 +69,11 @@ fn file_name(name: &str, content: &str, ext: &str) -> String {
 /// isn't linked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Linked {
-    /// The stylesheet's start, before the linked styles: the layer order and the
-    /// theme's variables.
+    /// The stylesheet's start, before the linked styles: the layer order, and the
+    /// theme's variables unless they're a declared theme (see
+    /// [`Registry::theme`](crate::Registry::theme)).
     pub head_css: String,
-    /// The linked stylesheets' URLs, in order.
+    /// The linked stylesheets' URLs, in order: the theme's first, when it's linked.
     pub styles: Vec<String>,
     /// The linked early scripts' URLs, written where the page's own early scripts go:
     /// blocking scripts, so they still run before the content is shown.

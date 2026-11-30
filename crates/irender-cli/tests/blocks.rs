@@ -109,5 +109,8 @@ fn blocks_link_every_kit_script() {
         assert_eq!(inline, 0, "{block} still carries {inline} scripts");
         assert!(html.contains("<script src=\"/irender/irender-runtime."), "{block}");
         assert!(html.contains("<link rel=\"stylesheet\" href=\"/irender/ui-body."), "{block}");
+        // The kits' theme is a file too: the page's only CSS variables are its own.
+        assert!(html.contains("<link rel=\"stylesheet\" href=\"/irender/theme."), "{block}");
+        assert!(!html.contains(":root {"), "{block} still carries the theme");
     }
 }

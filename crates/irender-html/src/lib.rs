@@ -94,6 +94,9 @@ pub struct Registry {
     /// page can link them (see [`Engine::assets`]).
     scripts: IndexMap<&'static str, Asset>,
     styles: IndexMap<&'static str, Asset>,
+    /// Themes declared so pages with one of them link its variables: as a page writes
+    /// them, and the file.
+    themes: IndexMap<&'static str, (String, Asset)>,
 }
 
 impl Registry {
@@ -162,9 +165,20 @@ impl Registry {
         self
     }
 
-    /// The declared scripts and styles.
+    /// Declares a theme, so that with [`Engine::assets`] a page whose theme's variables
+    /// are this theme's links them as a file (`name.<hash>.css`) instead of carrying
+    /// them, as it does a declared style. Pass the theme pages end up with: the kits'
+    /// presets merged as the host merges them into each document (`apply_theme`). A
+    /// document with a theme of its own still carries its variables.
+    pub fn theme(&mut self, name: &'static str, theme: &irender_core::Theme) -> &mut Self {
+        let css = irender_style::StyleCompiler::new(theme).theme_css();
+        self.themes.insert(name, (css, Asset::theme(name, theme)));
+        self
+    }
+
+    /// The declared scripts, styles and themes.
     pub fn assets(&self) -> impl Iterator<Item = &Asset> {
-        self.scripts.values().chain(self.styles.values())
+        self.scripts.values().chain(self.styles.values()).chain(self.themes.values().map(|(_, a)| a))
     }
 
     pub(crate) fn global_styles(&self) -> &IndexMap<&'static str, &'static str> {
@@ -345,9 +359,15 @@ impl Engine {
                 None => (if theme { styles.css() } else { styles.rules_css() }, named.into_values().collect(), early.into_values().collect(), None),
                 Some(ref base) => {
                     let url = |a: &Asset| format!("{base}{}", a.file);
-                    let (head_css, linked_styles, css) = styles.split(true, |name, css| declared(&self.registry.styles, name, css).is_some());
+                    let (mut head_css, linked_styles, css) = styles.split(false, |name, css| declared(&self.registry.styles, name, css).is_some());
+                    // The theme's variables are a file when they're a declared theme's.
+                    let theme_css = styles.theme_css();
+                    let theme_file = self.registry.themes.values().find(|(css, _)| *css == theme_css).map(|(_, a)| a);
+                    if theme_file.is_none() {
+                        head_css.push_str(&theme_css);
+                    }
                     let mut linked = Linked { head_css, ..Linked::default() };
-                    linked.styles = linked_styles.iter().filter_map(|n| self.registry.styles.get(n)).map(url).collect();
+                    linked.styles = theme_file.into_iter().chain(linked_styles.iter().filter_map(|n| self.registry.styles.get(n))).map(url).collect();
                     let find = |name: &str, js: &str| declared(&self.registry.scripts, name, js).or_else(|| builtin_assets().iter().find(|a| a.name == name && a.text() == js));
                     let mut inline = Vec::new();
                     for (name, js) in named {

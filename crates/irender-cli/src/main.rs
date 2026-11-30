@@ -283,6 +283,13 @@ impl Kits {
             irender_chart_kit::apply_theme(doc);
         }
     }
+
+    /// The theme a document without one of its own ends up with.
+    fn theme(&self) -> irender_core::Theme {
+        let mut doc = irender_core::parse(r#"{ "version": 1, "root": { "type": "element" } }"#, Format::Json).expect("an empty document parses");
+        self.apply_themes(&mut doc);
+        irender_core::Theme::resolve(&doc.theme, &mut irender_core::Diagnostics::default())
+    }
 }
 
 /// Fragments from several directories, the first that has one winning.
@@ -466,6 +473,9 @@ fn run(command: Command) -> Result<(), String> {
             engine.marks = marks;
             // A base without its slash would run into the file names.
             engine.assets = assets.map(|a| if a.ends_with('/') { a } else { format!("{a}/") });
+            if engine.assets.is_some() {
+                engine.registry.theme("theme", &kits.theme());
+            }
             let Loaded { ir, parse, resolve } = load(&engine, &file, &kits)?;
             let data = match data {
                 Some(path) => {

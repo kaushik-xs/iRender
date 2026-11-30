@@ -27,8 +27,8 @@ if (!["webkit", "firefox", "chromium"].includes(engine)) {
   const browser = await playwright[engine].launch();
   const page = await browser.newPage({
     viewport: { width, height },
-    // The tests expect System to mean light, as `--blink-settings=preferredColorScheme=1` makes it in Chrome.
-    colorScheme: "light",
+    // System means light unless a test asks for dark, as `--blink-settings=preferredColorScheme=0|1` does in Chrome.
+    colorScheme: args.includes("--blink-settings=preferredColorScheme=0") ? "dark" : "light",
     reducedMotion: args.includes("--force-prefers-reduced-motion") ? "reduce" : "no-preference",
   });
   page.on("pageerror", (e) => console.error(`pageerror: ${e.message}`));

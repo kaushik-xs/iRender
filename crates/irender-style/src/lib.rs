@@ -207,22 +207,36 @@ impl<'t> StyleCompiler<'t> {
 
     /// `:root` variables for every theme token, plus mode overrides.
     pub fn theme_css(&self) -> String {
+        self.theme_vars(false)
+    }
+
+    /// [`StyleCompiler::theme_css`] for a file of its own: the same variables, with each
+    /// mode that asks for a colour scheme following the theme toggle by itself (on
+    /// `data-theme` on the root), as the early theme script can't rewrite the media
+    /// rules of a stylesheet it can't read (another origin's, or a file's on a page
+    /// opened from disk).
+    pub fn linked_theme_css(&self) -> String {
+        self.theme_vars(true)
+    }
+
+    fn theme_vars(&self, schemes: bool) -> String {
         let mut css = String::new();
         let vars = |tokens: &IndexMap<String, String>, css: &mut String| {
             for (k, v) in tokens {
                 let _ = writeln!(css, "  {}: {};", Theme::var_name(k), v);
             }
         };
+        let at_rule = |rule: &str, sel: &str, tokens: &IndexMap<String, String>, css: &mut String| {
+            let mut body = String::new();
+            vars(tokens, &mut body);
+            push_at_rule(css, rule, sel, &body, schemes);
+        };
         css.push_str(":root {\n");
         vars(self.theme.tokens(), &mut css);
         css.push_str("}\n");
         for (mode, tokens) in self.theme.modes() {
             match self.theme.condition(mode) {
-                Some(Condition::AtRule(rule)) => {
-                    let _ = writeln!(css, "{rule} {{\n:root {{");
-                    vars(tokens, &mut css);
-                    css.push_str("}\n}\n");
-                }
+                Some(Condition::AtRule(rule)) => at_rule(&rule, ":root", tokens, &mut css),
                 Some(Condition::Selector(s)) => {
                     // `[data-theme=dark] &` sets the variables on the matching ancestor itself.
                     let trimmed = s.trim_end();
@@ -288,11 +302,7 @@ impl<'t> StyleCompiler<'t> {
                         continue;
                     }
                     match self.theme.condition(mode) {
-                        Some(Condition::AtRule(rule)) => {
-                            let _ = writeln!(css, "{rule} {{\n{on} {{");
-                            vars(&tokens, &mut css);
-                            css.push_str("}\n}\n");
-                        }
+                        Some(Condition::AtRule(rule)) => at_rule(&rule, &on, &tokens, &mut css),
                         Some(Condition::Selector(s)) => {
                             // `[data-theme=dark] &` applies to the root itself, or below it.
                             let sel = match s.trim_end().strip_suffix('&') {
@@ -374,6 +384,70 @@ impl<'t> StyleCompiler<'t> {
         let rest = format!("{globals}@layer i-base {{\n{}}}\n@layer i-instance {{\n{}}}\n", layer(&self.base), layer(&self.instance));
         (head, names, rest)
     }
+}
+
+/// `rule { sel { body } }`. With `schemes`, a rule that asks for a colour scheme is
+/// written once per state of the theme toggle instead, each for the root's
+/// `data-theme`: as it is under System (neither `light` nor `dark`), and with the
+/// scheme's queries made always or never true under Light and Dark, as the early theme
+/// script rewrites them. They exclude each other, so the cascade is as before, and
+/// `:where` keeps their specificity.
+fn push_at_rule(css: &mut String, rule: &str, sel: &str, body: &str, schemes: bool) {
+    const SCHEME: &str = "prefers-color-scheme";
+    if !schemes || !rule.contains(SCHEME) {
+        let _ = write!(css, "{rule} {{\n{sel} {{\n{body}}}\n}}\n");
+        return;
+    }
+    let guard = |on: &str| split_selectors(sel).map(|s| format!("{s}:where(:root{on}), :where(:root{on}) {s}")).collect::<Vec<_>>().join(", ");
+    let system = guard(r#":not([data-theme="light"]):not([data-theme="dark"])"#);
+    let _ = write!(css, "{rule} {{\n{system} {{\n{body}}}\n}}\n");
+    for forced in ["light", "dark"] {
+        // `(prefers-color-scheme: dark)` always true under Dark, never under Light.
+        let mut query = String::new();
+        let mut rest = rule;
+        while let Some(at) = rest.find(SCHEME) {
+            let open = rest[..at].rfind('(').unwrap_or(at);
+            let close = rest[at..].find(')').map_or(rest.len(), |e| at + e + 1);
+            let value = rest[at + SCHEME.len()..close].trim_start().trim_start_matches(':').trim_end_matches(')').trim();
+            query.push_str(&rest[..open]);
+            query.push_str(if value.eq_ignore_ascii_case(forced) { "(min-width: 0px)" } else { "(max-width: -1px)" });
+            rest = &rest[close..];
+        }
+        query.push_str(rest);
+        let on = guard(&format!("[data-theme=\"{forced}\"]"));
+        match query.trim() {
+            "@media (max-width: -1px)" => {}
+            "@media (min-width: 0px)" => {
+                let _ = write!(css, "{on} {{\n{body}}}\n");
+            }
+            query => {
+                let _ = write!(css, "{query} {{\n{on} {{\n{body}}}\n}}\n");
+            }
+        }
+    }
+}
+
+/// A selector list's selectors, split on the commas outside brackets, parentheses and
+/// quotes.
+fn split_selectors(list: &str) -> impl Iterator<Item = &str> {
+    let (mut depth, mut quote, mut start) = (0i32, None, 0);
+    let mut parts = Vec::new();
+    for (i, c) in list.char_indices() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(' | '[') => depth += 1,
+            (None, ')' | ']') => depth -= 1,
+            (None, ',') if depth == 0 => {
+                parts.push(list[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(list[start..].trim());
+    parts.into_iter().filter(|s| !s.is_empty())
 }
 
 /// A page-level rule as the stylesheet writes it, and as its file has it when linked.
@@ -475,6 +549,36 @@ mod tests {
         assert!(css.starts_with("@layer i-base, i-instance;"));
         assert!(css.contains("--color-primary: #4f46e5;"));
         assert!(css.contains("@media (prefers-color-scheme: dark) {\n:root {\n  --color-surface: #111827;"));
+    }
+
+    #[test]
+    fn a_linked_theme_follows_the_toggle_by_itself() {
+        let theme = Theme::default();
+        let c = StyleCompiler::new(&theme);
+        let (inline, linked) = (c.theme_css(), c.linked_theme_css());
+        assert!(linked.starts_with(":root {\n  --color-primary: #4f46e5;"));
+        let system = r#":root:where(:root:not([data-theme="light"]):not([data-theme="dark"])), :where(:root:not([data-theme="light"]):not([data-theme="dark"])) :root"#;
+        let dark = r#":root:where(:root[data-theme="dark"]), :where(:root[data-theme="dark"]) :root"#;
+        assert!(linked.contains(&format!("@media (prefers-color-scheme: dark) {{\n{system} {{\n  --color-surface: #111827;")), "{linked}");
+        // Dark always holds under Dark and never under Light, so no `@media` is left.
+        assert!(linked.contains(&format!("}}\n{dark} {{\n  --color-surface: #111827;")), "{linked}");
+        assert!(!linked.contains(r#"[data-theme="light"]) :root {"#) && !linked.contains("-1px"), "{linked}");
+        assert!(!inline.contains("data-theme=\""), "a page's own theme is as it was");
+    }
+
+    #[test]
+    fn scheme_queries_are_made_true_or_false() {
+        let mut css = String::new();
+        push_at_rule(&mut css, "@media not (prefers-color-scheme: dark) and (min-width: 40em)", r#"[data-x="a, b"], .y"#, "  --a: 1;\n", true);
+        let on = |s: &str, t: &str| format!(r#"{s}:where(:root[data-theme="{t}"]), :where(:root[data-theme="{t}"]) {s}"#);
+        let light = [on(r#"[data-x="a, b"]"#, "light"), on(".y", "light")].join(", ");
+        let dark = [on(r#"[data-x="a, b"]"#, "dark"), on(".y", "dark")].join(", ");
+        assert!(css.contains(&format!("@media not (max-width: -1px) and (min-width: 40em) {{\n{light} {{")), "{css}");
+        assert!(css.contains(&format!("@media not (min-width: 0px) and (min-width: 40em) {{\n{dark} {{")), "{css}");
+        assert_eq!(css.matches("@media").count(), 3, "{css}");
+        let mut plain = String::new();
+        push_at_rule(&mut plain, "@media print", ".y", "  --a: 1;\n", true);
+        assert_eq!(plain, "@media print {\n.y {\n  --a: 1;\n}\n}\n");
     }
 
     #[test]

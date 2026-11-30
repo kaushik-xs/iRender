@@ -979,6 +979,24 @@ fn linked_styles_put_back_together_are_the_stylesheet() {
     let (early, root) = (html.find(&format!("<script src=\"{}\">", linked.early[0])).unwrap(), html.find("data-i-root").unwrap());
     assert!(html.find("<link rel=\"stylesheet\" href=\"assets/page.").unwrap() < early && early < root, "{html}");
 
+    // A declared theme is the first file, and still the same stylesheet put back together.
+    let theme = engine.load(&json!({ "version": 1, "root": doc }).to_string(), Format::Json).unwrap().theme;
+    engine.registry.theme("theme", &theme);
+    let page = render_with(&engine, doc.clone(), json!({}), json!({})).unwrap();
+    let linked = page.linked.as_ref().unwrap();
+    assert!(linked.styles[0].starts_with("assets/theme.") && linked.styles.len() == 2, "{:?}", linked.styles);
+    assert_eq!(linked.head_css, "@layer i-base, i-instance;\n");
+    let files: String = linked.styles.iter().map(|u| engine.asset(u.strip_prefix("assets/").unwrap()).unwrap().text().to_string()).collect();
+    // Its file follows the theme toggle by itself; otherwise it's the page's variables.
+    let compiler = irender_style::StyleCompiler::new(&theme);
+    assert_eq!(format!("{}{files}{}", linked.head_css, page.css), whole.css.replacen(&compiler.theme_css(), &compiler.linked_theme_css(), 1));
+    assert_eq!(engine.asset(linked.styles[0].strip_prefix("assets/").unwrap()).unwrap().content_type(), "text/css; charset=utf-8");
+    // A document with a theme of its own carries its variables.
+    let own = json!({ "version": 1, "theme": { "tokens": { "color": { "brand": "#e11d48" } } }, "root": doc });
+    let page = engine.render(&engine.load(&own.to_string(), Format::Json).unwrap(), &json!({})).unwrap();
+    let linked = page.linked.as_ref().unwrap();
+    assert!(!linked.styles[0].contains("theme.") && linked.head_css.contains("--color-brand: #e11d48;"), "{:?}", linked.styles);
+
     // An embedded piece carries everything: its scripts must be in it.
     let piece = engine.render_embedded(&engine.load(&json!({ "version": 1, "root": doc }).to_string(), Format::Json).unwrap(), &json!({})).unwrap();
     assert!(piece.linked.is_none() && piece.css.contains("margin: 0"));

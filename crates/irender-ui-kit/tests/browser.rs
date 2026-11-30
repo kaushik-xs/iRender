@@ -143,6 +143,11 @@ fn gallery_overlays_and_controls_in_chrome() {
 /// time, and can end the page early. The page holds its `load` (which `--dump-dom` waits
 /// for) until its driver's done, with an image its server answers only then.
 fn drive_url(url: &str) -> Option<String> {
+    drive_url_with(url, &[])
+}
+
+/// [`drive_url`], with more of Chrome's flags.
+fn drive_url_with(url: &str, flags: &[&str]) -> Option<String> {
     let Some(chrome) = chrome() else {
         eprintln!("skipping: Chrome not found (set CHROME=/path/to/chrome)");
         return None;
@@ -155,6 +160,7 @@ fn drive_url(url: &str) -> Option<String> {
         // A real-time cap (Chrome stops loading then; dump-dom.js waits that long).
         .args(["--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--timeout=120000", "--dump-dom"])
         .arg(format!("--user-data-dir={}", dir.display()))
+        .args(flags)
         .arg(url)
         .output()
         .unwrap();
@@ -166,6 +172,12 @@ fn drive_url(url: &str) -> Option<String> {
 }
 
 fn drive(name: &str, html: &str) -> Option<String> {
+    drive_with_files(name, html, &[], false)
+}
+
+/// [`drive`], with `files` (a path beside the page and its text) written next to it,
+/// and the system's colour scheme dark when `dark`.
+fn drive_with_files(name: &str, html: &str, files: &[(String, String)], dark: bool) -> Option<String> {
     let Some(chrome) = chrome() else {
         eprintln!("skipping: Chrome not found (set CHROME=/path/to/chrome)");
         return None;
@@ -174,11 +186,17 @@ fn drive(name: &str, html: &str) -> Option<String> {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("page.html");
     std::fs::write(&file, html).unwrap();
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
     // The budget is virtual time, which runs ahead while the page is idle, so a large one
     // costs nothing on a quiet machine and leaves room on a loaded one.
     let load = || {
         let out = Command::new(&chrome)
-            .args(["--headless=new", "--no-sandbox", "--disable-gpu", "--blink-settings=preferredColorScheme=1", "--window-size=1000,900", "--virtual-time-budget=30000", "--dump-dom"])
+            .args(["--headless=new", "--no-sandbox", "--disable-gpu", "--window-size=1000,900", "--virtual-time-budget=30000", "--dump-dom"])
+            .arg(format!("--blink-settings=preferredColorScheme={}", if dark { 0 } else { 1 }))
             .arg(format!("file://{}", file.display()))
             .output()
             .unwrap();
@@ -194,6 +212,31 @@ fn drive(name: &str, html: &str) -> Option<String> {
     let _ = std::fs::remove_dir_all(&dir);
     let start = dom.find(RESULT).unwrap_or_else(|| panic!("driver did not run:\n{dom}")) + RESULT.len();
     Some(dom[start..start + dom[start..].find("</pre>").unwrap()].replace("&quot;", "\"").replace("&amp;", "&"))
+}
+
+/// Serves `files` (a path and its text) on a port of its own, which it returns.
+fn file_server(files: Vec<(String, String)>) -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]);
+            let path = request.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+            let response = match files.iter().find(|(p, _)| *p == path) {
+                Some((p, body)) => {
+                    let kind = if p.ends_with(".css") { "text/css" } else if p.ends_with(".js") { "text/javascript" } else { "text/html" };
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                }
+                None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+            };
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    port
 }
 
 /// A tiny search API: `GET /fruits?q=an` answers the fruits containing `an`, with
@@ -388,6 +431,59 @@ fn theme_toggle_in_chrome() {
         ],
         "\n{result}"
     );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn theme_toggle_with_linked_theme_in_chrome() {
+    // The theme's dark mode is in its own file: picking a mode rewrites it there too.
+    let doc = serde_json::json!({ "version": 1,
+        "theme": { "tokens": { "color": { "surface": "rgb(255, 255, 255)" } }, "modes": { "dark": { "color": { "surface": "rgb(0, 0, 0)" } } } },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-theme-toggle" },
+            { "type": "ui-theme-toggle", "props": { "labels": { "light": "Light" } } },
+            { "type": "text", "attrs": { "id": "marked" }, "props": { "value": "x" },
+              "style": { "color": "rgb(1, 1, 1)", "@dark": { "color": "rgb(2, 2, 2)" } } }
+        ] } });
+    let mut engine = Engine { assets: Some("assets/".into()), ..Engine::new() };
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap();
+    engine.registry.theme("theme", &ir.theme);
+    let page = engine.render(&ir, &serde_json::json!({})).unwrap();
+    let linked = page.linked.as_ref().unwrap();
+    assert!(linked.styles[0].starts_with("assets/theme.") && !linked.head_css.contains(":root"));
+    let files: Vec<(String, String)> = linked.styles.iter().chain(&linked.early).chain(&linked.scripts).chain(&linked.runtime)
+        .map(|url| (url.clone(), engine.asset(url.strip_prefix("assets/").unwrap()).unwrap().text().to_string()))
+        .collect();
+    let html = page.document("test").replace("</body>", &format!("{THEME_DRIVER}</body>"));
+    let light = [
+        "start System rgb(255, 255, 255) rgb(1, 1, 1)",
+        "dark Dark Dark rgb(0, 0, 0) rgb(2, 2, 2) dark dark",
+        "light Light rgb(255, 255, 255) rgb(1, 1, 1)",
+        "system System rgb(255, 255, 255) rgb(1, 1, 1) true",
+    ];
+    // Opened from disk, the early script can't read the file: it follows the toggle itself.
+    let Some(result) = drive_with_files("linked-theme", &html, &files, false) else { return };
+    assert_eq!(result.lines().collect::<Vec<_>>(), light, "light system, from disk:\n{result}");
+    // Light under a dark system is where it has to undo the system's scheme.
+    let result = drive_with_files("linked-theme-dark", &html, &files, true).unwrap();
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "start System rgb(0, 0, 0) rgb(2, 2, 2)",
+            "dark Dark Dark rgb(0, 0, 0) rgb(2, 2, 2) dark dark",
+            "light Light rgb(255, 255, 255) rgb(1, 1, 1)",
+            "system System rgb(0, 0, 0) rgb(2, 2, 2) true",
+        ],
+        "dark system, from disk:\n{result}"
+    );
+    // Served, the early script rewrites the file's rules too, and they still agree.
+    let mut served = files.clone();
+    served.push(("page.html".into(), html));
+    let port = file_server(served);
+    let result = drive_url_with(&format!("http://127.0.0.1:{port}/page.html"), &["--blink-settings=preferredColorScheme=1"]).unwrap();
+    assert_eq!(result.lines().collect::<Vec<_>>(), light, "served:\n{result}");
 }
 
 /// Dialogs and menus inside a list the browser rebuilds: each item's trigger opens

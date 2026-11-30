@@ -327,10 +327,17 @@ match engine.asset(&file) {
 
 - **Every server can serve every file.** The kits declare their scripts and styles on the `Registry` (`Registry::script`, `Registry::style`), so an instance that hasn't rendered a page with a chart still serves the chart's script. `Engine::all_assets` lists them all, e.g. to put on a CDN when the app starts.
 - **File names change with their content** (`name.<hash>.js`), so they can be cached for good and a new release never serves an old file.
-- **Same page, fewer bytes.** The stylesheet put back together with the linked files between is the same stylesheet, scripts run in the same order (early scripts stay blocking, before the content), and a page renders the same DOM in the browser. A script or style a component adds without declaring it, such as your own component's, stays in the page.
-- **What's left in the page** is the markup, the state, the theme's variables and the components' default styles, which depend on the document and so can't be fixed files.
+- **Same page, fewer bytes.** The stylesheet put back together with the linked files between is the same stylesheet (but for the theme's file, whose colour-scheme rules follow the toggle by themselves, below), scripts run in the same order (early scripts stay blocking, before the content), and a page renders the same DOM in the browser. A script or style a component adds without declaring it, such as your own component's, stays in the page.
+- **The theme's variables are a file too, once declared.** A host merges the kits' presets into every document (`apply_theme`), so it knows the theme most pages end up with: declare it with `Registry::theme("theme", &theme)`, and a page whose theme is that one links `theme.<hash>.css` instead of carrying its variables (`--assets` declares the kits' own). A document with a theme of its own still carries its variables. In the file, the dark and light modes follow the theme toggle by themselves (on the root's `data-theme`), as the toggle's script can't rewrite a stylesheet from another origin, or one beside a page opened from disk.
 
-Across the 76 example blocks, the average page goes from 269 KB to 130 KB (52% smaller), and from 57 KB to 14 KB gzipped (75% smaller). `--assets` with a relative URL also writes the files a page links beside `--out`. Pages from `Engine::render_embedded` always carry everything, as their scripts must be in them.
+  ```rust
+  let mut doc = irender_core::parse(r#"{ "version": 1, "root": { "type": "element" } }"#, Format::Json)?;
+  irender_ui_kit::apply_theme(&mut doc);     // and each other kit's, as for every document
+  engine.registry.theme("theme", &Theme::resolve(&doc.theme, &mut Diagnostics::default()));
+  ```
+- **What's left in the page** is the markup, the state and the components' default styles, which are worked out as the page renders: across the example blocks they're about 32 KB a page, and pages share little of them.
+
+Across the 76 example blocks, the average page goes from 269 KB to 130 KB (52% smaller), and from 57 KB to 14 KB gzipped (75% smaller). The theme as a file takes another 37 KB off: across the 79 blocks with the UI, chart, flow, map, markdown and icon kits, from 107 KB to 70 KB a page (35% smaller), 13.0 KB to 9.4 KB gzipped (27%); 78 of them link it, and so do the UI kit gallery and the examples index. `--assets` with a relative URL also writes the files a page links beside `--out`. Pages from `Engine::render_embedded` always carry everything, as their scripts must be in them.
 
 With an installable app (`app`), put the files under the app's scope (`/app/irender/` for an app at `/app/`): the service worker keeps them as it keeps anything else it fetches there, so a page works offline once it has been opened. Files outside the scope aren't kept, and a page kept for offline use but never opened doesn't have its files yet.
 
