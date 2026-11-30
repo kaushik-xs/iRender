@@ -18,9 +18,11 @@
 mod components;
 mod escape;
 mod render;
+mod stats;
 
 pub use components::{Button, ElementComponent, If, Input, List, Select, Stack, Text, Textarea};
 pub use render::{ClientList, Element, RenderCx, RenderError};
+pub use stats::{KindStats, RenderStats};
 
 use irender_core::{Catalog, ComponentInfo, Diagnostics, Document, Format, Fragments, Ir, NoFragments, Node, Policy};
 use indexmap::IndexMap;
@@ -177,6 +179,10 @@ pub struct Engine {
     /// [`FragmentDir`](irender_core::FragmentDir) or your own [`Fragments`] that builds
     /// them from an API. Includes are expanded when a document is loaded.
     pub fragments: Option<Arc<dyn Fragments>>,
+    /// Count what each render did, in [`Page::stats`]: nodes as rendered, bytes and
+    /// time by component kind, and the page's markup, CSS, script and state bytes.
+    /// Off by default; on, it adds a little to each node's render.
+    pub stats: bool,
 }
 
 impl Default for Engine {
@@ -196,6 +202,7 @@ impl Engine {
             #[cfg(feature = "parallel")]
             parallel_min_items: None,
             fragments: None,
+            stats: false,
         }
     }
 
@@ -205,16 +212,25 @@ impl Engine {
     }
 
     pub fn load(&self, src: &str, format: Format) -> Result<Ir, Diagnostics> {
-        self.resolve(&irender_core::parse(src, format)?)
+        let doc = {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::debug_span!("irender.parse", bytes = src.len()).entered();
+            irender_core::parse(src, format)?
+        };
+        self.resolve(&doc)
     }
 
     /// Validates a parsed document. Non-fatal findings end up in [`Ir::warnings`].
     pub fn resolve(&self, doc: &Document) -> Result<Ir, Diagnostics> {
+        #[cfg(feature = "tracing")]
+        let _span = tracing::debug_span!("irender.resolve").entered();
         let fragments = self.fragments.as_deref().unwrap_or(&NoFragments);
         #[allow(unused_mut)]
         let mut ir = irender_core::resolve_with(doc, &self.registry, &self.policy, fragments)?;
         #[cfg(feature = "lightningcss")]
         {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::debug_span!("irender.resolve.css").entered();
             let css = irender_style::validate(&ir);
             let css = if self.strict_css { css.strict() } else { css };
             if css.has_errors() {
@@ -240,15 +256,32 @@ impl Engine {
     }
 
     fn render_page(&self, ir: &Ir, data: &Json, theme: bool) -> Result<Page, RenderError> {
+        #[cfg(feature = "tracing")]
+        let _span = tracing::debug_span!("irender.render", embedded = !theme).entered();
+        let start = self.stats.then(stats::now).flatten();
         #[cfg(feature = "parallel")]
         let parallel = self.parallel_min_items;
         #[cfg(not(feature = "parallel"))]
         let parallel = None;
         let mut cx = RenderCx::new(&self.registry, &self.policy, &ir.theme, &ir.labels, &ir.state, data, parallel);
-        cx.render(&ir.root)?;
-        let (body, css, interactive, scripts, early_scripts) = cx.finish(theme);
+        if self.stats {
+            cx.collect_stats();
+        }
+        {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::debug_span!("irender.render.tree").entered();
+            cx.render(&ir.root)?;
+        }
+        let stats = cx.take_stats();
+        let (body, css, interactive, scripts, early_scripts) = {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::debug_span!("irender.render.css").entered();
+            cx.finish(theme)
+        };
         #[cfg(feature = "lightningcss")]
         let css = if self.minify {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::debug_span!("irender.render.minify").entered();
             irender_style::minify(&css).map_err(|e| RenderError { path: String::new(), message: e })?
         } else {
             css
@@ -256,7 +289,21 @@ impl Engine {
         let state = Json::Object(ir.state.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
         let labels = (!ir.labels.is_empty() || ir.labels.lang.is_some()).then(|| ir.labels.to_json());
         let dir = ir.labels.dir();
-        Ok(Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone() })
+        let mut page = Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), stats: None };
+        if let Some(mut stats) = stats {
+            stats.markup_bytes = page.body.len() as u64;
+            stats.css_bytes = page.css.len() as u64;
+            // The runtime and early scripts go with a page, not with an embedded piece.
+            let runtime = if theme && page.interactive { RUNTIME_JS.len() } else { 0 };
+            let early = if theme { page.early_scripts.iter().map(|js| js.len()).sum() } else { 0 };
+            stats.script_bytes = (page.scripts.iter().map(|js| js.len()).sum::<usize>() + early + runtime) as u64;
+            if page.interactive {
+                stats.state_bytes = (escape::script_json(&page.state).len() + page.labels_json().len()) as u64;
+            }
+            stats.time = start.map(|s| s.elapsed()).unwrap_or_default();
+            page.stats = Some(stats);
+        }
+        Ok(page)
     }
 }
 
@@ -285,6 +332,8 @@ pub struct Page {
     pub dir: &'static str,
     /// The document's `app`: [`Page::document`] links its manifest and service worker.
     pub app: Option<irender_core::AppSpec>,
+    /// What the render did, when [`Engine::stats`] is on.
+    pub stats: Option<RenderStats>,
 }
 
 impl Page {

@@ -1,3 +1,4 @@
+use crate::stats::{Collector, RenderStats};
 use crate::{Registry, escape};
 use irender_core::{
     Action, Labels, Node, Policy, StyleBlock, StyleValue, Template, Theme, Val,
@@ -211,6 +212,8 @@ pub struct RenderCx<'a> {
     /// Lists with at least this many items render in parallel.
     #[cfg_attr(not(feature = "parallel"), allow(dead_code))]
     parallel_min_items: Option<usize>,
+    /// Counts what's rendered, when the engine asks for [`RenderStats`].
+    stats: Option<Box<Collector>>,
 }
 
 impl<'a> RenderCx<'a> {
@@ -245,7 +248,17 @@ impl<'a> RenderCx<'a> {
             scripts: IndexMap::new(),
             early: registry.early_scripts().clone(),
             parallel_min_items,
+            stats: None,
         }
+    }
+
+    /// Counts what's rendered from here on, for [`RenderCx::take_stats`].
+    pub(crate) fn collect_stats(&mut self) {
+        self.stats = Some(Box::new(Collector::new(0)));
+    }
+
+    pub(crate) fn take_stats(&mut self) -> Option<RenderStats> {
+        self.stats.take().map(|c| c.stats)
     }
 
     /// The output: markup, stylesheet (with the theme's variables when `theme`),
@@ -646,7 +659,23 @@ impl<'a> RenderCx<'a> {
         let component = registry
             .get(&node.kind)
             .ok_or_else(|| RenderError::new(node, format!("unknown component type `{}`", node.kind)))?;
-        component.render(node, self)
+        // Off, a disabled span is a check of the subscriber's interest: its fields
+        // aren't formatted.
+        #[cfg(feature = "tracing")]
+        let _span = tracing::trace_span!("irender.render.node", kind = %node.kind, path = %node.path).entered();
+        if self.stats.is_none() {
+            return component.render(node, self);
+        }
+        let out_len = self.out.len();
+        if let Some(s) = self.stats.as_mut() {
+            s.enter(out_len);
+        }
+        let result = component.render(node, self);
+        let out_len = self.out.len();
+        if let Some(s) = self.stats.as_mut() {
+            s.exit(&node.kind, out_len);
+        }
+        result
     }
 
     pub fn children(&mut self, node: &Node) -> Result<(), RenderError> {
@@ -766,24 +795,42 @@ impl<'a> RenderCx<'a> {
         let (registry, policy, theme, labels, state, data) = (self.registry, self.policy, self.theme, self.labels, self.state, self.data);
         let min = self.parallel_min_items;
         let (scopes, contexts) = (&self.scopes, &self.contexts);
+        let depth = self.stats.as_ref().map(|s| s.depth());
+        let start = depth.and_then(|_| crate::stats::now());
+        // Tracing keeps the subscriber and the current span per thread: the workers'
+        // node spans go under a chunk span of this node's.
+        #[cfg(feature = "tracing")]
+        let (dispatch, parent) = (tracing::dispatcher::get_default(|d| d.clone()), tracing::Span::current());
         // A few chunks per thread so uneven items still balance across threads.
         let chunk = items.len().div_ceil(rayon::current_num_threads() * 4).max(16);
         let chunks: Vec<_> = items
             .par_chunks(chunk)
             .enumerate()
             .map(|(c, chunk_items)| {
+                #[cfg(feature = "tracing")]
+                let _dispatch = tracing::dispatcher::set_default(&dispatch);
+                #[cfg(feature = "tracing")]
+                let _span = tracing::trace_span!(parent: &parent, "irender.render.chunk", items = chunk_items.len()).entered();
                 let mut cx = RenderCx::new(registry, policy, theme, labels, state, data, min);
                 cx.scopes = scopes.clone();
                 cx.contexts = contexts.clone();
+                cx.stats = depth.map(|d| Box::new(Collector::new(d)));
                 for (j, value) in chunk_items.iter().enumerate() {
                     let vars = vec![(item.to_string(), value.clone()), (index.to_string(), json!(c * chunk + j))];
                     cx.with_scope(vars, |cx| cx.children(node))?;
                 }
-                Ok((cx.out, cx.styles.into_rules(), cx.interactive, cx.scripts, cx.early))
+                let stats = cx.take_stats();
+                Ok((cx.out, cx.styles.into_rules(), cx.interactive, cx.scripts, cx.early, stats))
             })
             .collect();
+        // The chunks ran side by side: the node waited this long for all of them.
+        let waited = start.map(|s| s.elapsed()).unwrap_or_default();
+        let mut waited = Some(waited);
         for result in chunks {
-            let (out, rules, interactive, scripts, early) = result?;
+            let (out, rules, interactive, scripts, early, stats) = result?;
+            if let (Some(own), Some(chunk)) = (self.stats.as_mut(), stats) {
+                own.merge(chunk, out.len(), waited.take().unwrap_or_default());
+            }
             for (name, js) in scripts {
                 self.scripts.entry(name).or_insert(js);
             }

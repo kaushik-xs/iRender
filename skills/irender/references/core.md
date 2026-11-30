@@ -29,7 +29,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 | `irender-core` | Document model (serde), expressions, theme tokens, policy, validation → IR. No HTML. |
 | `irender-style` | Compiles style blocks into hashed, deduplicated classes in cascade layers; CSS validation and minification via lightningcss. |
 | `irender-html` | Server-side renderer, component registry, built-ins, browser runtime. No web-framework dependency. |
-| `irender-cli` | `validate`, `render` (with `--timings`, `--repeat`, `--parallel`, `--minify`, `--ui-kit`, `--chart-kit`, `--flow-kit`, `--map-kit`, `--twin-kit`, `--icon-kit`, `--icons`), `app` (a manifest, icons and a service worker), `schema`, `components`, `icons`. |
+| `irender-cli` | `validate`, `render` (with `--timings`, `--repeat`, `--stats`, `--parallel`, `--minify`, `--ui-kit`, `--chart-kit`, `--flow-kit`, `--map-kit`, `--twin-kit`, `--icon-kit`, `--icons`), `app` (a manifest, icons and a service worker), `schema`, `components`, `icons`. |
 | `irender-ui-kit` | Optional, shadcn-style components (`ui-button`, `ui-card`, `ui-alert`, form controls, table, pagination, a sidebar layout, …) and a matching theme. See its [README](https://github.com/kaushik-xs/iRender/blob/main/crates/irender-ui-kit/README.md). |
 | `irender-chart-kit` | Optional charts drawn by Apache ECharts: `ui-chart` (shorthand for 23 series types including a Gantt chart, or any ECharts option), `ui-sparkline` and `ui-live-data`: filters, grouping and drill-downs in the browser, clicks, zoom, legend and brush as state, live polling, SSE and WebSocket data, themed from the document's tokens. See its [README](https://github.com/kaushik-xs/iRender/blob/main/crates/irender-chart-kit/README.md). |
 | `irender-icon-kit` | Optional `ui-icon`: original SVG icons, outline and filled, in packs (core, arrows, status, logistics, warehouse, retail, manufacturing, accounting, agriculture, automotive, aviation, banking, construction, education, energy, finance, healthcare, hospitality, hr, insurance, it, legal, marketing, maritime, media, mining, oil-gas, public-sector, robotics, simulation, social, space, sports, telecom) drawn to one standard, a `brands` pack of social and sign-in logo marks, plus your own packs from SVG files, sanitized on load. See its [README](https://github.com/kaushik-xs/iRender/blob/main/crates/irender-icon-kit/README.md). |
@@ -312,6 +312,39 @@ What keeps rendering fast:
 
 `--minify` costs about as much as rendering a small page and saves ~17% of the CSS.
 
+## Observability
+
+**Render stats.** With `stats` on, each render counts what it did, in `Page::stats`: the tree as rendered (lists and conditions expanded against the data), and for each component kind its count, the markup it wrote itself and with its children, and the time it took. It also gives the page's markup, CSS, script and state bytes, as `Page::fragment` writes them:
+
+```rust
+let engine = Engine { stats: true, ..Engine::new() };  // CLI: --stats
+let page = engine.render(&ir, &data)?;
+let stats = page.stats.as_ref().unwrap();
+println!("{} nodes, {} B markup, {} B css, {} B script", stats.nodes_rendered, stats.markup_bytes, stats.css_bytes, stats.script_bytes);
+for (kind, k) in stats.kinds_by_bytes().iter().take(5) {
+    println!("{kind}: {} × {} B own, {:?}", k.count, k.bytes, k.time);
+}
+```
+
+Each kind's own bytes add up to the page's markup. Off by default; on, a render takes about 3% longer. The times are zero on `wasm32-unknown-unknown`, which has no clock.
+
+**Tracing spans.** The `tracing` feature on `irender-html` emits [`tracing`](https://docs.rs/tracing) spans, so a host with `tracing-opentelemetry` (or any subscriber) sees a render as a flame graph. iRender depends on no exporter.
+
+| span | level | fields |
+|---|---|---|
+| `irender.parse` | debug | `bytes` |
+| `irender.resolve` | debug | |
+| `irender.resolve.theme` | debug | theme and labels |
+| `irender.resolve.tree` | debug | fragments expanded and nodes checked, in one pass |
+| `irender.resolve.css` | debug | CSS validation (`lightningcss`) |
+| `irender.render` | debug | `embedded` |
+| `irender.render.tree` | debug | the nodes |
+| `irender.render.css` | debug | the stylesheet |
+| `irender.render.minify` | debug | with `minify` |
+| `irender.render.node` | trace | `kind`, `path` (`root.children[1]`), one per node rendered |
+
+A page has hundreds of nodes, so keep `irender.render.node` for looking into one page (`irender_html=trace`) and use `stats` for every request. With no subscriber interested, a span is one check of a static: dashboard-01 renders in the same time with the feature on as off (about 11.5 ms either way, 2026-11-29).
+
 Documents can nest at most ~60 UI levels, and at most 64 counting included fragments. Deeper input is rejected with a located error, which stops hostile input from overflowing the stack.
 
 ## Concurrency
@@ -341,6 +374,8 @@ The output is byte-identical to a single-thread render, and the first error in d
 | `irender-style` | `lightningcss` | yes | Validate CSS declarations and allow `--minify`. |
 | `irender-html` | `lightningcss`, `yaml` | yes | Forward to the crates above. |
 | `irender-html` | `parallel` | no | Parallel list rendering (`rayon`). The CLI enables it. |
+| `irender-html` | `tracing` | no | `tracing` spans around loading and rendering, and per node (see Observability). Turns on `irender-core`'s. |
+| `irender-core` | `tracing` | no | `tracing` spans around resolving. |
 
 ## Tests
 

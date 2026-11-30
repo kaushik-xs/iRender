@@ -136,6 +136,10 @@ enum Command {
         /// Render this many times and report min / median / mean (implies --timings).
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
         repeat: u32,
+        /// Print what the page is made of (to stderr): nodes as rendered, markup, CSS,
+        /// script and state bytes, and each component kind's count, bytes and time.
+        #[arg(long)]
+        stats: bool,
     },
     /// Make rendered pages an installable app: writes the manifest, the service worker and
     /// the icons of the document's `app` into a folder that's been rendered into.
@@ -365,6 +369,20 @@ fn kb(bytes: usize) -> String {
     format!("{:.1} KB", bytes as f64 / 1024.0)
 }
 
+/// The `--stats` report: the page's parts, then the kinds that wrote the most markup.
+fn print_stats(stats: &irender_html::RenderStats, html: usize) {
+    let share = |bytes: u64| format!("{:>10} {:>5.1}%", kb(bytes as usize), bytes as f64 * 100.0 / html.max(1) as f64);
+    eprintln!("stats: {} nodes rendered, {} deep, {} html", stats.nodes_rendered, stats.max_depth, kb(html));
+    eprintln!("  markup  {}", share(stats.markup_bytes));
+    eprintln!("  css     {}", share(stats.css_bytes));
+    eprintln!("  script  {}", share(stats.script_bytes));
+    eprintln!("  state   {}", share(stats.state_bytes));
+    eprintln!("  {:<24} {:>6} {:>10} {:>10} {:>10}", "kind", "count", "own", "with kids", "own time");
+    for (kind, k) in stats.kinds_by_bytes() {
+        eprintln!("  {kind:<24} {:>6} {:>10} {:>10} {:>10}", k.count, kb(k.bytes as usize), kb(k.total_bytes as usize), ms(k.time));
+    }
+}
+
 fn summary(times: &mut [Duration]) -> String {
     times.sort();
     if times.len() == 1 {
@@ -405,11 +423,13 @@ fn run(command: Command) -> Result<(), String> {
             timings,
             parallel,
             repeat,
+            stats,
         } => {
             let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key, icons };
             let mut engine = engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?;
             engine.minify = minify;
             engine.parallel_min_items = parallel;
+            engine.stats = stats;
             let Loaded { ir, parse, resolve } = load(&engine, &file, &kits)?;
             let data = match data {
                 Some(path) => {
@@ -452,6 +472,9 @@ fn run(command: Command) -> Result<(), String> {
                     page.body.match_indices('<').filter(|(i, _)| !page.body[i + 1..].starts_with('/')).count(),
                     if page.interactive { ", interactive" } else { "" },
                 );
+            }
+            if let Some(stats) = &page.stats {
+                print_stats(stats, html.len());
             }
             match out {
                 Some(path) => fs::write(&path, html).map_err(|e| format!("{}: {e}", path.display()))?,

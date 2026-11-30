@@ -32,6 +32,7 @@ lightningcss = { version = "1.0.0-alpha.72", default-features = false }
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 rayon = "1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 # The browser renderer: `cargo build -p irender-wasm --target wasm32-unknown-unknown --profile wasm`.
 [profile.wasm]

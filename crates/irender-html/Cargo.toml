@@ -14,6 +14,8 @@ lightningcss = ["irender-style/lightningcss"]
 yaml = ["irender-core/yaml"]
 # Render large lists on several threads (see `Engine::parallel_min_items`).
 parallel = ["dep:rayon"]
+# `tracing` spans around loading and rendering, and one per node (see the README).
+tracing = ["dep:tracing", "irender-core/tracing"]
 
 [dependencies]
 irender-core = { workspace = true, default-features = false }
@@ -22,9 +24,11 @@ indexmap.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 rayon = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+tracing.workspace = true
 
 [[bench]]
 name = "render"

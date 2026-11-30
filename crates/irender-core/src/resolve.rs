@@ -36,8 +36,11 @@ pub fn resolve_with(
     if doc.version != VERSION {
         diags.push("version", format!("unsupported version {}, expected {VERSION}", doc.version));
     }
-    let theme = Theme::resolve(&doc.theme, &mut diags);
-    let labels = Labels::resolve(doc.lang.as_deref(), &doc.labels, &mut diags);
+    let (theme, labels) = {
+        #[cfg(feature = "tracing")]
+        let _span = tracing::debug_span!("irender.resolve.theme").entered();
+        (Theme::resolve(&doc.theme, &mut diags), Labels::resolve(doc.lang.as_deref(), &doc.labels, &mut diags))
+    };
     if let Some(app) = &doc.app {
         app.check(&mut diags);
         // A service worker answers for every page of its site.
@@ -62,7 +65,12 @@ pub fn resolve_with(
         depth: 0,
         diags,
     };
-    let root = r.node(&doc.root, "root");
+    // Fragments are expanded and nodes checked in the same pass.
+    let root = {
+        #[cfg(feature = "tracing")]
+        let _span = tracing::debug_span!("irender.resolve.tree").entered();
+        r.node(&doc.root, "root")
+    };
     let diags = r.diags;
     let warnings = Diagnostics(diags.iter().filter(|d| d.severity == Severity::Warning).cloned().collect());
     diags.into_result(Ir { version: doc.version, theme, labels, app: doc.app.clone(), state: doc.state.clone(), root, warnings })

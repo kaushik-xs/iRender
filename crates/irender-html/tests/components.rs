@@ -389,6 +389,23 @@ mod parallel {
     }
 
     #[test]
+    fn stats_match_sequential() {
+        let (src, data) = support::table(1000);
+        let stats = |e: Engine| {
+            let ir = e.load(&src, Format::Json).unwrap_or_else(|d| panic!("{d}"));
+            e.render(&ir, &data).unwrap().stats.unwrap()
+        };
+        let a = stats(Engine { stats: true, ..Engine::new() });
+        let b = stats(Engine { stats: true, parallel_min_items: Some(1), ..Engine::new() });
+        assert_eq!((a.nodes_rendered, a.max_depth, a.markup_bytes), (b.nodes_rendered, b.max_depth, b.markup_bytes));
+        for (kind, k) in &a.by_kind {
+            let p = &b.by_kind[kind];
+            assert_eq!((k.count, k.bytes, k.total_bytes), (p.count, p.bytes, p.total_bytes), "{kind}");
+        }
+        assert_eq!(b.by_kind.values().map(|k| k.bytes).sum::<u64>(), b.markup_bytes);
+    }
+
+    #[test]
     fn first_error_in_document_order_wins() {
         let doc = json!({ "version": 1, "root": { "type": "list", "props": { "items": "{{ rows }}" }, "children": [
             { "type": "list", "props": { "items": "{{ item.xs }}" }, "attrs": { "data-row": "{{ index }}" } } ] } });

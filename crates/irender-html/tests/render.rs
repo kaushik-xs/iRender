@@ -141,3 +141,34 @@ fn range_lists_on_the_server_and_in_the_browser() {
     let attr = attr[..attr.find('"').unwrap()].replace("&quot;", "\"");
     assert!(attr.contains(r#"{"f":"range","a":[{"b":"+","x":{"p":["n"]},"y":{"l":1}}]}"#), "{attr}");
 }
+
+#[test]
+fn stats_count_the_tree_as_rendered() {
+    let doc = json!({ "version": 1, "state": { "n": 0 }, "root": { "type": "stack", "children": [
+        { "type": "text", "props": { "tag": "h1", "value": "Rows" } },
+        { "type": "list", "props": { "items": "{{ rows }}", "tag": "ul" }, "children": [
+            { "type": "text", "props": { "tag": "li", "value": "{{ item }}" } } ] },
+        { "type": "button", "props": { "label": "+" }, "on": { "click": { "action": "set_state", "key": "n", "value": "{{ n + 1 }}" } } } ] } });
+    let data = json!({ "rows": ["a", "b", "c"] });
+    assert!(render(&Engine::new(), doc.clone(), data.clone()).stats.is_none(), "off by default");
+
+    let page = render(&Engine { stats: true, ..Engine::new() }, doc, data);
+    let stats = page.stats.as_ref().unwrap();
+    // stack, h1, list, three items, button.
+    assert_eq!(stats.nodes_rendered, 7, "{stats:#?}");
+    assert_eq!(stats.max_depth, 3);
+    assert_eq!(stats.by_kind["text"].count, 4);
+    assert_eq!(stats.by_kind["list"].count, 1);
+    // Each kind's own markup adds up to the page's.
+    assert_eq!(stats.by_kind.values().map(|k| k.bytes).sum::<u64>(), stats.markup_bytes);
+    assert_eq!(stats.markup_bytes, page.body.len() as u64);
+    assert_eq!(stats.by_kind["stack"].total_bytes, stats.markup_bytes);
+    assert!(stats.by_kind["list"].total_bytes > stats.by_kind["list"].bytes);
+    assert_eq!(stats.css_bytes, page.css.len() as u64);
+    // The page is interactive, so the runtime and the state go with it.
+    assert!(page.interactive && stats.script_bytes >= irender_html::RUNTIME_JS.len() as u64);
+    assert!(stats.state_bytes > 0);
+    assert!(stats.by_kind["stack"].total_time <= stats.time);
+    assert_eq!(stats.kinds_by_bytes()[0].1.bytes, stats.by_kind.values().map(|k| k.bytes).max().unwrap());
+}
+
