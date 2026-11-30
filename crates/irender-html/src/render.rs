@@ -341,7 +341,7 @@ impl<'a> RenderCx<'a> {
         }
     }
 
-    /// Whether `v` can change in the browser: it reads `state`, or an item of a list
+    /// Whether `v` can change in the browser: it reads `state`, the clock, or an item of a list
     /// the browser rebuilds.
     pub fn is_reactive(&self, v: &Val) -> bool {
         match v {
@@ -351,7 +351,7 @@ impl<'a> RenderCx<'a> {
     }
 
     fn is_reactive_tpl(&self, t: &Template) -> bool {
-        t.references(&|r| self.is_reactive_root(r))
+        t.reads_clock() || t.references(&|r| self.is_reactive_root(r))
     }
 
     /// Writes the client-side form of `v`, with server data folded in.

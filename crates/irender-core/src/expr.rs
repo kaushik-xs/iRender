@@ -82,11 +82,30 @@ pub enum Func {
     /// tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]`
     /// is kept as it is. Anything that isn't a date gives `null`.
     Date,
+    /// `now()`: the date and time as `YYYY-MM-DDTHH:mm:ss`, in the viewer's time zone in
+    /// the browser. Never folded: the server's answer (in UTC; `null` without a clock) is
+    /// replaced as the page starts, and it's read again whenever what uses it is.
+    Now,
+    /// `today()`: the date as `YYYY-MM-DD`, as [`Now`](Func::Now).
+    Today,
 }
 
 /// The functions, in the order the error for an unknown one lists them.
-const FUNCS: [Func; 11] =
-    [Func::Range, Func::Includes, Func::Toggle, Func::Round, Func::Pad, Func::Upper, Func::Lower, Func::Trim, Func::Slice, Func::Replace, Func::Date];
+const FUNCS: [Func; 13] = [
+    Func::Range,
+    Func::Includes,
+    Func::Toggle,
+    Func::Round,
+    Func::Pad,
+    Func::Upper,
+    Func::Lower,
+    Func::Trim,
+    Func::Slice,
+    Func::Replace,
+    Func::Date,
+    Func::Now,
+    Func::Today,
+];
 
 /// The most characters `pad` pads to.
 pub const MAX_PAD: usize = 100;
@@ -108,6 +127,8 @@ impl Func {
             Func::Slice => "slice",
             Func::Replace => "replace",
             Func::Date => "date",
+            Func::Now => "now",
+            Func::Today => "today",
         }
     }
 
@@ -126,6 +147,7 @@ impl Func {
             Func::Slice => (2, 3),
             Func::Replace => (3, 3),
             Func::Date => (1, 2),
+            Func::Now | Func::Today => (0, 0),
         }
     }
 
@@ -208,8 +230,25 @@ impl Func {
                 let format = args.get(1).map_or_else(|| "YYYY-MM-DD".to_string(), stringify);
                 Json::String(d.format(&format))
             }
+            Func::Now => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD[T]HH:mm:ss"))),
+            Func::Today => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD"))),
         }
     }
+
+    /// Whether it reads the clock, so its value isn't known until it runs.
+    fn reads_clock(self) -> bool {
+        matches!(self, Func::Now | Func::Today)
+    }
+}
+
+/// The time now in UTC, where there is a clock: `SystemTime::now` panics on
+/// `wasm32-unknown-unknown`.
+fn clock() -> Option<DateTime> {
+    if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+        return None;
+    }
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    DateTime::from_millis(ms as f64)
 }
 
 /// `range`, `includes`, …, `replace` and `date`.
@@ -257,12 +296,13 @@ impl DateTime {
         }
         let (year, month, day) = (digits(0, 4)?, digits(5, 2)?, digits(8, 2)?);
         let (mut hour, mut minute, mut second) = (0, 0, 0);
-        if (sep(10, b'T') || sep(10, b' ')) && sep(13, b':') {
-            if let (Some(h), Some(m)) = (digits(11, 2), digits(14, 2)) {
-                (hour, minute) = (h, m);
-                if sep(16, b':') {
-                    second = digits(17, 2)?;
-                }
+        if (sep(10, b'T') || sep(10, b' '))
+            && sep(13, b':')
+            && let (Some(h), Some(m)) = (digits(11, 2), digits(14, 2))
+        {
+            (hour, minute) = (h, m);
+            if sep(16, b':') {
+                second = digits(17, 2)?;
             }
         }
         let d = DateTime { year: i64::from(year), month, day, hour, minute, second };
@@ -291,7 +331,7 @@ impl DateTime {
         let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
         let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
         let year = yoe + era * 400 + i64::from(month <= 2);
-        (0..=9999).contains(&year).then(|| DateTime {
+        (0..=9999).contains(&year).then_some(DateTime {
             year,
             month,
             day,
@@ -306,12 +346,12 @@ impl DateTime {
         let mut out = String::new();
         let mut rest = format;
         while let Some(c) = rest.chars().next() {
-            if c == '[' {
-                if let Some(end) = rest.find(']') {
-                    out.push_str(&rest[1..end]);
-                    rest = &rest[end + 1..];
-                    continue;
-                }
+            if c == '['
+                && let Some(end) = rest.find(']')
+            {
+                out.push_str(&rest[1..end]);
+                rest = &rest[end + 1..];
+                continue;
             }
             let Some(token) = TOKENS.into_iter().find(|t| rest.starts_with(t)) else {
                 out.push(c);
@@ -471,6 +511,20 @@ impl Expr {
     }
 
     /// Calls `f` for every path in the expression.
+    /// Whether it calls `now()` or `today()`, so its value changes without `state`.
+    pub fn reads_clock(&self) -> bool {
+        match self {
+            Expr::Lit(_) | Expr::Path(_) => false,
+            Expr::Unary(_, a) => a.reads_clock(),
+            Expr::Binary(_, l, r) => l.reads_clock() || r.reads_clock(),
+            Expr::Cond(c, a, b) => c.reads_clock() || a.reads_clock() || b.reads_clock(),
+            Expr::Call(f, args) => f.reads_clock() || args.iter().any(Expr::reads_clock),
+            Expr::Index(v, k) => v.reads_clock() || k.reads_clock(),
+            Expr::Object(fields) => fields.iter().any(|(_, e)| e.reads_clock()),
+            Expr::List(items) => items.iter().any(Expr::reads_clock),
+        }
+    }
+
     pub fn visit_paths(&self, f: &mut dyn FnMut(&[String])) {
         match self {
             Expr::Lit(_) => {}
@@ -536,7 +590,7 @@ impl Expr {
             Expr::Unary(_, a) => a.reads(keep),
             Expr::Binary(_, l, r) => l.reads(keep) || r.reads(keep),
             Expr::Cond(c, a, b) => c.reads(keep) || a.reads(keep) || b.reads(keep),
-            Expr::Call(_, args) => args.iter().any(|a| a.reads(keep)),
+            Expr::Call(f, args) => f.reads_clock() || args.iter().any(|a| a.reads(keep)),
             Expr::Index(v, k) => v.reads(keep) || k.reads(keep),
             Expr::Object(fields) => fields.iter().any(|(_, e)| e.reads(keep)),
             Expr::List(items) => items.iter().any(|e| e.reads(keep)),
@@ -844,6 +898,11 @@ impl Template {
             e.visit_paths(&mut |p| found |= pred(&p[0]));
         }
         found
+    }
+
+    /// Whether it calls `now()` or `today()`: it's then worked out again in the browser.
+    pub fn reads_clock(&self) -> bool {
+        self.exprs().any(Expr::reads_clock)
     }
 
     pub fn fold(&self, keep: &dyn Fn(&str) -> bool, lookup: &dyn Fn(&[String]) -> Json) -> Template {
@@ -1439,7 +1498,7 @@ mod tests {
         assert!(Expr::parse("includes(tags)").is_err());
         let err = Expr::parse("contains(tags, 1)").unwrap_err().to_string();
         assert!(err.contains("`range`, `includes`, `toggle`, `round`, `pad`, "), "{err}");
-        assert!(err.contains("`replace` and `date`"), "{err}");
+        assert!(err.contains("`date`, `now` and `today`"), "{err}");
     }
 
     #[test]
@@ -1483,5 +1542,24 @@ mod tests {
             assert_eq!(eval(bad, data.clone()), Json::Null, "{bad}");
         }
         assert_eq!(eval("date('2024-02-29')", data), json!("2024-02-29"));
+    }
+
+    #[test]
+    fn clock() {
+        let (now, today) = (eval("now()", json!({})), eval("today()", json!({})));
+        let (now, today) = (now.as_str().unwrap(), today.as_str().unwrap());
+        assert_eq!(now.len(), 19, "{now}");
+        assert!(now.starts_with(today) || now < today, "{now} {today}");
+        assert_eq!(eval("date(now(), 'YYYY-MM-DD') == date(today())", json!({})), json!(true));
+        assert!(Expr::parse("now(1)").is_err());
+        // Never folded, even with nothing kept, and seen as reading the clock.
+        let e = Expr::parse("'INV-' + date(today(), 'YYYY') + n").unwrap();
+        let folded = e.fold(&|_| false, &|_| json!(7));
+        assert_eq!(
+            folded.to_js(),
+            json!({ "b": "+", "x": { "b": "+", "x": { "l": "INV-" }, "y": { "f": "date", "a": [{ "f": "today", "a": [] }, { "l": "YYYY" }] } }, "y": { "l": 7 } })
+        );
+        assert!(e.reads_clock() && !Expr::parse("date(d)").unwrap().reads_clock());
+        assert!(Template::parse("Due {{ today() }}").unwrap().reads_clock());
     }
 }

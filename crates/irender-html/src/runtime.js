@@ -116,6 +116,13 @@
       const d = dateOf(v);
       return d && fmtDate(d, f === undefined ? "YYYY-MM-DD" : str(f));
     },
+    // In the viewer's time zone, as written text, which `date` reads as it is.
+    now: () => fmtDate(localNow(), "YYYY-MM-DD[T]HH:mm:ss"),
+    today: () => fmtDate(localNow(), "YYYY-MM-DD"),
+  };
+  const localNow = () => {
+    const t = new Date();
+    return { Y: t.getFullYear(), M: t.getMonth() + 1, D: t.getDate(), H: t.getHours(), m: t.getMinutes(), s: t.getSeconds() };
   };
   const MAX_PAD = 100;
   const intArg = (v) => { const n = toNum(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };

@@ -128,6 +128,46 @@ fn rust_and_browser_evaluators_agree() {
     assert!(mismatches.is_empty(), "evaluators disagree:\n{}", mismatches.join("\n"));
 }
 
+/// `now()` and `today()` give the viewer's own time in the browser: run in a zone
+/// fourteen hours ahead of UTC, they read as the UTC clock moved on by fourteen hours.
+#[test]
+fn clock_is_the_viewers() {
+    let node = std::env::var("NODE").unwrap_or_else(|_| "node".into());
+    if Command::new(&node).arg("--version").output().is_err() {
+        eprintln!("skipping clock test: `{node}` not found (set NODE=/path/to/node)");
+        return;
+    }
+    // The UTC time fourteen hours on, through `date` reading milliseconds.
+    let ahead = || {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + 14 * 3_600_000;
+        let t = Template::parse("{{ date(ms, 'YYYY-MM-DD[T]HH:mm') }}").unwrap();
+        t.eval(&|_| json!(ms)).as_str().unwrap().to_string()
+    };
+    let template = |src: &str| Template::parse(src).unwrap().fold(&|_| true, &|_| Json::Null).to_js();
+    let script = r#"
+        const fs = require("fs");
+        globalThis.window = {};
+        globalThis.document = { readyState: "complete", querySelectorAll: () => [] };
+        eval(fs.readFileSync(process.argv[1], "utf8"));
+        const [now, today] = JSON.parse(process.argv[2]);
+        process.stdout.write(JSON.stringify([window.__irender.evaluate(now, {}), window.__irender.evaluate(today, {})]));
+    "#;
+    let runtime = concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime.js");
+    let before = ahead();
+    let out = Command::new(&node)
+        .env("TZ", "Etc/GMT-14")
+        .args(["-e", script, runtime, &json!([template("{{ now() }}"), template("{{ today() }}")]).to_string()])
+        .output()
+        .unwrap();
+    let after = ahead();
+    assert!(out.status.success(), "node failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    let got: Vec<String> = serde_json::from_slice(&out.stdout).unwrap();
+    let (now, today) = (&got[0], &got[1]);
+    assert_eq!(now.len(), 19, "{now}");
+    assert!([&before, &after].iter().any(|t| now.starts_with(t.as_str())), "now {now}, expected {before} or {after}");
+    assert!(now.starts_with(today.as_str()), "today {today}, now {now}");
+}
+
 /// A `set_state` value (and a `call`'s argument) written as an object or list with
 /// `{{ }}` inside is built when the action runs, its templates filled in: the same in
 /// Rust and in the browser.

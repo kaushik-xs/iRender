@@ -66,7 +66,7 @@ _Last updated: 2026-11-30._
 - [x] **Charts with `series`: `sort` and `limit` rank categories by their totals** (2026-11-20), keeping each one's series together; report-01's Top N works on split charts.
 - [x] **Chart value labels are formatted** (2026-11-20): `format` (number, currency, percent), `currency` and `decimals`, for labels, tooltips and the value axis; at most two decimals by default.
 - [x] **Lookup by a computed key in expressions** (2026-11-20): `names[dim]`, `rows[i + 1].id`; report-01's title uses it.
-- [ ] **Text and date functions in expressions** (2026-11-30; README's Generated values, block invoice-01's number): `pad`, `upper`, `lower`, `trim`, `slice`, `replace` and `date`, the same in Rust and the browser. Not done yet: no `now` or `today` (the date comes from state or the server), `date` writes numbers only (no month or day names) and doesn't move a time to a time zone, and there's no `join`, `split`, `length` of a result or regular expressions.
+- [ ] **Text and date functions in expressions** (2026-11-30; README's Generated values, block invoice-01's number): `pad`, `upper`, `lower`, `trim`, `slice`, `replace` and `date`, the same in Rust and the browser; `now()` and `today()` in the viewer's time zone (2026-11-30; the server writes UTC, replaced as the page starts). Not done yet: `now()` doesn't tick by itself, there's no date arithmetic (tomorrow, in 30 days) or milliseconds for comparing times, `date` writes numbers only (no month or day names) and doesn't move a time to a time zone, and there's no `join`, `split`, `length` of a result or regular expressions.
 
 ## UI kit: not built yet
 
