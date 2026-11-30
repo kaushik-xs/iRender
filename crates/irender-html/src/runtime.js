@@ -97,6 +97,59 @@
       const n = Number.isFinite(toNum(x)) ? toNum(x) : 0, k = Math.min(10, Math.max(0, Math.trunc(Number.isFinite(toNum(d)) ? toNum(d) : 0))), p = 10 ** k;
       return fin((Math.round(Math.abs(n) * p) / p) * (Math.sign(n) || 1));
     },
+    // Text is counted in characters (code points), as Rust's `chars`.
+    pad: ([x, w, f]) => {
+      const t = Array.from(str(x)), fill = f === undefined ? ["0"] : Array.from(str(f));
+      const short = Math.min(MAX_PAD, Math.max(0, intArg(w))) - t.length;
+      return (fill.length && short > 0 ? Array.from({ length: short }, (_, i) => fill[i % fill.length]).join("") : "") + t.join("");
+    },
+    upper: ([x]) => str(x).toUpperCase(),
+    lower: ([x]) => str(x).toLowerCase(),
+    trim: ([x]) => str(x).trim(),
+    slice: ([x, a, b]) => {
+      const c = Array.from(str(x)), len = c.length;
+      const at = (v, or) => { const n = v === undefined ? or : intArg(v); return Math.min(len, Math.max(0, n < 0 ? len + n : n)); };
+      return c.slice(at(a, 0), at(b, len)).join("");
+    },
+    replace: ([x, find, by]) => (str(find) === "" ? str(x) : str(x).split(str(find)).join(str(by))),
+    date: ([v, f]) => {
+      const d = dateOf(v);
+      return d && fmtDate(d, f === undefined ? "YYYY-MM-DD" : str(f));
+    },
+  };
+  const MAX_PAD = 100;
+  const intArg = (v) => { const n = toNum(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
+  // `date`'s input (`DateTime` in expr.rs): `YYYY-MM-DD` text with an optional time, as
+  // written, or milliseconds since 1970 in UTC; years 0 to 9999.
+  const dateOf = (v) => {
+    if (typeof v === "number") {
+      const t = new Date(Math.floor(v / 1000) * 1000);
+      if (Number.isNaN(t.getTime()) || t.getUTCFullYear() < 0 || t.getUTCFullYear() > 9999) return null;
+      return { Y: t.getUTCFullYear(), M: t.getUTCMonth() + 1, D: t.getUTCDate(), H: t.getUTCHours(), m: t.getUTCMinutes(), s: t.getUTCSeconds() };
+    }
+    if (typeof v !== "string") return null;
+    const num = (from, n) => { const p = v.slice(from, from + n); return p.length === n && /^[0-9]+$/.test(p) ? +p : null; };
+    if (v[4] !== "-" || v[7] !== "-") return null;
+    const d = { Y: num(0, 4), M: num(5, 2), D: num(8, 2), H: 0, m: 0, s: 0 };
+    if (d.Y === null || d.M === null || d.D === null) return null;
+    if ((v[10] === "T" || v[10] === " ") && v[13] === ":" && num(11, 2) !== null && num(14, 2) !== null) {
+      [d.H, d.m] = [num(11, 2), num(14, 2)];
+      if (v[16] === ":") { d.s = num(17, 2); if (d.s === null) return null; }
+    }
+    const days = [31, d.Y % 4 === 0 && (d.Y % 100 !== 0 || d.Y % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][d.M - 1];
+    return days && d.D >= 1 && d.D <= days && d.H < 24 && d.m < 60 && d.s < 60 ? d : null;
+  };
+  const fmtDate = (d, f) => {
+    const two = (n) => String(n).padStart(2, "0");
+    const put = { YYYY: String(d.Y).padStart(4, "0"), YY: two(d.Y % 100), MM: two(d.M), M: String(d.M), DD: two(d.D), D: String(d.D), HH: two(d.H), H: String(d.H), mm: two(d.m), ss: two(d.s) };
+    let out = "", i = 0;
+    while (i < f.length) {
+      const end = f[i] === "[" ? f.indexOf("]", i) : -1;
+      if (end > i) { out += f.slice(i + 1, end); i = end + 1; continue; }
+      const token = ["YYYY", "YY", "MM", "M", "DD", "D", "HH", "H", "mm", "ss"].find((t) => f.startsWith(t, i));
+      if (token) { out += put[token]; i += token.length; } else out += f[i++];
+    }
+    return out;
   };
 
   // Evaluates the compact expression JSON produced by `Expr::to_js` against `state`.

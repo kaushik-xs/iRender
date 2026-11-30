@@ -60,7 +60,36 @@ pub enum Func {
     /// halves away from zero: `round(2.5)` is 3, `round(-2.5)` is -3. Anything not a
     /// number counts as 0.
     Round,
+    /// `pad(x, width)` puts zeros before `x` until it's `width` characters long (at most
+    /// [`MAX_PAD`]); `pad(x, width, fill)` uses `fill`, repeated as needed: `pad(42, 5)`
+    /// is `00042`. Longer text is left as it is.
+    Pad,
+    /// `upper(s)`: the text in capitals.
+    Upper,
+    /// `lower(s)`: the text in small letters.
+    Lower,
+    /// `trim(s)`: the text without spaces at either end.
+    Trim,
+    /// `slice(s, start)` / `slice(s, start, end)`: the characters from `start` up to
+    /// `end`; a negative one counts from the end: `slice(name, 0, 3)`, `slice(year, -2)`.
+    Slice,
+    /// `replace(s, find, with)`: every `find` in the text replaced by `with`, as written
+    /// (not a pattern).
+    Replace,
+    /// `date(d, format)`: a date written in `format` (default `YYYY-MM-DD`), from
+    /// `YYYY-MM-DD` text, with an optional time (`THH:mm` or `THH:mm:ss`), or milliseconds
+    /// since 1970 (UTC). Text is taken as written, not moved to another time zone. The
+    /// tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]`
+    /// is kept as it is. Anything that isn't a date gives `null`.
+    Date,
 }
+
+/// The functions, in the order the error for an unknown one lists them.
+const FUNCS: [Func; 11] =
+    [Func::Range, Func::Includes, Func::Toggle, Func::Round, Func::Pad, Func::Upper, Func::Lower, Func::Trim, Func::Slice, Func::Replace, Func::Date];
+
+/// The most characters `pad` pads to.
+pub const MAX_PAD: usize = 100;
 
 /// The most items `range` returns.
 pub const MAX_RANGE: usize = 1000;
@@ -72,17 +101,18 @@ impl Func {
             Func::Includes => "includes",
             Func::Toggle => "toggle",
             Func::Round => "round",
+            Func::Pad => "pad",
+            Func::Upper => "upper",
+            Func::Lower => "lower",
+            Func::Trim => "trim",
+            Func::Slice => "slice",
+            Func::Replace => "replace",
+            Func::Date => "date",
         }
     }
 
     fn from_name(name: &str) -> Option<Func> {
-        match name {
-            "range" => Some(Func::Range),
-            "includes" => Some(Func::Includes),
-            "toggle" => Some(Func::Toggle),
-            "round" => Some(Func::Round),
-            _ => None,
-        }
+        FUNCS.into_iter().find(|f| f.name() == name)
     }
 
     /// How many arguments it takes, at least and at most.
@@ -91,6 +121,11 @@ impl Func {
             Func::Range => (1, 2),
             Func::Includes | Func::Toggle => (2, 2),
             Func::Round => (1, 2),
+            Func::Pad => (2, 3),
+            Func::Upper | Func::Lower | Func::Trim => (1, 1),
+            Func::Slice => (2, 3),
+            Func::Replace => (3, 3),
+            Func::Date => (1, 2),
         }
     }
 
@@ -132,7 +167,181 @@ impl Func {
                 let p = 10f64.powi(d as i32);
                 num((x.abs() * p).round() / p * x.signum())
             }
+            Func::Pad => {
+                let text = stringify(args.first().unwrap_or(&Json::Null));
+                let width = int_arg(args.get(1)).clamp(0.0, MAX_PAD as f64) as usize;
+                let fill: Vec<char> = args.get(2).map_or_else(|| vec!['0'], |f| stringify(f).chars().collect());
+                let short = width.saturating_sub(text.chars().count());
+                if fill.is_empty() || short == 0 {
+                    return Json::String(text);
+                }
+                Json::String(fill.iter().cycle().take(short).chain(text.chars().collect::<Vec<_>>().iter()).collect())
+            }
+            Func::Upper => Json::String(stringify(args.first().unwrap_or(&Json::Null)).to_uppercase()),
+            Func::Lower => Json::String(stringify(args.first().unwrap_or(&Json::Null)).to_lowercase()),
+            // JavaScript's `trim`: Unicode's spaces but U+0085, and U+FEFF.
+            Func::Trim => Json::String(
+                stringify(args.first().unwrap_or(&Json::Null))
+                    .trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+                    .to_string(),
+            ),
+            Func::Slice => {
+                let chars: Vec<char> = stringify(args.first().unwrap_or(&Json::Null)).chars().collect();
+                let len = chars.len() as f64;
+                let at = |v: Option<&Json>, or: f64| {
+                    let n = v.map_or(or, |v| int_arg(Some(v)));
+                    (if n < 0.0 { len + n } else { n }).clamp(0.0, len) as usize
+                };
+                let (start, end) = (at(args.get(1), 0.0), at(args.get(2), len));
+                Json::String(if start < end { chars[start..end].iter().collect() } else { String::new() })
+            }
+            Func::Replace => {
+                let text = stringify(args.first().unwrap_or(&Json::Null));
+                let find = stringify(args.get(1).unwrap_or(&Json::Null));
+                if find.is_empty() {
+                    return Json::String(text);
+                }
+                Json::String(text.replace(&find, &stringify(args.get(2).unwrap_or(&Json::Null))))
+            }
+            Func::Date => {
+                let Some(d) = args.first().and_then(DateTime::from_json) else { return Json::Null };
+                let format = args.get(1).map_or_else(|| "YYYY-MM-DD".to_string(), stringify);
+                Json::String(d.format(&format))
+            }
         }
+    }
+}
+
+/// `range`, `includes`, …, `replace` and `date`.
+fn func_list() -> String {
+    let names: Vec<String> = FUNCS.iter().map(|f| format!("`{}`", f.name())).collect();
+    format!("{} and {}", names[..names.len() - 1].join(", "), names[names.len() - 1])
+}
+
+/// A function's argument as a whole number; anything not a number counts as 0.
+fn int_arg(v: Option<&Json>) -> f64 {
+    let n = v.map_or(0.0, to_num);
+    if n.is_finite() { n.trunc() } else { 0.0 }
+}
+
+/// A date and time for `date`, as written or in UTC.
+struct DateTime {
+    year: i64,
+    month: u32,
+    day: u32,
+    hour: u32,
+    minute: u32,
+    second: u32,
+}
+
+impl DateTime {
+    fn from_json(v: &Json) -> Option<DateTime> {
+        match v {
+            Json::Number(n) => DateTime::from_millis(n.as_f64()?),
+            Json::String(s) => DateTime::parse(s),
+            _ => None,
+        }
+    }
+
+    /// `YYYY-MM-DD`, then optionally `T` or a space and `HH:mm` or `HH:mm:ss`; anything
+    /// after (fractions of a second, a zone) is ignored.
+    fn parse(s: &str) -> Option<DateTime> {
+        let b = s.as_bytes();
+        let digits = |from: usize, n: usize| -> Option<u32> {
+            let part = b.get(from..from + n)?;
+            part.iter().all(u8::is_ascii_digit).then(|| part.iter().fold(0, |acc, d| acc * 10 + u32::from(d - b'0')))
+        };
+        let sep = |at: usize, c: u8| b.get(at) == Some(&c);
+        if !(sep(4, b'-') && sep(7, b'-')) {
+            return None;
+        }
+        let (year, month, day) = (digits(0, 4)?, digits(5, 2)?, digits(8, 2)?);
+        let (mut hour, mut minute, mut second) = (0, 0, 0);
+        if (sep(10, b'T') || sep(10, b' ')) && sep(13, b':') {
+            if let (Some(h), Some(m)) = (digits(11, 2), digits(14, 2)) {
+                (hour, minute) = (h, m);
+                if sep(16, b':') {
+                    second = digits(17, 2)?;
+                }
+            }
+        }
+        let d = DateTime { year: i64::from(year), month, day, hour, minute, second };
+        let valid = (1..=12).contains(&month)
+            && (1..=days_in_month(d.year, month)).contains(&day)
+            && hour < 24
+            && minute < 60
+            && second < 60;
+        valid.then_some(d)
+    }
+
+    /// Milliseconds since 1970 in UTC, for years 0 to 9999.
+    fn from_millis(ms: f64) -> Option<DateTime> {
+        if !ms.is_finite() {
+            return None;
+        }
+        let secs = (ms / 1000.0).floor() as i64;
+        let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+        // Howard Hinnant's days-to-civil.
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z.rem_euclid(146_097);
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        (0..=9999).contains(&year).then(|| DateTime {
+            year,
+            month,
+            day,
+            hour: (rem / 3600) as u32,
+            minute: (rem % 3600 / 60) as u32,
+            second: (rem % 60) as u32,
+        })
+    }
+
+    fn format(&self, format: &str) -> String {
+        const TOKENS: [&str; 10] = ["YYYY", "YY", "MM", "M", "DD", "D", "HH", "H", "mm", "ss"];
+        let mut out = String::new();
+        let mut rest = format;
+        while let Some(c) = rest.chars().next() {
+            if c == '[' {
+                if let Some(end) = rest.find(']') {
+                    out.push_str(&rest[1..end]);
+                    rest = &rest[end + 1..];
+                    continue;
+                }
+            }
+            let Some(token) = TOKENS.into_iter().find(|t| rest.starts_with(t)) else {
+                out.push(c);
+                rest = &rest[c.len_utf8()..];
+                continue;
+            };
+            out.push_str(&match token {
+                "YYYY" => format!("{:04}", self.year),
+                "YY" => format!("{:02}", self.year % 100),
+                "MM" => format!("{:02}", self.month),
+                "M" => self.month.to_string(),
+                "DD" => format!("{:02}", self.day),
+                "D" => self.day.to_string(),
+                "HH" => format!("{:02}", self.hour),
+                "H" => self.hour.to_string(),
+                "mm" => format!("{:02}", self.minute),
+                _ => format!("{:02}", self.second),
+            });
+            rest = &rest[token.len()..];
+        }
+        out
+    }
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
     }
 }
 
@@ -1002,7 +1211,7 @@ impl Parser {
 
     fn call(&mut self, name: &str, at: usize) -> Result<Expr, ParseError> {
         let f = Func::from_name(name)
-            .ok_or_else(|| ParseError::new(format!("unknown function `{name}`; the functions are `range`, `includes`, `toggle` and `round`"), at))?;
+            .ok_or_else(|| ParseError::new(format!("unknown function `{name}`; the functions are {}", func_list()), at))?;
         self.expect("(")?;
         let mut args = Vec::new();
         if !self.eat(")") {
@@ -1229,6 +1438,50 @@ mod tests {
         assert_eq!(eval("round(1.23456789012345, 20)", data.clone()), json!(1.2345678901), "at most 10 digits");
         assert!(Expr::parse("includes(tags)").is_err());
         let err = Expr::parse("contains(tags, 1)").unwrap_err().to_string();
-        assert!(err.contains("`range`, `includes`, `toggle` and `round`"), "{err}");
+        assert!(err.contains("`range`, `includes`, `toggle`, `round`, `pad`, "), "{err}");
+        assert!(err.contains("`replace` and `date`"), "{err}");
+    }
+
+    #[test]
+    fn text_functions() {
+        let data = json!({ "n": 42, "s": "  Mixed Case  ", "e": "a😀b", "f": 1.5, "nil": null });
+        assert_eq!(eval("pad(n, 5)", data.clone()), json!("00042"));
+        assert_eq!(eval("pad(n, 1)", data.clone()), json!("42"), "longer text is kept");
+        assert_eq!(eval("pad('7', 4, 'ab')", data.clone()), json!("aba7"));
+        assert_eq!(eval("pad('7', 4, '')", data.clone()), json!("7"));
+        assert_eq!(eval("pad(e, 4, '*')", data.clone()), json!("*a😀b"), "counts characters");
+        assert_eq!(eval("pad(1, 1000)", data.clone()).as_str().unwrap().len(), MAX_PAD);
+        assert_eq!(eval("pad(nil, 3)", data.clone()), json!("000"));
+        assert_eq!(eval("upper(s)", data.clone()), json!("  MIXED CASE  "));
+        assert_eq!(eval("lower(trim(s))", data.clone()), json!("mixed case"));
+        assert_eq!(eval("upper('straße')", data.clone()), json!("STRASSE"));
+        assert_eq!(eval("slice('INVOICE', 0, 3)", data.clone()), json!("INV"));
+        assert_eq!(eval("slice('2026', -2)", data.clone()), json!("26"));
+        assert_eq!(eval("slice(e, 1, 2)", data.clone()), json!("😀"));
+        assert_eq!(eval("slice('abc', 2, 1)", data.clone()), json!(""));
+        assert_eq!(eval("slice('abc', -9, 99)", data.clone()), json!("abc"));
+        assert_eq!(eval("replace('a b c', ' ', '-')", data.clone()), json!("a-b-c"));
+        assert_eq!(eval("replace('a.b', '.', '$&')", data.clone()), json!("a$&b"), "not a pattern");
+        assert_eq!(eval("replace('ab', '', 'x')", data.clone()), json!("ab"));
+        assert_eq!(eval("upper(f)", data), json!("1.5"));
+    }
+
+    #[test]
+    fn dates() {
+        let data = json!({ "d": "2026-03-04", "t": "2026-03-04T09:05:07.123+05:30", "ms": 1_772_615_107_000_i64, "huge": 1e20 });
+        assert_eq!(eval("date(d)", data.clone()), json!("2026-03-04"));
+        assert_eq!(eval("date(d, 'DD/MM/YY')", data.clone()), json!("04/03/26"));
+        assert_eq!(eval("date(d, 'D.M.YYYY')", data.clone()), json!("4.3.2026"));
+        assert_eq!(eval("date(t, 'YYYYMMDD-HHmmss')", data.clone()), json!("20260304-090507"), "as written");
+        assert_eq!(eval("date('2026-03-04 18:30', 'H:mm')", data.clone()), json!("18:30"));
+        assert_eq!(eval("date(ms, 'YYYY-MM-DD HH:mm:ss')", data.clone()), json!("2026-03-04 09:05:07"));
+        assert_eq!(eval("date(0, 'YYYY')", data.clone()), json!("1970"));
+        assert_eq!(eval("date(-1, 'YYYY-MM-DD HH:mm:ss')", data.clone()), json!("1969-12-31 23:59:59"));
+        assert_eq!(eval("date(d, '[Day] D [of] M')", data.clone()), json!("Day 4 of 3"));
+        assert_eq!(eval("'INV-' + date(d, 'YYYY') + '-' + pad(7, 4)", data.clone()), json!("INV-2026-0007"));
+        for bad in ["date('2026-02-30')", "date('2025-13-01')", "date('soon')", "date(nil)", "date('2026-3-4')", "date(huge)"] {
+            assert_eq!(eval(bad, data.clone()), Json::Null, "{bad}");
+        }
+        assert_eq!(eval("date('2024-02-29')", data), json!("2024-02-29"));
     }
 }

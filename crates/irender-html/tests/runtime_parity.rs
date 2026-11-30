@@ -12,7 +12,8 @@ fn cases() -> Vec<(&'static str, Json, Json)> {
     let state = json!({
         "n": 3, "neg": -2, "f": 0.1, "s": "abc", "empty": "", "t": true, "no": false, "nil": null,
         "list": [1, "two", { "three": 3 }], "obj": { "a": { "b": [10, 20] }, "k-ey": "dash" }, "emoji": "a😀",
-        "num_str": " 42 ", "big": 9007199254740991_i64, "key": "a", "i": 1, "names": { "region": "Region", "a": { "short": "A" } }
+        "num_str": " 42 ", "big": 9007199254740991_i64, "ws": "\u{feff}\u{85}x\u{3000}\n", "day": "2026-03-04",
+        "when": "2026-03-04T09:05:07.123+05:30", "ms": 1_772_615_107_000_i64, "huge": 1e20, "key": "a", "i": 1, "names": { "region": "Region", "a": { "short": "A" } }
     });
     let data = json!({ "price": 1499, "name": "Mug", "rows": [{ "id": 7 }], "dim": "region" });
     let exprs = [
@@ -45,6 +46,21 @@ fn cases() -> Vec<(&'static str, Json, Json)> {
         "{{ toggle(toggle(list, 'two'), 'two') }}",
         "{{ round(f) }}", "{{ round(2.5) }}", "{{ round(-2.5) }}", "{{ round(f, 1) }}", "{{ round(1234.5678, 2) }}", "{{ round(n / 7, 3) }}",
         "{{ round(s) }}", "{{ round(nil, 2) }}", "{{ round(3.14159, 20) }}", "{{ round(3.7, -1) }}", "{{ round(num_str, 1) }}", "{{ round(0.1 + 0.2, 2) }}",
+        "{{ pad(n, 5) }}", "{{ pad(f, 6) }}", "{{ pad(s, 2) }}", "{{ pad('7', 4, 'ab') }}", "{{ pad(emoji, 4, '*') }}", "{{ pad(n, 3, '😀') }}",
+        "{{ pad(nil, 3) }}", "{{ pad(n, 1000) }}", "{{ pad(n, neg) }}", "{{ pad(n, 5, nil) }}", "{{ pad(list, 2) }}", "{{ pad(t, 6) }}",
+        "{{ upper(s) }}", "{{ upper('straße') }}", "{{ lower('ÀB') }}", "{{ lower('ΟΔΟΣ') }}", "{{ upper(n) }}", "{{ upper(nil) }}",
+        "{{ trim(num_str) }}", "{{ trim(ws) }}", "{{ trim(obj) }}",
+        "{{ slice(s, 1) }}", "{{ slice(s, -2) }}", "{{ slice(s, 0, -1) }}", "{{ slice(emoji, 1, 2) }}", "{{ slice(s, 2, 1) }}",
+        "{{ slice(s, -9, 99) }}", "{{ slice(n * 1000, 0, 2) }}", "{{ slice(s, nil, nil) }}", "{{ slice(s, f) }}",
+        "{{ replace('a b c', ' ', '-') }}", "{{ replace('a.b', '.', '$&') }}", "{{ replace(s, '', 'x') }}", "{{ replace('aaa', 'aa', 'b') }}",
+        "{{ replace(n * 11, 3, nil) }}",
+        "{{ date(day) }}", "{{ date(day, 'DD/MM/YY') }}", "{{ date(day, 'D.M.YYYY') }}", "{{ date(when, 'YYYYMMDD-HHmmss') }}",
+        "{{ date('2026-03-04 18:30', 'H:mm') }}", "{{ date(ms, 'YYYY-MM-DD HH:mm:ss') }}", "{{ date(0, 'YYYY') }}", "{{ date(-1, 'HH:mm:ss') }}",
+        "{{ date(-1.5, 'ss') }}", "{{ date(day, '[Day] D [of] M [') }}", "{{ date('2024-02-29') }}", "{{ date('2026-02-30') }}",
+        "{{ date('2025-13-01') }}", "{{ date(s) }}", "{{ date(nil) }}", "{{ date('2026-3-4') }}", "{{ date(huge) }}",
+        "{{ date('2026-03-04T09:05:x') }}", "{{ date('2026-03-04T9:05') }}", "{{ date('0099-01-01', 'YYYY YY') }}", "{{ date(day, nil) }}",
+        "{{ date(-62198755200000) }}", "{{ date(253402300800000) }}", "{{ date('2026-03-04T24:00') }}",
+        "INV-{{ date(day, 'YYYY') }}-{{ pad(n, 4) }}",
         // computed keys
         "{{ obj[key] }}", "{{ obj[key].b[i] }}", "{{ obj[key]['b'][0] }}", "{{ list[i] }}", "{{ list[i + 1].three }}",
         "{{ names[dim] }}", "{{ names[key].short }}", "{{ names[missing] }}", "{{ list[f] }}", "{{ list[neg] }}",

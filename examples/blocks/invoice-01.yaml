@@ -6,6 +6,8 @@
 #   is listed in the summary (which goes to its field) and shows its messages.
 # - The pay link is a `ui-qr-code`, the reference a `ui-barcode`, both drawn in the page, and
 #   the invoice is signed with `ui-signature`.
+# - The invoice number is made as you type: the client's first three letters, the month it's
+#   issued (`date`) and the sequence padded to four digits (`pad`), e.g. NOR-2611-0048.
 #
 #   cargo run -p irender-cli -- render examples/blocks/invoice-01.yaml --ui-kit --icon-kit -o invoice-01.html
 version: 1
@@ -14,7 +16,7 @@ state:
   errors: {}
   tried: false
   totals: { amount: 0 }
-  number: INV-2048
+  seq: 48
   client: Northwind Studios
   email: accounts@northwind.example
   issued: "2026-11-22"
@@ -47,7 +49,7 @@ root:
               style: { gap: 4px }
               children:
                 - { type: ui-heading, props: { level: 2, text: "Invoice" } }
-                - { type: ui-text, props: { variant: muted, text: "{{ number }} · {{ client }}" } }
+                - { type: ui-text, props: { variant: muted, text: "{{ upper(slice(trim(client), 0, 3)) }}-{{ date(issued, 'YYMM') }}-{{ pad(seq, 4) }} · {{ client }}" } }
             - type: element
               style: { display: flex, gap: 8px }
               children:
@@ -110,12 +112,12 @@ root:
                         - type: element
                           style: { display: flex, flex-wrap: wrap, gap: 24px, align-items: center }
                           children:
-                            - { type: ui-qr-code, props: { value: "https://pay.example/{{ number }}", size: 144, label: Pay this invoice, logoText: NW, logoBackground: "#111827", logoColor: "#ffffff" } }
+                            - { type: ui-qr-code, props: { value: "https://pay.example/{{ upper(slice(trim(client), 0, 3)) }}-{{ date(issued, 'YYMM') }}-{{ pad(seq, 4) }}", size: 144, label: Pay this invoice, logoText: NW, logoBackground: "#111827", logoColor: "#ffffff" } }
                             - type: stack
                               style: { gap: 8px }
                               children:
                                 - { type: ui-text, props: { variant: muted, text: "Scan to pay, or quote the reference." } }
-                                - { type: ui-barcode, props: { value: "{{ number }}", height: 48 } }
+                                - { type: ui-barcode, props: { value: "{{ upper(slice(trim(client), 0, 3)) }}-{{ date(issued, 'YYMM') }}-{{ pad(seq, 4) }}", height: 48 } }
                 - type: ui-card
                   props: { title: Summary }
                   children:

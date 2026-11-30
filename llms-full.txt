@@ -56,7 +56,7 @@ Prefer ui-kit components over hand-styled `element`s whenever a kit is in use. T
 Any string may contain `{{ … }}`.
 
 - **Grammar:** paths (`user.name`, `items[0]`, `row['first-name']`, `cart.length`), string, number, boolean and `null` literals, arithmetic `+ - * / %`, comparisons `== != < <= > >=`, `&& || !`, `a ? b : c` and parentheses.
-- **Functions:** only `range(n)` / `range(start, end)`, `includes(list, value)` and `toggle(list, value)`. There are no others: no `map`, `filter`, `join`, `toUpperCase`, `Math.*`, template literals or arrow functions.
+- **Functions:** only `range(n)` / `range(start, end)`, `includes(list, value)`, `toggle(list, value)`, `round(x, digits)`, and for text `pad(x, width, fill)` (`pad(42, 5)` is `00042`, `fill` defaults to `0`), `upper(s)`, `lower(s)`, `trim(s)`, `slice(s, start, end)` (negative counts from the end), `replace(s, find, with)` (literal, every one) and `date(d, format)` (`d` is `YYYY-MM-DD[THH:mm[:ss]]` text, taken as written, or epoch ms in UTC; tokens `YYYY YY MM M DD D HH H mm ss`, `[text]` kept; not a date gives `null`). There are no others: no `map`, `filter`, `join`, `toUpperCase`, `Math.*`, `now`, template literals or arrow functions. A code like `INV-2026-0042` is `"{{ 'INV-' + date(day, 'YYYY') + '-' + pad(seq, 4) }}"`.
 - **No array or object literals inside `{{ }}`:** write the structure in YAML or JSON instead, with expressions in its leaves: `value: { title: Saved, description: "Hi {{ name }}", tags: ["{{ tag }}"] }`. An action's object or list is filled in when the action runs.
 - **Paths only:** `.field` and `[i]` follow paths, not call results (`range(n).length` is invalid).
 - **Live or server-side:** a path whose first name is a `state` key updates live in the browser. Any other path is filled from server `data` at render time. Inside a `list`, `item` and `index` (or the `as` / `index` names) are in scope.
@@ -2846,13 +2846,15 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
 - **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again.
-- **Expressions** (`{{ … }}`) support paths, literals, arithmetic, comparisons, `&& || !`, `?:` and the functions `range`, `includes`, `toggle` and `round`. An expression that references `state` updates live in the browser. Any other path is filled in from server `data` at render time.
+- **Expressions** (`{{ … }}`) support paths, literals, arithmetic, comparisons, `&& || !`, `?:` and the built-in functions (below). An expression that references `state` updates live in the browser. Any other path is filled in from server `data` at render time.
   - Paths: `user.name`, `rows[0].id`, `obj['first-name']`, and computed keys, such as `names[dim]` (the field `dim` names) or `rows[i + 1]`. A key that's neither a string nor a whole number from 0 gives `null`.
   - `range(n)` is the list `[0, 1, …, n - 1]`, and `range(start, end)` runs from `start` to `end - 1`, for a `list` that repeats something a number of times: `"items": "{{ range(stars) }}"`.
   - Arguments are truncated to whole numbers, and anything that isn't a number counts as 0.
   - At most 1000 items.
   - `includes(list, value)` says whether the list has the value (compared as `==`), and `toggle(list, value)` is the list without it if it has it, or with it added at the end. Together they keep a set of choices in state: a button whose `aria-pressed` is `"{{ includes(tags, 'rust') }}"` and whose click sets `tags` to `"{{ toggle(tags, 'rust') }}"`. Anything not a list counts as empty.
   - `round(x)` rounds to a whole number and `round(x, digits)` to that many decimals (0 to 10), halves away from zero: `{{ round(oee, 1) }}`. Anything not a number counts as 0.
+  - Text: `pad(x, width)` puts zeros before `x` until it's `width` characters long (at most 100), and `pad(x, width, fill)` uses `fill`: `pad(42, 5)` is `00042`. `upper(s)`, `lower(s)` and `trim(s)` change case and take off spaces at the ends. `slice(s, start, end)` is the characters from `start` up to `end` (left out: to the end), a negative one counting from the end: `slice(name, 0, 3)`, `slice(year, -2)`. `replace(s, find, with)` replaces every `find`, as written (not a pattern). Anything that isn't text is used in its text form (`upper(42)` is `"42"`), and lengths are in characters, so an emoji counts as one.
+  - `date(d, format)` writes a date: `{{ date(due, 'DD/MM/YYYY') }}`. `d` is `YYYY-MM-DD` text, with an optional time (`2026-03-04T09:05` or `…:07`; fractions and a zone after it are ignored), or milliseconds since 1970 (read in UTC). Text is taken as written, never moved to the browser's time zone, so the server and the browser give the same answer. The tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]` is kept as it is (`'[Week of] D/M'`), and anything else is copied. The default format is `YYYY-MM-DD`. Anything that isn't a valid date (`2026-02-30`, `soon`, `null`) gives `null`.
   - These are the only functions. `.field` and `[i]` follow paths only, so `range(n).length` isn't allowed.
   - In `style`, a value from an expression is set on the element itself: `null` (or a value that's dropped as unsafe) leaves the property as if it weren't declared, never taking a parent's value, and `inherit`, `initial`, `unset`, `revert` and `revert-layer` work, under `:hover`, a media query or a nested selector too (a rule for each is compiled there, picked by the element's `data-i-kw`).
 - **Built-in components:** `element`, `text`, `stack`, `button`, `input`, `select`, `textarea`, `list` and `if`. Run `irender components` for their props. `include` and `else` are handled by the resolver; see below.
@@ -2948,6 +2950,31 @@ irender app app.yaml --dir site
 - **Radios:** a bound radio needs a `value`. It is checked when the state equals that value, and choosing it writes the value. Radios bound to the same key share `name` automatically, so the browser keeps one checked.
 - **Checkboxes:** a bound checkbox stores `true` / `false`.
 - **Types:** the DOM holds option and radio values as text. If a key starts out as a number, choosing a radio or option keeps it a number, as a `number` input does. Otherwise it becomes a string.
+
+### Generated values
+
+A field whose value is made from others, such as a code like `INV-2026-0042` or a slug, is a `set_state` with an expression. Run it on `change` of the fields it's made from, or on `mount`:
+
+```yaml
+state: { region: north, seq: 42, day: "2026-03-04", code: "" }
+# on the region's select, the sequence's input and the date's input:
+on:
+  change: { action: set_state, key: code, value: "{{ upper(slice(region, 0, 3)) + '-' + date(day, 'YYYY') + '-' + pad(seq, 4) }}" }
+# NOR-2026-0042
+```
+
+To show it without storing it, put the expression in the text itself: `"{{ 'INV-' + pad(seq, 4) }}"` updates as `seq` changes.
+
+When part of it comes from the server, such as the next number in a sequence, fetch it with `submit` and `into`, then build the value from the answer. `submit` finishes before the next action runs:
+
+```yaml
+on:
+  change:
+    - { action: submit, endpoint: /api/next-number, method: GET, body: { region: "{{ region }}" }, into: next }
+    - { action: set_state, key: code, value: "{{ next.number ? upper(region) + '-' + pad(next.number, 5) : '' }}" }
+```
+
+A failed request still stores its answer in `next`, so test for the field you need, as above. A number that must be unique (an invoice number) is only a preview in the browser: two people can open the form at once. Have the server take or confirm the number when the form is saved, and show what it answers. Where the format itself is the server's business, have it answer the finished value (`{{ next.code }}`).
 
 ## Dynamic content
 
