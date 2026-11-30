@@ -214,6 +214,13 @@ pub struct Engine {
     /// everything into the page. Pages from [`Engine::render_embedded`] always carry
     /// everything.
     pub assets: Option<String>,
+    /// Have the browser runtime record its start on the Performance timeline, for
+    /// DevTools and real-user monitoring (a browser OpenTelemetry SDK's user-timing
+    /// instrumentation): `irender:mount` with `irender:state`, `irender:wire` and
+    /// `irender:update` in it, `irender:behavior:<name>` for each component's script,
+    /// and kits' own, such as `irender:chart:init` once a chart is drawn and
+    /// `irender:twin:ready` once a 3D view has its models. Off by default.
+    pub marks: bool,
     /// Count what each render did, in [`Page::stats`]: nodes as rendered, bytes and
     /// time by component kind, and the page's markup, CSS, script and state bytes.
     /// Off by default; on, it adds a little to each node's render.
@@ -238,6 +245,7 @@ impl Engine {
             parallel_min_items: None,
             fragments: None,
             assets: None,
+            marks: false,
             stats: false,
         }
     }
@@ -377,7 +385,7 @@ impl Engine {
         let labels = (!ir.labels.is_empty() || ir.labels.lang.is_some()).then(|| ir.labels.to_json());
         let dir = ir.labels.dir();
         let mut page =
-            Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, stats: None };
+            Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, marks: self.marks, stats: None };
         if let Some(mut stats) = stats {
             stats.markup_bytes = page.body.len() as u64;
             stats.css_bytes = (page.css.len() + page.linked.as_ref().map_or(0, |l| l.head_css.len())) as u64;
@@ -425,6 +433,9 @@ pub struct Page {
     /// The files the page links, when rendered with [`Engine::assets`]. `css` and
     /// `scripts` then hold only what the page carries itself.
     pub linked: Option<Linked>,
+    /// Whether the runtime records its start on the Performance timeline
+    /// ([`Engine::marks`]).
+    pub marks: bool,
     /// What the render did, when [`Engine::stats`] is on.
     pub stats: Option<RenderStats>,
 }
@@ -482,7 +493,7 @@ impl Page {
         for js in &self.early_scripts {
             s.push_str(&format!("<script>\n{js}</script>\n"));
         }
-        s.push_str(&format!("<div data-i-root{} style=\"display:contents\">{}", self.dir_attr(), self.body));
+        s.push_str(&format!("<div data-i-root{} style=\"display:contents\">{}", self.root_attrs(), self.body));
         if self.interactive {
             s.push_str(&format!(
                 "<script type=\"application/json\" data-i-state>{}</script>",
@@ -522,7 +533,7 @@ impl Page {
                 s.push_str(&format!("<link rel=\"stylesheet\" href=\"{}\">\n", attr(href)));
             }
         }
-        s.push_str(&format!("<style>\n{}</style>\n<div data-i-root{} style=\"display:contents\">{}", self.css, self.dir_attr(), self.body));
+        s.push_str(&format!("<style>\n{}</style>\n<div data-i-root{} style=\"display:contents\">{}", self.css, self.root_attrs(), self.body));
         if self.interactive {
             s.push_str(&format!("<script type=\"application/json\" data-i-state>{}</script>", escape::script_json(&self.state)));
             s.push_str(&self.labels_json());
@@ -532,9 +543,15 @@ impl Page {
         s
     }
 
-    /// ` dir="rtl"` on the root of a right-to-left page.
-    fn dir_attr(&self) -> &'static str {
-        if self.dir == "rtl" { " dir=\"rtl\"" } else { "" }
+    /// The root's own attributes: ` dir="rtl"` on a right-to-left page, and
+    /// `data-i-marks` when the runtime records its timings.
+    fn root_attrs(&self) -> &'static str {
+        match (self.dir == "rtl", self.marks) {
+            (true, true) => " dir=\"rtl\" data-i-marks",
+            (true, false) => " dir=\"rtl\"",
+            (false, true) => " data-i-marks",
+            (false, false) => "",
+        }
     }
 
     /// The labels for the runtime, beside the state.
@@ -552,7 +569,7 @@ impl Page {
              <title>{}</title>\n{}<style>body{{margin:0;background:var(--color-background,var(--color-surface))}}</style>\n\
              </head>\n<body>\n{}</body>\n</html>\n",
             escape::text(self.lang.as_deref().unwrap_or("en")),
-            self.dir_attr(),
+            self.root_attrs(),
             // Under a notch too: an app's bars pad themselves clear of it.
             if self.app.is_some() { ", viewport-fit=cover" } else { "" },
             escape::text(title),

@@ -1887,6 +1887,7 @@
       draw();
       showLoading();
       el.setAttribute("data-ready", "");
+      api.measure?.("chart:init");
     }
 
     async function start() {

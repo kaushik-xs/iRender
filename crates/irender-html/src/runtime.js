@@ -140,6 +140,14 @@
 
   function mount(root) {
     if (root.__irender) return;
+    // Timings for the browser's Performance timeline (`Engine::marks`): measures from
+    // `start` to now, as `irender:…`. Off, `now` is 0 and `measure` does nothing.
+    const timed = root.hasAttribute("data-i-marks") && typeof performance !== "undefined" && !!performance.measure;
+    const now = () => (timed ? performance.now() : 0);
+    const measure = (name, start, detail) => {
+      if (timed) try { performance.measure("irender:" + name, { start, detail }); } catch {}
+    };
+    const t0 = now();
     const stateEl = [...root.children].find((c) => c.matches("script[data-i-state]"));
     let state = stateEl ? JSON.parse(stateEl.textContent) : {};
     const labelsEl = [...root.children].find((c) => c.matches("script[data-i-labels]"));
@@ -171,14 +179,23 @@
     function wire(n) {
       // Component behaviours (see `RenderCx::global_js`), started once per element.
       for (const el of within(n, "[data-i-x]")) {
-        const start = (window.__irenderBehaviors || {})[el.getAttribute("data-i-x")];
+        const name = el.getAttribute("data-i-x"), start = (window.__irenderBehaviors || {})[name];
         if (!start || el.__x) continue;
+        const begun = now(), measured = new Set();
         el.__x = start(el, {
           config: json(el, "data-i-xc", "__xc"),
           get state() { return state; },
           set,
           scope: () => scopeOf(el),
           emit: (name, detail) => emit(el, name, detail),
+          // Measures from the behaviour's start to now as `irender:<what>`, once per
+          // element, when the page asks for timings: `api.measure("chart:init")` once a
+          // chart is drawn.
+          measure: (what) => {
+            if (measured.has(what)) return;
+            measured.add(what);
+            measure(what, begun, { id: el.id || undefined });
+          },
           // Supplies the items of a list the browser rebuilds (an element inside this
           // one), in place of its own `items`, and redraws. Before the first update it
           // only records them.
@@ -192,6 +209,7 @@
             if (root.__irender && entries.length) update();
           },
         }) || {};
+        measure("behavior:" + name, begun, { id: el.id || undefined });
       }
       for (const el of within(n, "[data-i-on]")) {
         for (const [name, actions] of Object.entries(json(el, "data-i-on", "__on"))) {
@@ -471,11 +489,17 @@
       if (!cfg.k) el.__items = tv(cfg.v, env(el));
       else while (el.firstElementChild.nextSibling) el.firstElementChild.nextSibling.remove();
     }
+    const wiring = now();
+    measure("state", t0);
     wire(root);
+    measure("wire", wiring);
 
     // Host apps can read and write state: root.__irender.set("qty", 3)
     root.__irender = { get state() { return state; }, set };
+    const first = now();
     update();
+    measure("update", first);
+    measure("mount", t0);
   }
 
   const init = () => document.querySelectorAll("[data-i-root]").forEach(mount);

@@ -145,6 +145,10 @@ enum Command {
         /// writes the files the page links there, beside --out.
         #[arg(long, value_name = "URL")]
         assets: Option<String>,
+        /// Have the runtime record its start on the browser's Performance timeline
+        /// (`irender:mount`, `irender:behavior:<name>`, `irender:chart:init`, …).
+        #[arg(long)]
+        marks: bool,
     },
     /// Make rendered pages an installable app: writes the manifest, the service worker and
     /// the icons of the document's `app` into a folder that's been rendered into.
@@ -452,12 +456,14 @@ fn run(command: Command) -> Result<(), String> {
             repeat,
             stats,
             assets,
+            marks,
         } => {
             let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key, icons };
             let mut engine = engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?;
             engine.minify = minify;
             engine.parallel_min_items = parallel;
             engine.stats = stats;
+            engine.marks = marks;
             // A base without its slash would run into the file names.
             engine.assets = assets.map(|a| if a.ends_with('/') { a } else { format!("{a}/") });
             let Loaded { ir, parse, resolve } = load(&engine, &file, &kits)?;

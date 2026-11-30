@@ -812,6 +812,7 @@
         busy = false;
         if (!el.hasAttribute("data-ready")) {
           el.setAttribute("data-ready", "");
+          api.measure?.("twin:ready");
           api.emit("ready", { objects: recs.length });
         }
       }

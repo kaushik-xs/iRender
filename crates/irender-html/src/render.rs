@@ -870,6 +870,7 @@ impl<'a> RenderCx<'a> {
     /// ```js
     /// (window.__irenderBehaviors ||= {})["name"] = (el, api) => {
     ///   // api.config, api.state, api.set(key, value), api.emit(event, detail),
+    ///   // api.measure(what) to time the behaviour's start to now (Engine::marks),
     ///   // api.list(listEl, items, offset) to supply a list's items itself
     ///   // api.lists([[listEl, items, offset], ...]) for several lists, with one redraw
     ///   return { update(state) { /* after every state change */ } };

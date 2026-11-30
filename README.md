@@ -27,7 +27,7 @@ See [`examples/`](examples/README.md) for complete pages: galleries for the kits
 | `irender-core` | Document model (serde), expressions, theme tokens, policy, validation → IR. No HTML. |
 | `irender-style` | Compiles style blocks into hashed, deduplicated classes in cascade layers; CSS validation and minification via lightningcss. |
 | `irender-html` | Server-side renderer, component registry, built-ins, browser runtime. No web-framework dependency. |
-| `irender-cli` | `validate`, `render` (with `--timings`, `--repeat`, `--stats`, `--assets`, `--parallel`, `--minify`, `--ui-kit`, `--chart-kit`, `--flow-kit`, `--map-kit`, `--twin-kit`, `--icon-kit`, `--icons`), `app` (a manifest, icons and a service worker), `schema`, `components`, `icons`. |
+| `irender-cli` | `validate`, `render` (with `--timings`, `--repeat`, `--stats`, `--assets`, `--marks`, `--parallel`, `--minify`, `--ui-kit`, `--chart-kit`, `--flow-kit`, `--map-kit`, `--twin-kit`, `--icon-kit`, `--icons`), `app` (a manifest, icons and a service worker), `schema`, `components`, `icons`. |
 | `irender-ui-kit` | Optional, shadcn-style components (`ui-button`, `ui-card`, `ui-alert`, form controls, table, pagination, a sidebar layout, …) and a matching theme. See its [README](crates/irender-ui-kit/README.md). |
 | `irender-chart-kit` | Optional charts drawn by Apache ECharts: `ui-chart` (shorthand for 23 series types including a Gantt chart, or any ECharts option), `ui-sparkline` and `ui-live-data`: filters, grouping and drill-downs in the browser, clicks, zoom, legend and brush as state, live polling, SSE and WebSocket data, themed from the document's tokens. See its [README](crates/irender-chart-kit/README.md). |
 | `irender-icon-kit` | Optional `ui-icon`: original SVG icons, outline and filled, in packs (core, arrows, status, logistics, warehouse, retail, manufacturing, accounting, agriculture, automotive, aviation, banking, construction, education, energy, finance, healthcare, hospitality, hr, insurance, it, legal, marketing, maritime, media, mining, oil-gas, public-sector, robotics, simulation, social, space, sports, telecom) drawn to one standard, a `brands` pack of social and sign-in logo marks, plus your own packs from SVG files, sanitized on load. See its [README](crates/irender-icon-kit/README.md). |
@@ -366,6 +366,18 @@ Each kind's own bytes add up to the page's markup. With `assets`, `linked_bytes`
 | `irender.render.css` | debug | the stylesheet |
 | `irender.render.minify` | debug | with `minify` |
 | `irender.render.node` | trace | `kind`, `path` (`root.children[1]`), one per node rendered |
+
+**Browser timings.** With `marks` on (`--marks`), the runtime records its start on the browser's Performance timeline, where DevTools shows it and a browser OpenTelemetry SDK's user-timing instrumentation sends it with no further code:
+
+| measure | from, to |
+|---|---|
+| `irender:mount` | a root's start, until its first update is done |
+| `irender:state`, `irender:wire`, `irender:update` | in it: reading the state, starting the components' scripts and bindings, the first update |
+| `irender:behavior:<name>` | one component's script starting (`detail.id` is the element's `id`) |
+| `irender:chart:init` | a chart's script starting, until the chart is drawn (ECharts loaded included) |
+| `irender:twin:ready` | a 3D view's script starting, until its models are in |
+
+A component's own script can add one with `api.measure("<what>")`, measured from its start, once per element. Off, the runtime measures nothing. On dashboard-01 in Chrome (2026-11-30): `irender:mount` 9 ms, each of its 41 scripts under 2 ms, the chart drawn after 149 ms.
 
 A page has hundreds of nodes, so keep `irender.render.node` for looking into one page (`irender_html=trace`) and use `stats` for every request. With no subscriber interested, a span is one check of a static: dashboard-01 renders in the same time with the feature on as off (about 11.5 ms either way, 2026-11-29).
 

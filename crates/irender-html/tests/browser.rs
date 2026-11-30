@@ -459,6 +459,60 @@ window.addEventListener("load", () => {
     assert_eq!(result.lines().collect::<Vec<_>>(), ["start 1 n=0", "clicks n=4 4", "inserted 1 n=4", "both n=5 n=5 starts 11"], "\n{result}");
 }
 
+/// `Engine::marks` has the runtime measure its start, and behaviours their own, on the
+/// Performance timeline; without it, nothing is measured.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn timing_marks_in_chrome() {
+    use irender_core::{ComponentInfo, Node};
+    use irender_html::{Component, RenderCx, RenderError};
+    use serde_json::json;
+
+    struct Ready;
+    impl Component for Ready {
+        fn name(&self) -> &'static str {
+            "ready"
+        }
+        fn info(&self) -> ComponentInfo {
+            ComponentInfo { doc: "", props: &[], parts: &[], children: false, open_props: false }
+        }
+        fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
+            cx.global_js("ready", r#"(window.__irenderBehaviors ||= {}).ready = (el, api) => {
+  setTimeout(() => { api.measure("ready:done"); api.measure("ready:done"); }, 20);
+};"#);
+            let mut el = cx.element("span", node);
+            el.behavior("ready", json!({}));
+            cx.open(&el, node)?;
+            cx.close("span");
+            Ok(())
+        }
+    }
+
+    let doc = json!({ "version": 1, "state": { "n": 0 }, "root": { "type": "element", "children": [{ "type": "ready", "attrs": { "id": "r" } }] } });
+    let driver = r#"<script>
+window.addEventListener("load", () => setTimeout(() => {
+  const m = performance.getEntriesByType("measure").filter((e) => e.name.startsWith("irender:"));
+  const pre = document.createElement("pre"); pre.id = "result";
+  pre.textContent = m.map((e) => e.name + (e.detail?.id ? " #" + e.detail.id : "") + (e.duration >= 0 ? "" : " negative")).sort().join("\n") || "none";
+  document.body.append(pre);
+}, 100));
+</script>"#;
+    let page = |marks: bool| {
+        let mut engine = Engine { marks, ..Engine::new() };
+        engine.registry.register(Ready);
+        let ir = engine.load(&doc.to_string(), Format::Json).unwrap();
+        engine.render(&ir, &json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"))
+    };
+    let Some(on) = drive("marks-on", &page(true)) else { return };
+    assert_eq!(
+        on.lines().collect::<Vec<_>>(),
+        ["irender:behavior:ready #r", "irender:mount", "irender:ready:done #r", "irender:state", "irender:update", "irender:wire"],
+        "\n{on}"
+    );
+    let Some(off) = drive("marks-off", &page(false)) else { return };
+    assert_eq!(off, "none");
+}
+
 /// A CSS-wide keyword in a dynamic style under a condition (`:hover`, a media query, a
 /// nested selector) reaches the property, from the server and as state changes.
 #[test]
