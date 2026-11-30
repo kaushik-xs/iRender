@@ -11,8 +11,8 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::Value as Json;
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("record.js");
-const SCAN: &str = include_str!("scan.js");
+pub(crate) const SCRIPT: &str = include_str!("record.js");
+pub(crate) const SCAN: &str = include_str!("scan.js");
 
 fn scripts(cx: &mut RenderCx<'_>) {
     widget::device_kit(cx);
@@ -36,7 +36,9 @@ static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("@media (prefers-reduced-motion: reduce)", pairs(&[]).nest("& [data-rc-dot], & [data-listening]::after", pairs(&[("animation", "none !important")])))
 });
 
-const BLINK: &str = "@keyframes ui-blink { 50% { opacity: 0.3; } }";
+/// The word being read aloud.
+pub(crate) const READING: &str = "::highlight(ui-reading) { background-color: color-mix(in srgb, var(--color-primary) 25%, transparent); }";
+pub(crate) const BLINK: &str = "@keyframes ui-blink { 50% { opacity: 0.3; } }";
 
 /// A component the panel's script draws.
 fn panel(cx: &mut RenderCx<'_>, node: &Node, name: &'static str, config: serde_json::Map<String, Json>, label: &str) -> Result<(), RenderError> {
@@ -181,7 +183,7 @@ impl Component for ReadAloud {
         }
         let mut config = widget::config(cx, node, &["text", "lang", "voice", "label"], &["target", "rate"], &["bindState"])?;
         widget::flags(cx, node, &mut config, &[("controls", false)]);
-        cx.global_css("ui-reading", "::highlight(ui-reading) { background-color: color-mix(in srgb, var(--color-primary) 25%, transparent); }");
+        cx.global_css("ui-reading", READING);
         panel(cx, node, "ui-read-aloud", config, "Read aloud")
     }
 }

@@ -216,6 +216,14 @@ pub struct RenderCx<'a> {
     stats: Option<Box<Collector>>,
 }
 
+pub(crate) struct Finished<'a> {
+    pub body: String,
+    pub styles: StyleCompiler<'a>,
+    pub interactive: bool,
+    pub scripts: IndexMap<&'static str, &'static str>,
+    pub early: IndexMap<&'static str, &'static str>,
+}
+
 impl<'a> RenderCx<'a> {
     pub(crate) fn new(
         registry: &'a Registry,
@@ -261,12 +269,16 @@ impl<'a> RenderCx<'a> {
         self.stats.take().map(|c| c.stats)
     }
 
-    /// The output: markup, stylesheet (with the theme's variables when `theme`),
-    /// whether it's interactive, and its scripts.
-    pub(crate) fn finish(self, theme: bool) -> (String, String, bool, Vec<&'static str>, Vec<&'static str>) {
-        let (scripts, early) = (self.scripts.into_values().collect(), self.early.into_values().collect());
-        let css = if theme { self.styles.css() } else { self.styles.rules_css() };
-        (self.out, css, self.interactive, scripts, early)
+    /// The output: markup, styles, whether it's interactive, its scripts by name and
+    /// its early scripts.
+    pub(crate) fn finish(self) -> Finished<'a> {
+        Finished {
+            body: self.out,
+            styles: self.styles,
+            interactive: self.interactive,
+            scripts: self.scripts,
+            early: self.early,
+        }
     }
 
     pub fn theme(&self) -> &Theme {

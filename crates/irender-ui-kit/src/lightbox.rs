@@ -14,7 +14,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("lightbox.js");
+pub(crate) const SCRIPT: &str = include_str!("lightbox.js");
 const IMAGE: &str = "ui_image";
 const INDEX: &str = "ui_image_index";
 

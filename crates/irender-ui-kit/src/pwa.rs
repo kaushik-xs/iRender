@@ -12,7 +12,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("pwa.js");
+pub(crate) const SCRIPT: &str = include_str!("pwa.js");
 pub(crate) const OFFLINE: &str = include_str!("offline.js");
 const WORKER: &str = include_str!("worker.js");
 
@@ -150,7 +150,7 @@ static INDICATOR: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("@media (prefers-reduced-motion: reduce)", pairs(&[]).nest("& i", pairs(&[("animation", "none !important")])))
 });
 
-const BLINK: &str = "@keyframes ui-blink { 50% { opacity: 0.3; } }";
+pub(crate) const BLINK: &str = "@keyframes ui-blink { 50% { opacity: 0.3; } }";
 
 impl Component for OfflineIndicator {
     fn name(&self) -> &'static str {

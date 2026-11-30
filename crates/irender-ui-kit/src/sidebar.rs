@@ -28,7 +28,7 @@ const PHONE: &str = "@media (max-width: 767px)";
 /// A layout whose sidebar can close, so it becomes a sheet on a phone.
 const CLOSES: &str = "[data-collapsible]:not([data-collapsible=none])";
 
-const SCRIPT: &str = include_str!("sidebar.js");
+pub(crate) const SCRIPT: &str = include_str!("sidebar.js");
 
 /// `block` under `key`, for nesting in a media query.
 fn wide(key: impl Into<String>, block: StyleBlock) -> StyleBlock {

@@ -10,7 +10,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Map, Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("devtools.js");
+pub(crate) const SCRIPT: &str = include_str!("devtools.js");
 const FONT: &str = "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)";
 
 fn frame() -> StyleBlock {

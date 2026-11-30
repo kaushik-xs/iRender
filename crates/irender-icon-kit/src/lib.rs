@@ -472,8 +472,12 @@ pub fn register(registry: &mut Registry) {
 
 /// Adds `ui-icon` drawing from `kit`'s packs.
 pub fn register_with(registry: &mut Registry, kit: IconKit) {
+    declare_assets(registry);
     registry.register(UiIcon { kit });
 }
+
+/// Hides the icons a `names` icon isn't showing.
+const NAMES_CSS: &str = "[data-icon-off]{display:none}";
 
 const VARIANTS: &[&str] = &["outline", "filled"];
 
@@ -575,7 +579,7 @@ impl UiIcon {
             .iter()
             .map(|n| self.kit.find(n, variant).map(|(_, i)| (n, i)).map_err(|e| RenderError::new(node, e.0)))
             .collect::<Result<Vec<_>, _>>()?;
-        cx.global_css("ui-icon-names", "[data-icon-off]{display:none}");
+        cx.global_css("ui-icon-names", NAMES_CSS);
 
         let mut sizing = StyleBlock::from_pairs(&[
             ("display", "inline-flex"),
@@ -632,4 +636,10 @@ fn text_expr(v: &Val) -> Expr {
             }),
         },
     }
+}
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.style("ui-icon-names", NAMES_CSS);
 }

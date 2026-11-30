@@ -147,6 +147,7 @@ use serde_json::{Value as Json, json};
 /// Adds every kit component to `registry`, and the script that applies the colour
 /// scheme chosen with `ui-theme-toggle` to every page it renders.
 pub fn register(registry: &mut Registry) {
+    declare_assets(registry);
     registry
         .register(forms::Button)
         .register(camera::Camera)
@@ -374,7 +375,7 @@ pub fn register(registry: &mut Registry) {
 /// own). Also on an element that picks one of them for its part of the page, as an
 /// inherited value isn't worked out again below the body. No specificity, so a
 /// document's styles always win.
-const BODY: &str = ":where(body, [data-theme-font], [data-theme-line-height], [data-theme-letter-spacing]) { font-family: var(--font-body, system-ui, sans-serif); line-height: var(--font-leading); letter-spacing: var(--font-tracking); }";
+pub(crate) const BODY: &str = ":where(body, [data-theme-font], [data-theme-line-height], [data-theme-letter-spacing]) { font-family: var(--font-body, system-ui, sans-serif); line-height: var(--font-leading); letter-spacing: var(--font-tracking); }";
 
 // Colours. Tokens the default theme has are used directly; the others fall back
 // to mixes of text and surface so they follow light and dark mode on their own.
@@ -433,7 +434,7 @@ fn on_colors(name: &str) -> irender_core::StyleBlock {
 }
 
 /// The page's background with text of its own: the same, on `<html>`.
-const ON_PAGE: &str = "html[data-on-background][data-on-background] { --color-text: var(--color-on-background); \
+pub(crate) const ON_PAGE: &str = "html[data-on-background][data-on-background] { --color-text: var(--color-on-background); \
     --color-muted: color-mix(in srgb, var(--color-on-background) 62%, var(--color-background)); \
     --color-border: color-mix(in srgb, var(--color-on-background) 18%, var(--color-background)); \
     --color-accent: color-mix(in srgb, var(--color-on-background) 8%, var(--color-background)); \
@@ -466,7 +467,7 @@ const RING: &str = "var(--color-ring, var(--color-muted))";
 const MONO: &str = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 /// One turn, for spinners; added to the page once by whichever needs it first.
-const SPIN: &str = "@keyframes ui-spin {\n  to { transform: rotate(1turn); }\n}";
+pub(crate) const SPIN: &str = "@keyframes ui-spin {\n  to { transform: rotate(1turn); }\n}";
 
 /// The index of the prop's value in `options`, or 0 (the default) when it's
 /// missing or unknown.
@@ -500,7 +501,7 @@ fn lit(v: impl Into<Json>) -> Val {
 /// chevron, a panel's side) carry `data-flip` and point the other way (`scale` rather
 /// than `transform`, so an icon's own rotation still applies), and `--ui-dir` is -1, for
 /// offsets along the line (`translateX(calc(16px * var(--ui-dir, 1)))`).
-const RTL: &str = ":dir(rtl) { --ui-dir: -1; }\nsvg[data-flip]:dir(rtl) { scale: -1 1; }";
+pub(crate) const RTL: &str = ":dir(rtl) { --ui-dir: -1; }\nsvg[data-flip]:dir(rtl) { scale: -1 1; }";
 
 /// Dragging by touch, for components that drag with the browser's drag and drop
 /// (`window.__irenderTouchDrag`). Added before the component's own script.
@@ -855,4 +856,113 @@ fn icon(cx: &mut RenderCx<'_>, node: &Node, value: &Val, size: u32) -> Result<()
     cx.open(&span, node)?;
     cx.close("span");
     Ok(())
+}
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.script("ui-agent", agent::SCRIPT);
+    registry.script("ui-approval", approval::SCRIPT);
+    registry.script("ui-zones", include_str!("zones.js"));
+    registry.script("ui-calendar", calendar::SCRIPT);
+    registry.script("ui-camera", camera::SCRIPT);
+    registry.script("ui-carousel", carousel::SCRIPT);
+    registry.script("ui-message-html", chat::HTML_SCRIPT);
+    registry.script("ui-message-actions", chat::ACTIONS_SCRIPT);
+    registry.script("ui-conversation", chat::CONVERSATION_SCRIPT);
+    registry.script("ui-chat-input", chat::INPUT_SCRIPT);
+    registry.script("ui-code", code::SCRIPT);
+    registry.script("ui-codes", codes::SCRIPT);
+    registry.script("ui-color-picker", color::SCRIPT);
+    registry.script("ui-combobox", combobox::SCRIPT);
+    registry.script("ui-command", command::SCRIPT);
+    registry.script("ui-mentions", comments::MENTIONS);
+    registry.script("ui-comments", comments::SCRIPT);
+    registry.script("ui-compare-slider", compare::SCRIPT);
+    registry.script("ui-countdown", countdown::SCRIPT);
+    registry.script("ui-dashboard-grid", dashboard_grid::SCRIPT);
+    registry.script("ui-data", data_source::SCRIPT);
+    registry.script("ui-table-edit", data_table::EDIT_SCRIPT);
+    registry.script("ui-data-table", data_table::SCRIPT);
+    registry.script("ui-devtools", devtools::SCRIPT);
+    registry.script("ui-tabs", disclosure::TABS_SCRIPT);
+    registry.script("ui-theme-toggle", disclosure::THEME_TOGGLE_SCRIPT);
+    registry.script("ui-theme-option", disclosure::THEME_OPTION_SCRIPT);
+    registry.script("ui-theme-colors", disclosure::THEME_COLORS_SCRIPT);
+    registry.script("ui-alert", display::ALERT_SCRIPT);
+    registry.script("ui-event-calendar", events::SCRIPT);
+    registry.script("ui-toaster", feedback::SCRIPT);
+    registry.script("ui-file-browser", file_browser::SCRIPT);
+    registry.script("ui-filters", filters::SCRIPT);
+    registry.script("ui-form", form::SCRIPT);
+    registry.script("ui-form-builder", form_builder::SCRIPT);
+    registry.script("ui-form-section", form_layout::SECTION_SCRIPT);
+    registry.script("ui-iframe", include_str!("frame.js"));
+    registry.script("ui-gauge", gauge::SCRIPT);
+    registry.script("ui-geo", geo::SCRIPT);
+    registry.script("ui-field-map", geo::MAP);
+    registry.script("ui-guide", guide::SCRIPT);
+    registry.script("ui-hardware", hardware::SCRIPT);
+    registry.script("ui-import", import::SCRIPT);
+    registry.script("ui-inputs", inputs::SCRIPT);
+    registry.script("ui-kanban", kanban::SCRIPT);
+    registry.script("ui-touch-drag", include_str!("touch_drag.js"));
+    registry.script("ui-anchors", include_str!("anchors.js"));
+    registry.script("ui-cells", include_str!("cells.js"));
+    registry.script("ui-sheets", include_str!("sheets.js"));
+    registry.script("ui-panzoom", include_str!("panzoom.js"));
+    registry.script("ui-lightbox", lightbox::SCRIPT);
+    registry.script("ui-media", media::SCRIPT);
+    registry.script("ui-plan-layouts", include_str!("plan_layouts.js"));
+    registry.script("ui-dropdown-menu", overlay::MENU_SCRIPT);
+    registry.script("ui-menubar", menus::MENUBAR_SCRIPT);
+    registry.script("ui-navigation-menu", menus::NAVIGATION_SCRIPT);
+    registry.script("ui-mindmap", mindmap::SCRIPT);
+    registry.script("ui-pagination", navigation::SCRIPT);
+    registry.script("ui-notifications", notifications::SCRIPT);
+    registry.script("ui-number-input", number::SCRIPT);
+    registry.script("ui-input-otp", otp::SCRIPT);
+    registry.script("ui-drawer", overlay::DRAWER_SCRIPT);
+    registry.script("ui-context-menu", overlay::CONTEXT_SCRIPT);
+    registry.script("ui-pickers", pickers::SCRIPT);
+    registry.script("ui-pivot", pivot::SCRIPT);
+    registry.script("ui-presence", presence::SCRIPT);
+    registry.script("ui-offline", pwa::OFFLINE);
+    registry.script("ui-pwa", pwa::SCRIPT);
+    registry.script("ui-rail-layout", rail::SCRIPT);
+    registry.script("ui-rating", rating::RATING_SCRIPT);
+    registry.script("ui-password-checklist", rating::PASSWORD_SCRIPT);
+    registry.script("ui-record", record::SCRIPT);
+    registry.script("ui-scan", record::SCAN);
+    registry.script("ui-repeater", repeater::SCRIPT);
+    registry.script("ui-resizable", resizable::SCRIPT);
+    registry.script("ui-scheduler", scheduler::SCRIPT);
+    registry.script("ui-scroll-spy", scroll_spy::SCRIPT);
+    registry.script("ui-share", share::SCRIPT);
+    registry.script("ui-sidebar", sidebar::SCRIPT);
+    registry.script("ui-sortable-list", sortable::SCRIPT);
+    registry.script("ui-stat", stat::SCRIPT);
+    registry.script("ui-timeline", status::TIMELINE_SCRIPT);
+    registry.script("ui-tree", tree::SCRIPT);
+    registry.script("ui-file-upload", upload::SCRIPT);
+    registry.script("ui-virtual-list", virtual_list::SCRIPT);
+    registry.script("ui-whiteboard", whiteboard::SCRIPT);
+    registry.script("ui-kit", include_str!("kit.js"));
+    registry.script("ui-device", include_str!("device.js"));
+    registry.style("ui-agent-busy", agent::BUSY);
+    registry.style("ui-spin", SPIN);
+    registry.style("ui-typing", chat::BOUNCE);
+    registry.style("ui-command-match", command::MATCH_CSS);
+    registry.style("ui-mentions", comments::LIST_CSS);
+    registry.style("ui-pulse", display::PULSE);
+    registry.style("ui-toast-in", feedback::TOAST_IN);
+    registry.style("ui-save-bar", form::BAR_IN);
+    registry.style("ui-illustration-motion", illustration::KEYFRAMES);
+    registry.style("ui-body", BODY);
+    registry.style("ui-on-background", ON_PAGE);
+    registry.style("ui-rtl", RTL);
+    registry.style("ui-otp-caret", otp::CARET);
+    registry.style("ui-blink", pwa::BLINK);
+    registry.style("ui-reading", record::READING);
+    registry.style("ui-shake", share::SHAKE);
 }

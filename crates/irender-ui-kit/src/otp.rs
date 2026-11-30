@@ -12,7 +12,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("otp.js");
+pub(crate) const SCRIPT: &str = include_str!("otp.js");
 
 pub(crate) const PATTERNS: &[&str] = &["digits", "letters", "alphanumeric"];
 
@@ -118,7 +118,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-otp-slot] [data-otp-dot]", pairs(&[("width", "8px"), ("height", "8px"), ("border-radius", "50%"), ("background", PRIMARY)]))
 });
 
-const CARET: &str = "@keyframes ui-otp-caret {\n  50% { opacity: 0; }\n}\n@media (prefers-reduced-motion: reduce) {\n  [data-otp-slot]::after { animation: none !important; }\n}";
+pub(crate) const CARET: &str = "@keyframes ui-otp-caret {\n  50% { opacity: 0; }\n}\n@media (prefers-reduced-motion: reduce) {\n  [data-otp-slot]::after { animation: none !important; }\n}";
 
 impl Component for InputOtp {
     fn name(&self) -> &'static str {

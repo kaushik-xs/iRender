@@ -10,7 +10,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("media.js");
+pub(crate) const SCRIPT: &str = include_str!("media.js");
 const PANZOOM: &str = include_str!("panzoom.js");
 
 fn scripts(cx: &mut RenderCx<'_>) {

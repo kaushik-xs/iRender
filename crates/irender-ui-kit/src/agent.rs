@@ -11,7 +11,7 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::{Map, Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("agent.js");
+pub(crate) const SCRIPT: &str = include_str!("agent.js");
 const FONT: &str = "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)";
 
 fn mount(cx: &mut RenderCx<'_>, node: &Node, style: &'static StyleBlock, extra: StyleBlock, name: &'static str, config: Map<String, Json>, label: String) -> Result<(), RenderError> {
@@ -65,7 +65,7 @@ static ATTACH: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("@media (prefers-reduced-motion: reduce)", pairs(&[]).nest("& [data-bar][data-busy]", pairs(&[("animation", "none"), ("width", "100%"), ("opacity", "0.5")])))
 });
 
-const BUSY: &str = "@keyframes ui-agent-busy {\n  from { inset-inline-start: -40%; }\n  to { inset-inline-start: 100%; }\n}";
+pub(crate) const BUSY: &str = "@keyframes ui-agent-busy {\n  from { inset-inline-start: -40%; }\n  to { inset-inline-start: 100%; }\n}";
 
 impl Component for Attachment {
     fn name(&self) -> &'static str {

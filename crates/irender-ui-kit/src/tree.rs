@@ -12,7 +12,7 @@ use serde_json::{Value as Json, json};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("tree.js");
+pub(crate) const SCRIPT: &str = include_str!("tree.js");
 
 pub struct Tree;
 

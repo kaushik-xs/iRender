@@ -17,8 +17,8 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const MENUBAR_SCRIPT: &str = include_str!("menubar.js");
-const NAVIGATION_SCRIPT: &str = include_str!("navigation_menu.js");
+pub(crate) const MENUBAR_SCRIPT: &str = include_str!("menubar.js");
+pub(crate) const NAVIGATION_SCRIPT: &str = include_str!("navigation_menu.js");
 
 fn pairs(p: &[(&str, &str)]) -> StyleBlock {
     StyleBlock::from_pairs(p)

@@ -8,7 +8,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("form.js");
+pub(crate) const SCRIPT: &str = include_str!("form.js");
 /// Set inside a form, so its parts know they're in one.
 const IN_FORM: &str = "ui-form";
 
@@ -120,7 +120,7 @@ static BAR: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("@media (prefers-reduced-motion: no-preference)", pairs(&[("animation", "ui-save-bar .18s ease-out")]))
 });
 
-const BAR_IN: &str = "@keyframes ui-save-bar {\n  from { opacity: 0; transform: translateY(8px); }\n}";
+pub(crate) const BAR_IN: &str = "@keyframes ui-save-bar {\n  from { opacity: 0; transform: translateY(8px); }\n}";
 
 const RULES: &[&str] = &["label", "required", "type", "min", "max", "minLength", "maxLength", "pattern", "match", "message", "remote"];
 

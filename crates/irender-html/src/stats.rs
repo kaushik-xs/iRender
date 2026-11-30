@@ -17,12 +17,15 @@ pub struct RenderStats {
     /// [`RenderStats::kinds_by_bytes`] for the heaviest first.
     pub by_kind: IndexMap<String, KindStats>,
     /// The page's parts, as [`Page::fragment`](crate::Page::fragment) writes them:
-    /// the root's markup, the `<style>`, the scripts (the runtime included when the
+    /// the root's markup, the `<style>`s, the scripts (the runtime included when the
     /// page needs it) and the state and labels JSON.
     pub markup_bytes: u64,
     pub css_bytes: u64,
     pub script_bytes: u64,
     pub state_bytes: u64,
+    /// The files the page links instead, with [`Engine::assets`](crate::Engine): a
+    /// browser reads them once for every page.
+    pub linked_bytes: u64,
     /// The whole render, as [`Engine::render`](crate::Engine::render) took it. Zero on
     /// `wasm32-unknown-unknown`, which has no clock.
     pub time: Duration,

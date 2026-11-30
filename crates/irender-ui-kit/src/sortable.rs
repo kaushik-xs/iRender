@@ -15,7 +15,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("sortable.js");
+pub(crate) const SCRIPT: &str = include_str!("sortable.js");
 
 /// The names the item and its place are in scope under, in the children.
 const ITEM: &str = "item";

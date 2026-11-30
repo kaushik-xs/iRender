@@ -12,7 +12,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("command.js");
+pub(crate) const SCRIPT: &str = include_str!("command.js");
 
 /// A magnifying glass for the search box, drawn like the icon kit's outline icons.
 const SEARCH_ICON: &str = r#"<svg data-ui-search-icon width="16" height="16" style="width:calc(16px * var(--size-icon, 1));height:calc(16px * var(--size-icon, 1))" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>"#;
@@ -53,7 +53,7 @@ const DIALOG_PROPS: &[PropDef] = &[
 
 /// The letters that matched what was typed, marked by the behaviour with the CSS Custom
 /// Highlight API (the label's text stays as the runtime wrote it).
-const MATCH_CSS: &str = "::highlight(ui-command-match) {\n  background-color: color-mix(in srgb, var(--color-primary) 16%, transparent);\n  color: inherit;\n}";
+pub(crate) const MATCH_CSS: &str = "::highlight(ui-command-match) {\n  background-color: color-mix(in srgb, var(--color-primary) 16%, transparent);\n  color: inherit;\n}";
 
 /// Styled from the root, like the combobox: the behaviour shows and hides the parts.
 fn palette_style(framed: bool) -> StyleBlock {

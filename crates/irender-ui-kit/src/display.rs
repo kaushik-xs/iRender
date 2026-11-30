@@ -332,7 +332,7 @@ impl Component for CardFooter {
 
 pub struct Alert;
 
-const ALERT_SCRIPT: &str = include_str!("alert.js");
+pub(crate) const ALERT_SCRIPT: &str = include_str!("alert.js");
 const ALERT_VARIANTS: &[&str] = &["default", "info", "success", "warning", "destructive"];
 const ALERT_PROPS: &[PropDef] = &[
     PropDef::new("title", PropKind::Any, "Bold first line"),

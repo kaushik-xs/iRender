@@ -312,7 +312,7 @@ const MOTIONS: &[(&str, &str)] = &[
     ("drift", "2.8s ease-out infinite"),
     ("wobble", "1.4s ease-in-out infinite"),
 ];
-const KEYFRAMES: &str = "@keyframes ill-float {\n  50% { transform: translateY(-5px); }\n}\n\
+pub(crate) const KEYFRAMES: &str = "@keyframes ill-float {\n  50% { transform: translateY(-5px); }\n}\n\
 @keyframes ill-blink {\n  50% { opacity: .35; }\n}\n\
 @keyframes ill-spin {\n  to { transform: rotate(1turn); }\n}\n\
 @keyframes ill-twinkle {\n  50% { opacity: .2; transform: scale(.7); }\n}\n\

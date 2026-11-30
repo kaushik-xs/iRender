@@ -10,8 +10,8 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const RATING_SCRIPT: &str = include_str!("rating.js");
-const PASSWORD_SCRIPT: &str = include_str!("password.js");
+pub(crate) const RATING_SCRIPT: &str = include_str!("rating.js");
+pub(crate) const PASSWORD_SCRIPT: &str = include_str!("password.js");
 
 fn pairs(p: &[(&str, &str)]) -> StyleBlock {
     StyleBlock::from_pairs(p)

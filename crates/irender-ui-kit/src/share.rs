@@ -10,7 +10,7 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("share.js");
+pub(crate) const SCRIPT: &str = include_str!("share.js");
 
 fn scripts(cx: &mut RenderCx<'_>) {
     crate::pwa::offline(cx);
@@ -262,7 +262,7 @@ static LOCK: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-lk-in][data-wrong] [data-lk-dots]", pairs(&[("animation", "ui-shake 0.35s")]))
         .nest("@media (prefers-reduced-motion: reduce)", pairs(&[]).nest("& [data-lk-dots]", pairs(&[("animation", "none !important")])))
 });
-const SHAKE: &str = "@keyframes ui-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }";
+pub(crate) const SHAKE: &str = "@keyframes ui-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }";
 
 impl Component for AppLock {
     fn name(&self) -> &'static str {

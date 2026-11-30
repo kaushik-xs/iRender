@@ -15,7 +15,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("gauge.js");
+pub(crate) const SCRIPT: &str = include_str!("gauge.js");
 
 const PROPS: &[PropDef] = &[
     PropDef::new("value", PropKind::Any, "The figure. Follows state when it uses it, e.g. `{{ line.oee }}`").required(),

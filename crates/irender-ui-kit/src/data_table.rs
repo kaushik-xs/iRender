@@ -23,8 +23,8 @@ use irender_html::{ClientList, Component, Element, RenderCx, RenderError};
 use serde_json::{Map, Value as Json, json};
 use std::{cmp::Ordering, sync::LazyLock};
 
-const SCRIPT: &str = include_str!("data_table.js");
-const EDIT_SCRIPT: &str = include_str!("table_edit.js");
+pub(crate) const SCRIPT: &str = include_str!("data_table.js");
+pub(crate) const EDIT_SCRIPT: &str = include_str!("table_edit.js");
 
 /// The names a row and its position are in scope under inside cell templates.
 const ROW: &str = "row";

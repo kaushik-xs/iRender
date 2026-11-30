@@ -13,7 +13,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("repeater.js");
+pub(crate) const SCRIPT: &str = include_str!("repeater.js");
 const ITEM: &str = "item";
 const INDEX: &str = "index";
 const TYPES: &[&str] = &["text", "multiline", "number", "currency", "date", "time", "email", "tel", "url", "select", "combobox", "checkbox", "computed"];

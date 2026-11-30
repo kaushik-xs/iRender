@@ -350,7 +350,7 @@ const ITEM_PROPS: &[PropDef] = &[
 const FIELDS: &[&str] = &["who", "action", "when", "initials", "avatar", "changes", "comment", "tone", "kind"];
 const ENTRY: &str = "ui_entry";
 const ENTRY_INDEX: &str = "ui_entry_index";
-const TIMELINE_SCRIPT: &str = include_str!("timeline.js");
+pub(crate) const TIMELINE_SCRIPT: &str = include_str!("timeline.js");
 const CHANGE: &str = "ui_change";
 const CHANGE_INDEX: &str = "ui_change_index";
 

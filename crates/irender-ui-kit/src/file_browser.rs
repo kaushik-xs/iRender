@@ -10,7 +10,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("file_browser.js");
+pub(crate) const SCRIPT: &str = include_str!("file_browser.js");
 
 const PROPS: &[PropDef] = &[
     PropDef::new(

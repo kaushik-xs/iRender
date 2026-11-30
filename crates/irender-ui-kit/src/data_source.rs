@@ -11,7 +11,7 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::{Map, Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("data.js");
+pub(crate) const SCRIPT: &str = include_str!("data.js");
 
 /// Adds `data.js` (with `offline.js`, where records are kept on the device), for the
 /// components that fetch or join records.

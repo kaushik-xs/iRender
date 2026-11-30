@@ -11,7 +11,7 @@ use serde_json::{Value as Json, json};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("mindmap.js");
+pub(crate) const SCRIPT: &str = include_str!("mindmap.js");
 
 const PROPS: &[PropDef] = &[
     PropDef::new("bind", PropKind::StateKey, "State key holding the map: the central topic, `{ id, label, icon, image, note, href, children, collapsed, color, links }`, children the same; `icon` is a character or emoji before the label, `image` a picture over it (an address, or `{ src, height }`, 24–200 px), `note` longer text for the topic (edited under the map), `href` a link it opens (⌘/Ctrl+Enter, or its ↗), and the central topic's `links` lines between any two topics, `[{ from, to, label, color }]` (drawn on the map with Alt+L or the toolbar's line button, picked by a click and removed with Delete, labelled under the map)").required(),

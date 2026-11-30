@@ -140,6 +140,11 @@ enum Command {
         /// script and state bytes, and each component kind's count, bytes and time.
         #[arg(long)]
         stats: bool,
+        /// Link the kits' scripts and page-level CSS and the runtime as files under this
+        /// URL instead of writing them into the page. A relative URL (`assets/`) also
+        /// writes the files the page links there, beside --out.
+        #[arg(long, value_name = "URL")]
+        assets: Option<String>,
     },
     /// Make rendered pages an installable app: writes the manifest, the service worker and
     /// the icons of the document's `app` into a folder that's been rendered into.
@@ -369,6 +374,25 @@ fn kb(bytes: usize) -> String {
     format!("{:.1} KB", bytes as f64 / 1024.0)
 }
 
+/// Writes the files `linked` names beside `out`, when `base` is a relative URL.
+fn write_assets(engine: &Engine, base: &str, out: &Path, linked: &irender_html::Linked) -> Result<(), String> {
+    if base.starts_with('/') || base.contains("://") {
+        return Ok(());
+    }
+    let dir = out.parent().unwrap_or(Path::new(".")).join(base);
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for url in linked.styles.iter().chain(&linked.early).chain(&linked.scripts).chain(&linked.runtime) {
+        let file = url.strip_prefix(base).unwrap_or(url);
+        let asset = engine.asset(file).ok_or_else(|| format!("no asset {file}"))?;
+        let path = dir.join(&asset.file);
+        // Named by their content, so one already there is the same.
+        if !path.exists() {
+            fs::write(&path, asset.text()).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// The `--stats` report: the page's parts, then the kinds that wrote the most markup.
 fn print_stats(stats: &irender_html::RenderStats, html: usize) {
     let share = |bytes: u64| format!("{:>10} {:>5.1}%", kb(bytes as usize), bytes as f64 * 100.0 / html.max(1) as f64);
@@ -377,6 +401,9 @@ fn print_stats(stats: &irender_html::RenderStats, html: usize) {
     eprintln!("  css     {}", share(stats.css_bytes));
     eprintln!("  script  {}", share(stats.script_bytes));
     eprintln!("  state   {}", share(stats.state_bytes));
+    if stats.linked_bytes > 0 {
+        eprintln!("  linked  {:>10}  in files, read once", kb(stats.linked_bytes as usize));
+    }
     eprintln!("  {:<24} {:>6} {:>10} {:>10} {:>10}", "kind", "count", "own", "with kids", "own time");
     for (kind, k) in stats.kinds_by_bytes() {
         eprintln!("  {kind:<24} {:>6} {:>10} {:>10} {:>10}", k.count, kb(k.bytes as usize), kb(k.total_bytes as usize), ms(k.time));
@@ -424,12 +451,15 @@ fn run(command: Command) -> Result<(), String> {
             parallel,
             repeat,
             stats,
+            assets,
         } => {
             let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key, icons };
             let mut engine = engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?;
             engine.minify = minify;
             engine.parallel_min_items = parallel;
             engine.stats = stats;
+            // A base without its slash would run into the file names.
+            engine.assets = assets.map(|a| if a.ends_with('/') { a } else { format!("{a}/") });
             let Loaded { ir, parse, resolve } = load(&engine, &file, &kits)?;
             let data = match data {
                 Some(path) => {
@@ -475,6 +505,9 @@ fn run(command: Command) -> Result<(), String> {
             }
             if let Some(stats) = &page.stats {
                 print_stats(stats, html.len());
+            }
+            if let (Some(base), Some(out), Some(linked)) = (&engine.assets, &out, &page.linked) {
+                write_assets(&engine, base, out, linked)?;
             }
             match out {
                 Some(path) => fs::write(&path, html).map_err(|e| format!("{}: {e}", path.display()))?,

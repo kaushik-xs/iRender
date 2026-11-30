@@ -33,12 +33,13 @@ use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
 /// The renderer for the browser (`window.__irenderMarkdown.render`).
-const RENDERER: &str = include_str!("markdown.js");
-const VIEW: &str = include_str!("view.js");
-const EDITOR: &str = include_str!("editor.js");
+pub(crate) const RENDERER: &str = include_str!("markdown.js");
+pub(crate) const VIEW: &str = include_str!("view.js");
+pub(crate) const EDITOR: &str = include_str!("editor.js");
 
 /// Adds `ui-markdown` and `ui-markdown-editor` to `registry`.
 pub fn register(registry: &mut Registry) {
+    declare_assets(registry);
     registry.register(Markdown).register(MarkdownEditor);
 }
 
@@ -630,4 +631,12 @@ impl MarkdownEditor {
         cx.close("div");
         Ok(())
     }
+}
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.script("ui-markdown-renderer", RENDERER);
+    registry.script("ui-markdown", VIEW);
+    registry.script("ui-markdown-editor", EDITOR);
 }

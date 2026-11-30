@@ -13,7 +13,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("calendar.js");
+pub(crate) const SCRIPT: &str = include_str!("calendar.js");
 
 pub(crate) const PICKERS: &[&str] = &["day", "week", "month", "quarter", "year"];
 const WEEKS: &[&str] = &["iso", "local"];

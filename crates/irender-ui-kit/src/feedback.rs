@@ -7,7 +7,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::json;
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("toaster.js");
+pub(crate) const SCRIPT: &str = include_str!("toaster.js");
 
 pub struct Toaster;
 
@@ -30,7 +30,7 @@ static REGION: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("gap", gap!(8)),
     ])
 });
-const TOAST_IN: &str = "@keyframes ui-toast-in {\n  from { opacity: 0; transform: translateY(8px) scale(0.98); }\n}";
+pub(crate) const TOAST_IN: &str = "@keyframes ui-toast-in {\n  from { opacity: 0; transform: translateY(8px) scale(0.98); }\n}";
 
 static TOAST: LazyLock<StyleBlock> = LazyLock::new(|| {
     let mut b = crate::on_background(StyleBlock::from_pairs(&[

@@ -11,8 +11,8 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("geo.js");
-const MAP: &str = include_str!("field_map.js");
+pub(crate) const SCRIPT: &str = include_str!("geo.js");
+pub(crate) const MAP: &str = include_str!("field_map.js");
 const TILES: &str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 fn scripts(cx: &mut RenderCx<'_>) {

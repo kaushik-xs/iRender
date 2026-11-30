@@ -9,7 +9,7 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::json;
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("scroll_spy.js");
+pub(crate) const SCRIPT: &str = include_str!("scroll_spy.js");
 
 pub struct ScrollSpy;
 

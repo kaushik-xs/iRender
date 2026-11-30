@@ -924,6 +924,66 @@ impl Component for Counter {
     }
 }
 
+#[test]
+fn declared_scripts_are_linked_and_others_stay_in_the_page() {
+    let mut engine = Engine { assets: Some("/irender/".into()), ..Engine::new() };
+    engine.registry.register(Counter);
+    let state = json!({ "n": 0, "show": false });
+    // Not declared: the page still carries it.
+    let page = render_with(&engine, behaviour_doc(), state.clone(), json!({})).unwrap();
+    let linked = page.linked.as_ref().unwrap();
+    assert_eq!(page.scripts, vec![COUNTER_JS]);
+    assert!(linked.scripts.is_empty());
+    let runtime = linked.runtime.as_ref().unwrap();
+    assert!(runtime.starts_with("/irender/irender-runtime.") && runtime.ends_with(".js"), "{runtime}");
+    let html = page.fragment();
+    assert!(!html.contains("iRender browser runtime"), "the runtime is a file");
+    let (script, src) = (html.find("__irenderBehaviors").unwrap(), html.find(&format!("<script src=\"{runtime}\">")).unwrap());
+    assert!(script < src, "behaviours register before the runtime starts them");
+
+    // Declared: a file, served by its name.
+    engine.registry.script("counter", COUNTER_JS);
+    let page = render_with(&engine, behaviour_doc(), state, json!({})).unwrap();
+    let linked = page.linked.as_ref().unwrap();
+    assert!(page.scripts.is_empty());
+    let file = linked.scripts[0].strip_prefix("/irender/").unwrap();
+    assert!(file.starts_with("counter.") && file.ends_with(".js"), "{file}");
+    let asset = engine.asset(file).unwrap();
+    assert_eq!((asset.text(), asset.content_type()), (COUNTER_JS, "text/javascript; charset=utf-8"));
+    assert!(engine.asset(runtime.strip_prefix("/irender/").unwrap()).is_some());
+    assert!(engine.all_assets().any(|a| a.file == file));
+    assert!(engine.asset("counter.0000000000000000.js").is_none());
+
+    // The same name with other content isn't the declared file.
+    engine.registry.script("counter", "window.other = 1;");
+    let page = render_with(&engine, behaviour_doc(), json!({ "n": 0, "show": false }), json!({})).unwrap();
+    assert_eq!(page.scripts, vec![COUNTER_JS]);
+}
+
+#[test]
+fn linked_styles_put_back_together_are_the_stylesheet() {
+    let mut engine = Engine::new();
+    engine.registry.global_css("page", "body { margin: 0; }").early_js("early", "window.early = 1;");
+    let doc = json!({ "type": "text", "props": { "value": "x" }, "style": { "color": "red" } });
+    let whole = render_with(&engine, doc.clone(), json!({}), json!({})).unwrap();
+    // Without its slash, the base still has one before the file names.
+    engine.assets = Some("assets".into());
+    let page = render_with(&engine, doc.clone(), json!({}), json!({})).unwrap();
+    let linked = page.linked.as_ref().unwrap();
+    let files: String = linked.styles.iter().map(|u| engine.asset(u.strip_prefix("assets/").unwrap()).unwrap().text().to_string()).collect();
+    assert_eq!(format!("{}{files}{}", linked.head_css, page.css), whole.css);
+    assert_eq!(page.body, whole.body);
+    // The early script is a blocking file in its place, before the content.
+    assert!(page.early_scripts.is_empty() && linked.early.len() == 1);
+    let html = page.fragment();
+    let (early, root) = (html.find(&format!("<script src=\"{}\">", linked.early[0])).unwrap(), html.find("data-i-root").unwrap());
+    assert!(html.find("<link rel=\"stylesheet\" href=\"assets/page.").unwrap() < early && early < root, "{html}");
+
+    // An embedded piece carries everything: its scripts must be in it.
+    let piece = engine.render_embedded(&engine.load(&json!({ "version": 1, "root": doc }).to_string(), Format::Json).unwrap(), &json!({})).unwrap();
+    assert!(piece.linked.is_none() && piece.css.contains("margin: 0"));
+}
+
 pub fn behaviour_doc() -> Json {
     json!({ "type": "element", "children": [
         { "type": "counter", "props": { "step": 2 }, "attrs": { "id": "a" } },

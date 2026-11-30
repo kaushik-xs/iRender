@@ -10,7 +10,7 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::{Map, Value as Json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("hardware.js");
+pub(crate) const SCRIPT: &str = include_str!("hardware.js");
 
 static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
     widget::device(widget::column(gap!(8), "100%"))

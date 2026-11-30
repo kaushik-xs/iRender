@@ -15,6 +15,7 @@
 //! The renderer writes to a `String` and has no web-framework dependency; serve the
 //! output from Axum, Actix, a static file or anything else.
 
+mod assets;
 mod components;
 mod escape;
 mod render;
@@ -22,6 +23,7 @@ mod stats;
 
 pub use components::{Button, ElementComponent, If, Input, List, Select, Stack, Text, Textarea};
 pub use render::{ClientList, Element, RenderCx, RenderError};
+pub use assets::{Asset, AssetContent, Linked};
 pub use stats::{KindStats, RenderStats};
 
 use irender_core::{Catalog, ComponentInfo, Diagnostics, Document, Format, Fragments, Ir, NoFragments, Node, Policy};
@@ -88,6 +90,10 @@ pub struct Registry {
     early: IndexMap<&'static str, &'static str>,
     /// Page-level CSS added to every page, likewise.
     css: IndexMap<&'static str, &'static str>,
+    /// Behaviour scripts and page-level CSS components may add, by name, declared so a
+    /// page can link them (see [`Engine::assets`]).
+    scripts: IndexMap<&'static str, Asset>,
+    styles: IndexMap<&'static str, Asset>,
 }
 
 impl Registry {
@@ -124,6 +130,7 @@ impl Registry {
     pub fn early_js(&mut self, name: &'static str, js: &'static str) -> &mut Self {
         debug_assert!(!js.to_ascii_lowercase().contains("</script"), "script `{name}` contains `</script`");
         self.early.insert(name, js);
+        self.scripts.insert(name, Asset::script(name, js));
         self
     }
 
@@ -136,7 +143,28 @@ impl Registry {
     /// defaults on the page itself, such as the body's font.
     pub fn global_css(&mut self, name: &'static str, css: &'static str) -> &mut Self {
         self.css.insert(name, css);
+        self.style(name, css)
+    }
+
+    /// Declares a behaviour script a component adds with [`RenderCx::global_js`], so
+    /// that with [`Engine::assets`] pages link it as a file and every server of the
+    /// app can serve it, whether or not it has rendered a page with it yet. A script
+    /// added but not declared stays in the page.
+    pub fn script(&mut self, name: &'static str, js: &'static str) -> &mut Self {
+        self.scripts.insert(name, Asset::script(name, js));
         self
+    }
+
+    /// Declares page-level CSS a component adds with [`RenderCx::global_css`], as
+    /// [`Registry::script`] does a script.
+    pub fn style(&mut self, name: &'static str, css: &'static str) -> &mut Self {
+        self.styles.insert(name, Asset::style(name, css));
+        self
+    }
+
+    /// The declared scripts and styles.
+    pub fn assets(&self) -> impl Iterator<Item = &Asset> {
+        self.scripts.values().chain(self.styles.values())
     }
 
     pub(crate) fn global_styles(&self) -> &IndexMap<&'static str, &'static str> {
@@ -179,6 +207,13 @@ pub struct Engine {
     /// [`FragmentDir`](irender_core::FragmentDir) or your own [`Fragments`] that builds
     /// them from an API. Includes are expanded when a document is loaded.
     pub fragments: Option<Arc<dyn Fragments>>,
+    /// Link the declared scripts and page-level CSS (see [`Registry::script`]) and the
+    /// runtime as files under this URL (`/irender/`, or `assets/` beside the page)
+    /// instead of writing them into every page, so a browser reads them once for all
+    /// pages. Serve them with [`Engine::asset`]. `None` (the default) writes
+    /// everything into the page. Pages from [`Engine::render_embedded`] always carry
+    /// everything.
+    pub assets: Option<String>,
     /// Count what each render did, in [`Page::stats`]: nodes as rendered, bytes and
     /// time by component kind, and the page's markup, CSS, script and state bytes.
     /// Off by default; on, it adds a little to each node's render.
@@ -202,6 +237,7 @@ impl Engine {
             #[cfg(feature = "parallel")]
             parallel_min_items: None,
             fragments: None,
+            assets: None,
             stats: false,
         }
     }
@@ -241,6 +277,24 @@ impl Engine {
         Ok(ir)
     }
 
+    /// The file `file` (an [`Asset::file`], the last part of a linked URL), for the
+    /// route that serves [`Engine::assets`]. Its name changes with its content, so it
+    /// can be served with `Cache-Control: public, max-age=31536000, immutable`.
+    pub fn asset(&self, file: &str) -> Option<&Asset> {
+        self.all_assets().find(|a| a.file == file)
+    }
+
+    /// [`Engine::assets`], ending in a `/` so the file names don't run into it.
+    fn assets_base(&self) -> Option<std::borrow::Cow<'_, str>> {
+        self.assets.as_deref().map(|a| if a.is_empty() || a.ends_with('/') { a.into() } else { format!("{a}/").into() })
+    }
+
+    /// Every file pages may link: the runtime, the code highlighter and the registry's
+    /// declared scripts and styles, e.g. to upload to a CDN when the app starts.
+    pub fn all_assets(&self) -> impl Iterator<Item = &Asset> {
+        builtin_assets().iter().chain(self.registry.assets())
+    }
+
     /// Renders the document. `data` is read-only server data available to expressions
     /// alongside `state`.
     pub fn render(&self, ir: &Ir, data: &Json) -> Result<Page, RenderError> {
@@ -273,33 +327,69 @@ impl Engine {
             cx.render(&ir.root)?;
         }
         let stats = cx.take_stats();
-        let (body, css, interactive, scripts, early_scripts) = {
+        let render::Finished { body, styles, interactive, scripts: named, early } = cx.finish();
+        // Only a whole page links files: an embedded piece's scripts must be in it.
+        let base = self.assets_base().filter(|_| theme);
+        let (css, scripts, early_scripts, linked) = {
             #[cfg(feature = "tracing")]
             let _span = tracing::debug_span!("irender.render.css").entered();
-            cx.finish(theme)
+            match base {
+                None => (if theme { styles.css() } else { styles.rules_css() }, named.into_values().collect(), early.into_values().collect(), None),
+                Some(ref base) => {
+                    let url = |a: &Asset| format!("{base}{}", a.file);
+                    let (head_css, linked_styles, css) = styles.split(true, |name, css| declared(&self.registry.styles, name, css).is_some());
+                    let mut linked = Linked { head_css, ..Linked::default() };
+                    linked.styles = linked_styles.iter().filter_map(|n| self.registry.styles.get(n)).map(url).collect();
+                    let find = |name: &str, js: &str| declared(&self.registry.scripts, name, js).or_else(|| builtin_assets().iter().find(|a| a.name == name && a.text() == js));
+                    let mut inline = Vec::new();
+                    for (name, js) in named {
+                        match find(name, js) {
+                            Some(a) => linked.scripts.push(url(a)),
+                            None => inline.push(js),
+                        }
+                    }
+                    let mut inline_early = Vec::new();
+                    for (name, js) in early {
+                        match find(name, js) {
+                            Some(a) => linked.early.push(url(a)),
+                            None => inline_early.push(js),
+                        }
+                    }
+                    linked.runtime = interactive.then(|| url(&builtin_assets()[0]));
+                    (css, inline, inline_early, Some(linked))
+                }
+            }
         };
         #[cfg(feature = "lightningcss")]
-        let css = if self.minify {
+        let (css, linked) = if self.minify {
             #[cfg(feature = "tracing")]
             let _span = tracing::debug_span!("irender.render.minify").entered();
-            irender_style::minify(&css).map_err(|e| RenderError { path: String::new(), message: e })?
+            let minify = |css: &str| irender_style::minify(css).map_err(|e| RenderError { path: String::new(), message: e });
+            let linked = match linked {
+                Some(l) => Some(Linked { head_css: minify(&l.head_css)?, ..l }),
+                None => None,
+            };
+            (minify(&css)?, linked)
         } else {
-            css
+            (css, linked)
         };
         let state = Json::Object(ir.state.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
         let labels = (!ir.labels.is_empty() || ir.labels.lang.is_some()).then(|| ir.labels.to_json());
         let dir = ir.labels.dir();
-        let mut page = Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), stats: None };
+        let mut page =
+            Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, stats: None };
         if let Some(mut stats) = stats {
             stats.markup_bytes = page.body.len() as u64;
-            stats.css_bytes = page.css.len() as u64;
-            // The runtime and early scripts go with a page, not with an embedded piece.
-            let runtime = if theme && page.interactive { RUNTIME_JS.len() } else { 0 };
+            stats.css_bytes = (page.css.len() + page.linked.as_ref().map_or(0, |l| l.head_css.len())) as u64;
+            // The runtime and early scripts go with a page, not with an embedded piece,
+            // and the runtime is a file when the page links them.
+            let runtime = if theme && page.interactive && page.linked.is_none() { RUNTIME_JS.len() } else { 0 };
             let early = if theme { page.early_scripts.iter().map(|js| js.len()).sum() } else { 0 };
             stats.script_bytes = (page.scripts.iter().map(|js| js.len()).sum::<usize>() + early + runtime) as u64;
             if page.interactive {
                 stats.state_bytes = (escape::script_json(&page.state).len() + page.labels_json().len()) as u64;
             }
+            stats.linked_bytes = page_linked_bytes(self, page.linked.as_ref());
             stats.time = start.map(|s| s.elapsed()).unwrap_or_default();
             page.stats = Some(stats);
         }
@@ -332,15 +422,63 @@ pub struct Page {
     pub dir: &'static str,
     /// The document's `app`: [`Page::document`] links its manifest and service worker.
     pub app: Option<irender_core::AppSpec>,
+    /// The files the page links, when rendered with [`Engine::assets`]. `css` and
+    /// `scripts` then hold only what the page carries itself.
+    pub linked: Option<Linked>,
     /// What the render did, when [`Engine::stats`] is on.
     pub stats: Option<RenderStats>,
+}
+
+/// The size of the files `linked` names.
+fn page_linked_bytes(engine: &Engine, linked: Option<&Linked>) -> u64 {
+    let Some(l) = linked else { return 0 };
+    let base = engine.assets_base().unwrap_or_default();
+    l.styles.iter().chain(&l.early).chain(&l.scripts).chain(&l.runtime)
+        .filter_map(|url| engine.asset(url.strip_prefix(&*base).unwrap_or(url)))
+        .map(|a| a.text().len() as u64)
+        .sum()
+}
+
+/// The asset declared as `name`, if it holds `text`: one added under a declared name
+/// with other content stays in the page.
+fn declared<'r>(map: &'r IndexMap<&'static str, Asset>, name: &str, text: &str) -> Option<&'r Asset> {
+    map.get(name).filter(|a| match &a.content {
+        AssetContent::Script(js) => *js == text,
+        AssetContent::Style(css) => *css == irender_style::global_rule(text),
+    })
+}
+
+/// `s` escaped for an attribute value.
+fn attr(s: &str) -> String {
+    let mut out = String::new();
+    escape::push_attr(&mut out, s);
+    out
+}
+
+/// The runtime first, then the code highlighter.
+fn builtin_assets() -> &'static [Asset] {
+    static ASSETS: std::sync::OnceLock<[Asset; 2]> = std::sync::OnceLock::new();
+    ASSETS.get_or_init(|| [Asset::script("irender-runtime", RUNTIME_JS), Asset::script(CODE_JS_KEY, CODE_JS)])
 }
 
 impl Page {
     /// `<style>`, early scripts, the root element, initial state and (if needed) the
     /// runtime.
     pub fn fragment(&self) -> String {
-        let mut s = format!("<style>\n{}</style>\n", self.css);
+        let mut s = match &self.linked {
+            None => format!("<style>\n{}</style>\n", self.css),
+            Some(l) => {
+                let mut s = format!("<style>\n{}</style>\n", l.head_css);
+                for href in &l.styles {
+                    s.push_str(&format!("<link rel=\"stylesheet\" href=\"{}\">\n", attr(href)));
+                }
+                s.push_str(&format!("<style>\n{}</style>\n", self.css));
+                s
+            }
+        };
+        for src in self.linked.iter().flat_map(|l| &l.early) {
+            s.push_str(&format!("<script src=\"{}\"></script>\n", attr(src)));
+        }
         for js in &self.early_scripts {
             s.push_str(&format!("<script>\n{js}</script>\n"));
         }
@@ -353,13 +491,23 @@ impl Page {
             s.push_str(&self.labels_json());
         }
         s.push_str("</div>\n");
+        self.push_scripts(&mut s);
+        match self.linked.as_ref().and_then(|l| l.runtime.as_ref()) {
+            Some(src) => s.push_str(&format!("<script src=\"{}\"></script>\n", attr(src))),
+            None if self.interactive => s.push_str(&format!("<script>\n{RUNTIME_JS}</script>\n")),
+            None => {}
+        }
+        s
+    }
+
+    /// The behaviour scripts: the linked ones, then those the page carries.
+    fn push_scripts(&self, s: &mut String) {
+        for src in self.linked.iter().flat_map(|l| &l.scripts) {
+            s.push_str(&format!("<script src=\"{}\"></script>\n", attr(src)));
+        }
         for js in &self.scripts {
             s.push_str(&format!("<script>\n{js}</script>\n"));
         }
-        if self.interactive {
-            s.push_str(&format!("<script>\n{RUNTIME_JS}</script>\n"));
-        }
-        s
     }
 
     /// Markup to insert into a page that already runs iRender: the styles, the
@@ -367,15 +515,20 @@ impl Page {
     /// scripts. Its `<script>`s only run when added as new script elements, which
     /// `window.__irender.mount` doesn't do; see `Engine::render_embedded`.
     pub fn embedded(&self) -> String {
-        let mut s = format!("<style>\n{}</style>\n<div data-i-root{} style=\"display:contents\">{}", self.css, self.dir_attr(), self.body);
+        let mut s = String::new();
+        if let Some(l) = &self.linked {
+            s.push_str(&format!("<style>\n{}</style>\n", l.head_css));
+            for href in &l.styles {
+                s.push_str(&format!("<link rel=\"stylesheet\" href=\"{}\">\n", attr(href)));
+            }
+        }
+        s.push_str(&format!("<style>\n{}</style>\n<div data-i-root{} style=\"display:contents\">{}", self.css, self.dir_attr(), self.body));
         if self.interactive {
             s.push_str(&format!("<script type=\"application/json\" data-i-state>{}</script>", escape::script_json(&self.state)));
             s.push_str(&self.labels_json());
         }
         s.push_str("</div>\n");
-        for js in &self.scripts {
-            s.push_str(&format!("<script>\n{js}</script>\n"));
-        }
+        self.push_scripts(&mut s);
         s
     }
 

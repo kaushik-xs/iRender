@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 const ZXING: &str = "https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.6/dist/iife/reader/index.js";
 const ZXING_WASM: &str = "https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.6/dist/reader/zxing_reader.wasm";
-const SCRIPT: &str = include_str!("codes.js");
+pub(crate) const SCRIPT: &str = include_str!("codes.js");
 
 pub struct QrCode;
 pub struct Barcode;

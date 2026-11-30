@@ -15,7 +15,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("form_builder.js");
+pub(crate) const SCRIPT: &str = include_str!("form_builder.js");
 
 /// The kinds of field the palette offers, in its order.
 pub(crate) const TYPES: &[&str] = &["text", "textarea", "email", "number", "date", "phone", "time", "rating", "file", "select", "radio", "checkboxes", "checkbox", "section"];

@@ -16,13 +16,13 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const CONVERSATION_SCRIPT: &str = include_str!("conversation.js");
-const INPUT_SCRIPT: &str = include_str!("chat_input.js");
-const ACTIONS_SCRIPT: &str = include_str!("message_actions.js");
-const HTML_SCRIPT: &str = include_str!("message_html.js");
+pub(crate) const CONVERSATION_SCRIPT: &str = include_str!("conversation.js");
+pub(crate) const INPUT_SCRIPT: &str = include_str!("chat_input.js");
+pub(crate) const ACTIONS_SCRIPT: &str = include_str!("message_actions.js");
+pub(crate) const HTML_SCRIPT: &str = include_str!("message_html.js");
 
 /// The three dots' bounce, added to the page once by the first typing indicator.
-const BOUNCE: &str = "@keyframes ui-typing {\n  0%, 60%, 100% { transform: none; opacity: 0.4; }\n  30% { transform: translateY(-3px); opacity: 1; }\n}";
+pub(crate) const BOUNCE: &str = "@keyframes ui-typing {\n  0%, 60%, 100% { transform: none; opacity: 0.4; }\n  30% { transform: translateY(-3px); opacity: 1; }\n}";
 
 /// The names of the current message and reply while rendering a list of them.
 const MESSAGE: &str = "ui_message";

@@ -11,7 +11,7 @@ use irender_html::{ClientList, Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("kanban.js");
+pub(crate) const SCRIPT: &str = include_str!("kanban.js");
 /// The names a card and its place in its cell are in scope under, in a card template.
 const CARD: &str = "card";
 const CARD_INDEX: &str = "index";

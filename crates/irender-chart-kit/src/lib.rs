@@ -36,7 +36,7 @@ use irender_core::{ComponentInfo, Node, PropDef, PropKind, StyleBlock, Template,
 use irender_html::{Component, RenderCx, RenderError, Registry};
 use serde_json::{Map, Value as Json, json};
 
-const SCRIPT: &str = include_str!("chart.js");
+pub(crate) const SCRIPT: &str = include_str!("chart.js");
 
 /// The ECharts release the kit is written and tested against.
 pub const ECHARTS_VERSION: &str = "6.1.0";
@@ -85,6 +85,7 @@ pub fn register(registry: &mut Registry) {
 /// Adds `ui-chart`, `ui-sparkline` and `ui-live-data` to `registry` with your own
 /// settings.
 pub fn register_with(registry: &mut Registry, kit: ChartKit) {
+    declare_assets(registry);
     registry
         .register(Chart { kit: kit.clone(), sparkline: false })
         .register(Chart { kit, sparkline: true })
@@ -451,4 +452,10 @@ fn nested(cx: &RenderCx<'_>, node: &Node, name: &str, v: &Json, live: &mut bool)
 
 fn has_template(v: &Json) -> bool {
     v.as_object().is_some_and(|o| o.len() == 1 && o.contains_key("$irender"))
+}
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.script("ui-chart", SCRIPT);
 }

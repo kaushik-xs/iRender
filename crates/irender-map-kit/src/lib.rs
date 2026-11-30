@@ -26,7 +26,7 @@ use irender_html::{ClientList, Component, Element, Registry, RenderCx, RenderErr
 use serde_json::{Map, Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("map.js");
+pub(crate) const SCRIPT: &str = include_str!("map.js");
 
 /// The Leaflet release the kit is written and tested against.
 pub const LEAFLET_VERSION: &str = "1.9.4";
@@ -89,6 +89,7 @@ pub fn register(registry: &mut Registry) {
 
 /// Adds `ui-map`, `ui-map-popup` and `ui-map-panel` to `registry` with your own settings.
 pub fn register_with(registry: &mut Registry, kit: MapKit) {
+    declare_assets(registry);
     registry.register(MapView { kit }).register(Inside { name: "ui-map-popup" }).register(Inside { name: "ui-map-panel" });
 }
 
@@ -719,7 +720,7 @@ static CONTROL: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("&[aria-pressed=true]", pairs(&[("background", "color-mix(in srgb, var(--color-primary, #18181b) 14%, transparent)"), ("color", "var(--color-primary, #18181b)")]))
 });
 
-const GLOBAL_CSS: &str = "@keyframes ui-map-pulse{from{transform:scale(.2);opacity:.55}to{transform:scale(1);opacity:0}}\
+pub(crate) const GLOBAL_CSS: &str = "@keyframes ui-map-pulse{from{transform:scale(.2);opacity:.55}to{transform:scale(1);opacity:0}}\
 @keyframes ui-map-glow{from{filter:drop-shadow(0 0 1px var(--tone))}to{filter:drop-shadow(0 0 4px var(--tone)) drop-shadow(0 0 12px var(--tone))}}\
 @keyframes ui-map-halo{from{box-shadow:0 0 0 0 var(--tone)}to{box-shadow:0 0 12px 6px var(--tone)}}\
 @keyframes ui-map-bounce{from{transform:none}to{transform:translateY(-9px)}}\
@@ -754,4 +755,11 @@ fn nested(cx: &RenderCx<'_>, node: &Node, name: &str, v: &Json, live: &mut bool)
         ),
         other => other.clone(),
     })
+}
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.script("ui-map", SCRIPT);
+    registry.style("ui-map", GLOBAL_CSS);
 }

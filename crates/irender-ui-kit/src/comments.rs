@@ -11,8 +11,8 @@ use irender_html::{Component, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("comments.js");
-const MENTIONS: &str = include_str!("mentions.js");
+pub(crate) const SCRIPT: &str = include_str!("comments.js");
+pub(crate) const MENTIONS: &str = include_str!("mentions.js");
 
 pub struct Comments;
 pub struct MentionInput;
@@ -50,7 +50,7 @@ const MENTION_PROPS: &[PropDef] = &[
 ];
 
 /// The list of people that opens at the caret.
-const LIST_CSS: &str = "[data-mention-list] { position: fixed; z-index: 60; inset: auto; margin: 0; box-sizing: border-box; min-width: 200px; max-width: 320px; max-height: 240px; overflow-y: auto; padding: 4px; border: var(--border-width, 1px) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-popover, var(--color-surface)); color: var(--color-text); font-size: 14px; box-shadow: var(--elevation-popover, 0 6px 18px rgb(0 0 0 / 0.12)); }
+pub(crate) const LIST_CSS: &str = "[data-mention-list] { position: fixed; z-index: 60; inset: auto; margin: 0; box-sizing: border-box; min-width: 200px; max-width: 320px; max-height: 240px; overflow-y: auto; padding: 4px; border: var(--border-width, 1px) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-popover, var(--color-surface)); color: var(--color-text); font-size: 14px; box-shadow: var(--elevation-popover, 0 6px 18px rgb(0 0 0 / 0.12)); }
 [data-mention-list] [role=option] { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; }
 [data-mention-list] [aria-selected=true] { background: var(--color-accent, color-mix(in srgb, var(--color-text) 7%, transparent)); }
 [data-mention-list] small { display: block; color: var(--color-muted); font-size: 12px; }

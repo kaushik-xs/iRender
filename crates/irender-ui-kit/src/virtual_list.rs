@@ -14,7 +14,7 @@ use irender_html::{ClientList, Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("virtual_list.js");
+pub(crate) const SCRIPT: &str = include_str!("virtual_list.js");
 
 /// The names an item and its place are in scope under, in the children.
 const ITEM: &str = "item";

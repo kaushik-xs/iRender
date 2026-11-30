@@ -97,7 +97,7 @@ const DRAWER_PROPS: &[PropDef] = &[
     PropDef::new("id", PropKind::Any, "Element id (default: derived from the document)"),
 ];
 
-const DRAWER_SCRIPT: &str = include_str!("drawer.js");
+pub(crate) const DRAWER_SCRIPT: &str = include_str!("drawer.js");
 
 fn dialog_base() -> StyleBlock {
     let b = StyleBlock::from_pairs(&[
@@ -488,7 +488,7 @@ impl Component for Popover {
 /// `ui-dropdown-menu`'s, keyboard included.
 pub struct ContextMenu;
 
-const CONTEXT_SCRIPT: &str = include_str!("context_menu.js");
+pub(crate) const CONTEXT_SCRIPT: &str = include_str!("context_menu.js");
 
 const CONTEXT_PROPS: &[PropDef] = &[
     PropDef::new(

@@ -195,7 +195,7 @@ static TAB_LIST_VERTICAL: LazyLock<StyleBlock> = LazyLock::new(|| {
         StyleBlock::from_pairs(&[("flex-direction", "column"), ("align-items", "stretch"), ("max-height", "100%"), ("overflow", "visible")]).nest("& > button", StyleBlock::from_pairs(&[("justify-content", "flex-start")])),
     )
 });
-const TABS_SCRIPT: &str = include_str!("tabs.js");
+pub(crate) const TABS_SCRIPT: &str = include_str!("tabs.js");
 // More tabs than fit scroll within the list, which fades on the sides with more.
 static TAB_LIST: LazyLock<StyleBlock> = LazyLock::new(|| {
     StyleBlock::from_pairs(&[
@@ -518,7 +518,7 @@ const OPTION: &str = "ui_option";
 
 /// Applies the stored scheme; [`crate::register`] adds it to every page.
 pub(crate) const THEME_EARLY_SCRIPT: &str = include_str!("theme_early.js");
-const THEME_TOGGLE_SCRIPT: &str = include_str!("theme_toggle.js");
+pub(crate) const THEME_TOGGLE_SCRIPT: &str = include_str!("theme_toggle.js");
 const THEME_TOGGLE_PROPS: &[PropDef] = &[
     PropDef::new("labels", PropKind::Any, "Button text as `{ system, light, dark }`; default System, Light, Dark"),
     PropDef::new("variant", PropKind::Enum(TOGGLE_VARIANTS), "Default `outline`"),
@@ -573,7 +573,7 @@ impl Component for ThemeToggle {
 
 pub struct ThemeOption;
 
-const THEME_OPTION_SCRIPT: &str = include_str!("theme_option.js");
+pub(crate) const THEME_OPTION_SCRIPT: &str = include_str!("theme_option.js");
 const THEME_OPTION_PROPS: &[PropDef] = &[
     PropDef::new("option", PropKind::String, "The theme option it picks, from `theme.options`, e.g. `palette`").required(),
     PropDef::new("bind", PropKind::StateKey, "State key that gets the choice, e.g. `rose`, to show it or use it on the page; setting it picks that choice"),
@@ -702,7 +702,7 @@ impl Component for ThemeOption {
 
 pub struct ThemeColors;
 
-const THEME_COLORS_SCRIPT: &str = include_str!("theme_colors.js");
+pub(crate) const THEME_COLORS_SCRIPT: &str = include_str!("theme_colors.js");
 const THEME_COLORS_PROPS: &[PropDef] = &[
     PropDef::new("option", PropKind::String, "The option whose `custom` choice the colours make (default `palette`)"),
     PropDef::new("gradients", PropKind::Bool, "Gradient ends for the primary and second colour (default true)"),

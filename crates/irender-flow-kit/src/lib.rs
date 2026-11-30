@@ -34,11 +34,12 @@ use irender_html::{ClientList, Component, Element, RenderCx, RenderError, Regist
 use serde_json::{Map, Value as Json, json};
 use std::{borrow::Cow, collections::HashMap, sync::LazyLock};
 
-const SCRIPT: &str = include_str!("flow.js");
+pub(crate) const SCRIPT: &str = include_str!("flow.js");
 
 /// Adds `ui-flow`, `ui-flow-node`, `ui-flow-edge`, `ui-flow-port` and
 /// `ui-flow-panel` to `registry`.
 pub fn register(registry: &mut Registry) {
+    declare_assets(registry);
     registry
         .register(Flow)
         .register(Template_(Kind::Node))
@@ -1117,5 +1118,12 @@ static MINIMAP: LazyLock<StyleBlock> = LazyLock::new(|| {
 });
 
 /// The animated dashes, once per page.
-const GLOBAL_CSS: &str = "@keyframes ui-flow-dash{to{stroke-dashoffset:-10}}\
+pub(crate) const GLOBAL_CSS: &str = "@keyframes ui-flow-dash{to{stroke-dashoffset:-10}}\
 @media (prefers-reduced-motion:reduce){[data-flow-path]{animation:none!important}}";
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.script("ui-flow", SCRIPT);
+    registry.style("ui-flow", GLOBAL_CSS);
+}

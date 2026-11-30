@@ -351,15 +351,34 @@ impl<'t> StyleCompiler<'t> {
     }
 
     fn stylesheet(&self, theme: bool) -> String {
-        let layer = |rules: &IndexMap<String, String>| rules.values().map(String::as_str).collect::<String>();
-        let globals: String = self.globals.values().map(|css| format!("{}\n", css.trim_end())).collect();
-        format!(
-            "@layer i-base, i-instance;\n{}{globals}@layer i-base {{\n{}}}\n@layer i-instance {{\n{}}}\n",
-            if theme { self.theme_css() } else { String::new() },
-            layer(&self.base),
-            layer(&self.instance),
-        )
+        let (head, _, rest) = self.split(theme, |_, _| false);
+        head + &rest
     }
+
+    /// The complete stylesheet in three parts, for a page that links some page-level
+    /// rules as files: what goes before the links (the layer order and the theme's
+    /// variables), the names of the rules `linked` says are files, in order, and the
+    /// rest. Put together with the linked rules between, they're [`StyleCompiler::css`].
+    pub fn split(&self, theme: bool, linked: impl Fn(&'static str, &'static str) -> bool) -> (String, Vec<&'static str>, String) {
+        let layer = |rules: &IndexMap<String, String>| rules.values().map(String::as_str).collect::<String>();
+        let head = format!("@layer i-base, i-instance;\n{}", if theme { self.theme_css() } else { String::new() });
+        let mut names = Vec::new();
+        let mut globals = String::new();
+        for (name, css) in &self.globals {
+            if linked(name, css) {
+                names.push(*name);
+            } else {
+                globals.push_str(&global_rule(css));
+            }
+        }
+        let rest = format!("{globals}@layer i-base {{\n{}}}\n@layer i-instance {{\n{}}}\n", layer(&self.base), layer(&self.instance));
+        (head, names, rest)
+    }
+}
+
+/// A page-level rule as the stylesheet writes it, and as its file has it when linked.
+pub fn global_rule(css: &str) -> String {
+    format!("{}\n", css.trim_end())
 }
 
 /// FNV-1a. Stable across Rust versions, unlike `DefaultHasher`, so anything derived

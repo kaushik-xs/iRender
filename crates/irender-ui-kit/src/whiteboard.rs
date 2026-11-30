@@ -9,7 +9,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("whiteboard.js");
+pub(crate) const SCRIPT: &str = include_str!("whiteboard.js");
 
 /// The tools, in the toolbar's order.
 pub(crate) const TOOLS: &[&str] = &["select", "hand", "pen", "note", "rect", "ellipse", "arrow", "text", "frame"];

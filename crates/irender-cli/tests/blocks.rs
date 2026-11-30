@@ -90,3 +90,24 @@ fn map_block_renders_on_either_provider() {
     assert!(!without.0 && without.2.contains("needs an API key"), "{}", without.2);
     assert!(with.0 && with.1.contains("a-key"), "{}", with.2);
 }
+
+#[test]
+fn blocks_link_every_kit_script() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/blocks");
+    for block in ["dashboard-01", "report-01", "crm-01", "agent-01", "retro-01", "clinic-01", "settings"] {
+        let data = format!("{dir}/{block}.data.json");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_irender"));
+        cmd.args(["render", &format!("{dir}/{block}.yaml"), "--ui-kit", "--chart-kit", "--icon-kit", "--assets", "/irender/"]);
+        if std::path::Path::new(&data).exists() {
+            cmd.args(["--data", &data]);
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{block}: {}", String::from_utf8_lossy(&out.stderr));
+        let html = String::from_utf8(out.stdout).unwrap();
+        // Only the state and labels JSON are left as script elements with content.
+        let inline = html.matches("<script>").count();
+        assert_eq!(inline, 0, "{block} still carries {inline} scripts");
+        assert!(html.contains("<script src=\"/irender/irender-runtime."), "{block}");
+        assert!(html.contains("<link rel=\"stylesheet\" href=\"/irender/ui-body."), "{block}");
+    }
+}

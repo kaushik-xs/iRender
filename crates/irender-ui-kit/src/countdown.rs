@@ -9,7 +9,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("countdown.js");
+pub(crate) const SCRIPT: &str = include_str!("countdown.js");
 
 const PROPS: &[PropDef] = &[
     PropDef::new("to", PropKind::Any, "The deadline: a date and time (`2026-12-01T17:00`, `2026-12-01T17:00:00Z`), milliseconds, or `+7h 40m` from when the page opens; may use state").required(),

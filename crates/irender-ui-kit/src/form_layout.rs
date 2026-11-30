@@ -13,7 +13,7 @@ use serde_json::Value as Json;
 use std::sync::LazyLock;
 
 /// `bindOpen`: a folded section's open state, kept in step with its state key both ways.
-const SECTION_SCRIPT: &str = r#"(window.__irenderBehaviors ||= {})["ui-form-section"] = (el, api) => {
+pub(crate) const SECTION_SCRIPT: &str = r#"(window.__irenderBehaviors ||= {})["ui-form-section"] = (el, api) => {
   const d = el.querySelector(":scope > details[data-section-in]"), key = api.config.bindOpen;
   d.addEventListener("toggle", () => !!api.state[key] !== d.open && api.set(key, d.open));
   const update = () => { if (d.open !== !!api.state[key]) d.open = !!api.state[key]; };

@@ -10,7 +10,7 @@ use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Map, Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("inputs.js");
+pub(crate) const SCRIPT: &str = include_str!("inputs.js");
 
 static BOX: LazyLock<StyleBlock> = LazyLock::new(|| {
     forms::native_scheme(pairs(&[

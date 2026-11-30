@@ -30,7 +30,7 @@ use irender_html::{ClientList, Component, Element, Registry, RenderCx, RenderErr
 use serde_json::{Map, Value as Json, json};
 use std::sync::LazyLock;
 
-const SCRIPT: &str = include_str!("twin.js");
+pub(crate) const SCRIPT: &str = include_str!("twin.js");
 
 /// The three.js release the kit is written and tested against.
 pub const THREE_VERSION: &str = "0.183.2";
@@ -75,6 +75,7 @@ pub fn register(registry: &mut Registry) {
 
 /// Adds `ui-twin`, `ui-twin-popup` and `ui-twin-panel` to `registry` with your own settings.
 pub fn register_with(registry: &mut Registry, kit: TwinKit) {
+    declare_assets(registry);
     registry.register(Twin { kit }).register(Inside { name: "ui-twin-popup" }).register(Inside { name: "ui-twin-panel" });
 }
 
@@ -805,7 +806,7 @@ static CONTROL: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("&:focus-visible", pairs(&[("outline", RING), ("outline-offset", "-2px")]))
 });
 
-const GLOBAL_CSS: &str = "@keyframes ui-twin-alarm{from{box-shadow:0 0 0 0 var(--color-danger,#dc2626)}to{box-shadow:0 0 0 5px color-mix(in srgb,var(--color-danger,#dc2626) 25%,transparent)}}";
+pub(crate) const GLOBAL_CSS: &str = "@keyframes ui-twin-alarm{from{box-shadow:0 0 0 0 var(--color-danger,#dc2626)}to{box-shadow:0 0 0 5px color-mix(in srgb,var(--color-danger,#dc2626) 25%,transparent)}}";
 
 /// A prop as the browser needs it: its value, with every template that reads state
 /// (at the top or anywhere inside an object literal) left as `{ "$irender": js }`
@@ -834,4 +835,11 @@ fn nested(cx: &RenderCx<'_>, node: &Node, name: &str, v: &Json, live: &mut bool)
         Json::Object(o) => Json::Object(o.iter().map(|(k, v)| Ok((k.clone(), nested(cx, node, name, v, live)?))).collect::<Result<_, RenderError>>()?),
         other => other.clone(),
     })
+}
+
+/// Declares the scripts and page-level CSS the kit's components add, so pages can
+/// link them as files (see `Engine::assets`).
+fn declare_assets(registry: &mut Registry) {
+    registry.script("ui-twin", SCRIPT);
+    registry.style("ui-twin", GLOBAL_CSS);
 }

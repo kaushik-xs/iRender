@@ -27,7 +27,7 @@ See [`examples/`](examples/README.md) for complete pages: galleries for the kits
 | `irender-core` | Document model (serde), expressions, theme tokens, policy, validation → IR. No HTML. |
 | `irender-style` | Compiles style blocks into hashed, deduplicated classes in cascade layers; CSS validation and minification via lightningcss. |
 | `irender-html` | Server-side renderer, component registry, built-ins, browser runtime. No web-framework dependency. |
-| `irender-cli` | `validate`, `render` (with `--timings`, `--repeat`, `--stats`, `--parallel`, `--minify`, `--ui-kit`, `--chart-kit`, `--flow-kit`, `--map-kit`, `--twin-kit`, `--icon-kit`, `--icons`), `app` (a manifest, icons and a service worker), `schema`, `components`, `icons`. |
+| `irender-cli` | `validate`, `render` (with `--timings`, `--repeat`, `--stats`, `--assets`, `--parallel`, `--minify`, `--ui-kit`, `--chart-kit`, `--flow-kit`, `--map-kit`, `--twin-kit`, `--icon-kit`, `--icons`), `app` (a manifest, icons and a service worker), `schema`, `components`, `icons`. |
 | `irender-ui-kit` | Optional, shadcn-style components (`ui-button`, `ui-card`, `ui-alert`, form controls, table, pagination, a sidebar layout, …) and a matching theme. See its [README](crates/irender-ui-kit/README.md). |
 | `irender-chart-kit` | Optional charts drawn by Apache ECharts: `ui-chart` (shorthand for 23 series types including a Gantt chart, or any ECharts option), `ui-sparkline` and `ui-live-data`: filters, grouping and drill-downs in the browser, clicks, zoom, legend and brush as state, live polling, SSE and WebSocket data, themed from the document's tokens. See its [README](crates/irender-chart-kit/README.md). |
 | `irender-icon-kit` | Optional `ui-icon`: original SVG icons, outline and filled, in packs (core, arrows, status, logistics, warehouse, retail, manufacturing, accounting, agriculture, automotive, aviation, banking, construction, education, energy, finance, healthcare, hospitality, hr, insurance, it, legal, marketing, maritime, media, mining, oil-gas, public-sector, robotics, simulation, social, space, sports, telecom) drawn to one standard, a `brands` pack of social and sign-in logo marks, plus your own packs from SVG files, sanitized on load. See its [README](crates/irender-icon-kit/README.md). |
@@ -310,6 +310,32 @@ What keeps rendering fast:
 
 `--minify` costs about as much as rendering a small page and saves ~17% of the CSS.
 
+## Scripts and styles as files
+
+By default a page carries everything it needs: the runtime, each component's script and the kits' page-level CSS are written into it. That's most of a page's size: across the example blocks, about 56% of the HTML is script and 29% CSS, sent again with every page. With `assets` set, a page links them as files under that URL instead, and a browser reads each once for every page:
+
+```rust
+let engine = Engine { assets: Some("/irender/".into()), ..Engine::new() };  // CLI: --assets assets/
+let page = engine.render(&ir, &data)?;   // links /irender/ui-chart.3f9a0c21d4b7e865.js, …
+
+// The route for /irender/{file}:
+match engine.asset(&file) {
+    Some(a) => (a.content_type(), "public, max-age=31536000, immutable", a.text().to_string()),
+    None => /* 404 */,
+}
+```
+
+- **Every server can serve every file.** The kits declare their scripts and styles on the `Registry` (`Registry::script`, `Registry::style`), so an instance that hasn't rendered a page with a chart still serves the chart's script. `Engine::all_assets` lists them all, e.g. to put on a CDN when the app starts.
+- **File names change with their content** (`name.<hash>.js`), so they can be cached for good and a new release never serves an old file.
+- **Same page, fewer bytes.** The stylesheet put back together with the linked files between is the same stylesheet, scripts run in the same order (early scripts stay blocking, before the content), and a page renders the same DOM in the browser. A script or style a component adds without declaring it, such as your own component's, stays in the page.
+- **What's left in the page** is the markup, the state, the theme's variables and the components' default styles, which depend on the document and so can't be fixed files.
+
+Across the 76 example blocks, the average page goes from 269 KB to 130 KB (52% smaller), and from 57 KB to 14 KB gzipped (75% smaller). `--assets` with a relative URL also writes the files a page links beside `--out`. Pages from `Engine::render_embedded` always carry everything, as their scripts must be in them.
+
+With an installable app (`app`), put the files under the app's scope (`/app/irender/` for an app at `/app/`): the service worker keeps them as it keeps anything else it fetches there, so a page works offline once it has been opened. Files outside the scope aren't kept, and a page kept for offline use but never opened doesn't have its files yet.
+
+Linking costs nothing measurable per render (dashboard-01: about 11.4 ms either way, 2026-11-30). A first visit waits for the early scripts' file before the page is shown, where it had them inline; every page after that has them cached.
+
 ## Observability
 
 **Render stats.** With `stats` on, each render counts what it did, in `Page::stats`: the tree as rendered (lists and conditions expanded against the data), and for each component kind its count, the markup it wrote itself and with its children, and the time it took. It also gives the page's markup, CSS, script and state bytes, as `Page::fragment` writes them:
@@ -324,7 +350,7 @@ for (kind, k) in stats.kinds_by_bytes().iter().take(5) {
 }
 ```
 
-Each kind's own bytes add up to the page's markup. Off by default; on, a render takes about 3% longer. The times are zero on `wasm32-unknown-unknown`, which has no clock.
+Each kind's own bytes add up to the page's markup. With `assets`, `linked_bytes` is the size of the files the page links. Off by default; on, a render takes about 3% longer. The times are zero on `wasm32-unknown-unknown`, which has no clock.
 
 **Tracing spans.** The `tracing` feature on `irender-html` emits [`tracing`](https://docs.rs/tracing) spans, so a host with `tracing-opentelemetry` (or any subscriber) sees a render as a flame graph. iRender depends on no exporter.
 
