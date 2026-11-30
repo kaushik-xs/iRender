@@ -78,6 +78,11 @@ state:
   inTime: "09:30"
   inNote: ""
   inNamed: []
+  gvClient: Northwind Studios
+  gvTitle: "  Spring price list 2027 "
+  gvIssued: ""
+  gvSeq: 42
+  gvStamp: ""
   tsOne: sales
   tsMany: []
   tsNodes: [ { id: office, label: Office, children: [ { id: sales, label: Sales }, { id: finance, label: Finance } ] }, { id: field, label: Field, children: [ { id: north, label: North }, { id: south, label: South } ] } ]
@@ -1739,6 +1744,57 @@ root:
                   props: { items: "{{ api.text_inputs }}", as: c }
                   style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
                   children: *api
+
+            # ---------------------------------------------------------------- generated-values
+            - type: element
+              props: { tag: section }
+              attrs: { id: generated-values, aria-labelledby: generated-values-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.generated_values }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16, align-items: start }
+                  children:
+                    - type: ui-card
+                      props: { title: Fields }
+                      children:
+                        - type: stack
+                          style: { gap: 12 }
+                          children:
+                            - { type: ui-field, props: { label: Client }, children: [ { type: ui-input, props: { bind: gvClient } } ] }
+                            - { type: ui-field, props: { label: Title, description: Spaces at the ends are trimmed }, children: [ { type: ui-input, props: { bind: gvTitle } } ] }
+                            - type: ui-field
+                              props: { label: Issued, description: "Starts at today's date, set on mount" }
+                              children:
+                                - { type: ui-date-picker, props: { bind: gvIssued }, on: { mount: { action: set_state, key: gvIssued, value: "{{ today() }}" } } }
+                            - { type: ui-field, props: { label: Sequence }, children: [ { type: ui-number-input, props: { bind: gvSeq, min: 1, max: 99999, stepper: true } } ] }
+                    - type: ui-card
+                      props: { title: Generated, description: Worked out in the browser as you type }
+                      children:
+                        - type: element
+                          props: { tag: dl }
+                          style: { display: grid, grid-template-columns: "max-content minmax(0, 1fr)", gap: "10px 16px", margin: 0, font-size: 14 }
+                          children:
+                            - { type: element, props: { tag: dt }, style: { color: $color.muted }, children: [ { type: text, props: { value: "Invoice code" } } ] }
+                            - { type: element, props: { tag: dd }, style: { margin: 0, font-family: "ui-monospace, SFMono-Regular, Menlo, monospace", overflow-wrap: anywhere }, children: [ { type: text, props: { value: "INV-{{ upper(slice(trim(gvClient), 0, 3)) }}-{{ date(gvIssued, 'YYMM') }}-{{ pad(gvSeq, 4) }}" } } ] }
+                            - { type: element, props: { tag: dt }, style: { color: $color.muted }, children: [ { type: text, props: { value: "Slug" } } ] }
+                            - { type: element, props: { tag: dd }, style: { margin: 0, font-family: "ui-monospace, SFMono-Regular, Menlo, monospace", overflow-wrap: anywhere }, children: [ { type: text, props: { value: "{{ lower(replace(trim(gvTitle), ' ', '-')) }}" } } ] }
+                            - { type: element, props: { tag: dt }, style: { color: $color.muted }, children: [ { type: text, props: { value: "Issued" } } ] }
+                            - { type: element, props: { tag: dd }, style: { margin: 0, font-family: "ui-monospace, SFMono-Regular, Menlo, monospace", overflow-wrap: anywhere }, children: [ { type: text, props: { value: "{{ date(gvIssued, 'DD/MM/YYYY') || '—' }}" } } ] }
+                            - { type: element, props: { tag: dt }, style: { color: $color.muted }, children: [ { type: text, props: { value: "File name" } } ] }
+                            - { type: element, props: { tag: dd }, style: { margin: 0, font-family: "ui-monospace, SFMono-Regular, Menlo, monospace", overflow-wrap: anywhere }, children: [ { type: text, props: { value: "{{ date(gvIssued, 'YYYYMMDD') }}_{{ replace(trim(gvClient), ' ', '_') }}.pdf" } } ] }
+                            - { type: element, props: { tag: dt }, style: { color: $color.muted }, children: [ { type: text, props: { value: "Today" } } ] }
+                            - { type: element, props: { tag: dd }, style: { margin: 0, font-family: "ui-monospace, SFMono-Regular, Menlo, monospace", overflow-wrap: anywhere }, children: [ { type: text, props: { value: "{{ date(today(), 'D.M.YYYY') }}" } } ] }
+                            - { type: element, props: { tag: dt }, style: { color: $color.muted }, children: [ { type: text, props: { value: "Stamped" } } ] }
+                            - { type: element, props: { tag: dd }, style: { margin: 0, font-family: "ui-monospace, SFMono-Regular, Menlo, monospace", overflow-wrap: anywhere }, children: [ { type: text, props: { value: "{{ gvStamp ? date(gvStamp, 'DD/MM/YYYY HH:mm:ss') : 'Not yet' }}" } } ] }
+                        - type: element
+                          style: { margin-top: 16 }
+                          children:
+                            - { type: ui-button, props: { label: Stamp now, variant: outline, size: sm }, on: { click: { action: set_state, key: gvStamp, value: "{{ now() }}" } } }
 
             # ---------------------------------------------------------------- tree-select
             - type: element

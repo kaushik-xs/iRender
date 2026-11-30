@@ -360,6 +360,16 @@
    ]
   },
   {
+   "id": "generated-values",
+   "group": "Forms",
+   "title": "Generated values",
+   "nav": "Generated values",
+   "summary": "A value made from other fields, such as an invoice code, a slug or a date in a set format, is an expression over state: shown live, or stored with set_state. Text functions shape it (pad, upper, lower, trim, slice, replace), date writes a date in any format, and now() and today() give the viewer's own time. A part the server decides, such as the next number in a sequence, is fetched first with submit and into.",
+   "usage": "# Shown live as the fields change\n- { type: text, props: { value: \"INV-{{ upper(slice(trim(client), 0, 3)) }}-{{ date(issued, 'YYMM') }}-{{ pad(seq, 4) }}\" } }\n# A field started at today's date\n- { type: ui-date-picker, props: { bind: issued }, on: { mount: { action: set_state, key: issued, value: \"{{ today() }}\" } } }\n# Stored when something is done\n- { type: ui-button, props: { label: Stamp }, on: { click: { action: set_state, key: stamped, value: \"{{ now() }}\" } } }\n# With a number from the server\n- type: ui-select\n  props: { bind: region, options: [north, south] }\n  on:\n    change:\n      - { action: submit, endpoint: /api/next-number, method: GET, body: { region: \"{{ region }}\" }, into: next }\n      - { action: set_state, key: code, value: \"{{ next.number ? upper(region) + '-' + pad(next.number, 5) : '' }}\" }",
+   "components": [],
+   "new": "2026-11-30"
+  },
+  {
    "id": "tree-select",
    "group": "Forms",
    "title": "Tree select and transfer list",
