@@ -1221,20 +1221,120 @@ Phone, time, rating (`max` stars) and file (`accept`, one or several) fields mak
 
 ## Import
 
-`ui-import` takes rows from CSV, Excel (`.xlsx`) or cells pasted from a sheet, read in the browser. Its columns are matched to `fields` by `label`, `field` and `aliases` (people can change the match), the rows are put right in an editable data table, and those that pass are handed over: the `import` event, `bindImported`, and with `url`, a POST of `{ rows, offset, total }` per `batchSize`. The server may answer `{ errors: [{ row, field, message }] }` (`row` counted in the batch) to send rows back to the review. Dates, numbers and choices are read in the locale's way; `template` offers an empty file.
+`ui-import` takes rows from CSV, TSV, Excel (`.xlsx`) or cells pasted from a sheet, read in the browser, in four steps: **Upload**, **Match columns** (its columns to `fields`, and values that aren't a choice to one), **Review** (the rows in an editable data table, each checked) and **Import** (the rows that pass handed to the page, or posted to `url` in batches). Nothing leaves the browser before Import. The block [`import-01`](https://github.com/kaushik-xs/iRender/blob/main/examples/blocks/import-01.yaml) enrolls students from a sample file with renamed columns, a repeated email, values that aren't choices and a generated Student ID.
 
-A choice is read from its value or its label, or from one of the option's `aliases` (`{ value: male, label: Male, aliases: [M] }`). The values in a select field's column that are none of those are listed under the columns, most used first, each to be matched to a choice or left as it is (the review flags those): a short one only one choice begins ("B" for School bus) is matched already. `remember: students` keeps the columns and values matched under that name in this browser, so the next file whose columns have the same names is matched the same way; nothing about the rows is kept.
+```yaml
+state: { draft: [], contacts: [] }
+# …
+- type: ui-import
+  props:
+    bind: draft                     # the rows under review
+    bindImported: contacts          # the rows that passed, once imported
+    title: Contacts
+    remember: contacts              # match the next file like this one
+    template: contacts-template.xlsx
+    fields:
+      - { field: name, label: Name, required: true, aliases: [contact, full name], example: Ada Lovelace }
+      - { field: email, label: Email, required: true, unique: true, pattern: "[^@\\s]+@[^@\\s]+", message: Enter an email address }
+      - { field: plan, label: Plan, type: select, options: [{ value: free, label: Free }, { value: pro, label: Pro, aliases: [P, paid] }] }
+      - { field: seats, label: Seats, type: number, min: 1, max: 500 }
+      - { field: joined, label: Joined, type: date, format: date, default: "{{ today() }}" }
+      - { field: ref, label: Ref, unique: true, value: "{{ 'C-' + date(joined, 'YYMM') + '-' + pad(_index + 1, 3) }}" }
+  on:
+    import: { action: set_state, key: toast, value: { title: Contacts added, variant: success } }
+```
 
-A field can be worked out rather than read. `value` makes it for every row, from the row's other fields: it isn't matched to a column, its cell in the review isn't edited, and it follows an edit to a field it's made from. `default` is used when a field's cell is empty (or it has no column), after the row's other fields are read. Either is a fixed value or an expression with the same functions as anywhere else, which sees the row's fields, `_index` (the row's place in the file, from 0), `_row` (its line in the file) and the page's state:
+| prop | |
+|---|---|
+| `bind` (required) | State key for the rows while they're reviewed, as objects by field, each with `_row`, its line in the file. Edits in the review table write here. |
+| `fields` (required) | What each row has; see the field keys below. Written in the document: it can't come from state. |
+| `bindImported` | State key that gets the rows that passed (without `_row`) once they're imported or sent. It holds this file's rows: the next file replaces them, so add them to your own list on the `import` event if you keep more than one. |
+| `url` | Post the rows here in batches instead of handing them over at once; see [Sending to a server](#sending-to-a-server). A path or an http(s) URL; may use state. |
+| `params` | With `url`: more fields sent with every batch, e.g. `{ list: "{{ listId }}" }`; may use state. |
+| `batchSize` | With `url`: rows per request (default 200). |
+| `accept` | File types the picker offers (default `.csv,.tsv,.txt,.xlsx`). Old `.xls` files can't be read: the message says to save them as `.xlsx` or CSV. |
+| `maxRows` | The most rows a file may have (default 10,000). Everything is read in the browser, so files past about 50,000 rows are slow. |
+| `skipInvalid` | `true` (default): rows that still need attention are left out and the rest imported. `false`: Import waits until every row is right. |
+| `template` | A "Download a template" link: an empty file with the fields' labels as its first row, and their `example`s (or a select's first choice) as the second. `true` (default, `template.csv`), a name ending in `.csv` or `.xlsx`, or `false`. |
+| `title` | Names what's imported, for the review table and screen readers (default `Rows`). |
+| `locale` | How numbers and dates are read and shown (default: the document's `lang`, else the browser's). `1.234,50` is a number in de-DE, `03/04/2026` is 3 April in en-GB. |
+| `remember` | A name to keep the columns and values matched under, in this browser (`localStorage`), so the next file with the same column names is matched the same way. Nothing about the rows is kept. |
+| `id` | The element's id. |
+
+| field key | |
+|---|---|
+| `field` (required) | The row's key for this value: a plain name, without dots, not `_row`. |
+| `label` | Shown in the matching step, the review table's header and the template; matched against the file's column names (default: `field`). |
+| `type` | How a cell is read and edited: `text` (default), `multiline`, `number` (`1,234.5`, `₹ 1,200`, `(120)` and `25%` are numbers), `date` (kept as `YYYY-MM-DD`; `2026-03-04`, `4 Mar 2026` and the locale's own order are read), `select` (one of `options`) or `checkbox` (yes, y, 1, x, ✓ and on are true; anything else false). A cell that can't be read keeps its text, and the review flags it. |
+| `options` | A select's choices: values, or `{ value, label, aliases }`. A cell matches a choice by its value, its label or one of its `aliases`, ignoring case and accents. |
+| `aliases` | Other names the field's column may have in a file (`[e-mail, mail]`). |
+| `required`, `unique` | Must have a value; must not repeat in the file (ignoring case and accents). |
+| `min`, `max` | Bounds for a number, or for a date (`"2026-01-01"`). |
+| `pattern`, `message` | A regular expression the whole value must match, and the message shown when it, `min` or `max` fails (defaults: "Not in the right format", "At least 1"). |
+| `example` | The template's sample value. |
+| `default` | The value when the file's cell is empty, or the field has no column. A fixed value or an expression; see [Generated values](#generated-values-on-imported-rows). |
+| `value` | Worked out for every row rather than read from the file; see [Generated values](#generated-values-on-imported-rows). |
+| `format`, `currency`, `decimals`, `width`, `align` | Any other [column prop](#data-table) is passed to the review table's column, e.g. `format: currency` to show a fee as money while it's checked. |
+
+### Matching columns and values
+
+A file's first row is taken as column names when some of them are the fields' or none of it is a number or a date; people can untick "The first row has the column names" (then columns are taken in the fields' order). Each field is matched to the column whose name is most like its `label`, `field` or one of its `aliases`, each column to one field; people change any match in a menu, and a required field with no column (and no `default`) is named under it. A workbook with several sheets gets a Sheet menu.
+
+The values in a select field's column that are none of its choices are listed under the columns, most used first (50 a field at most), each to be matched to a choice or left as it is (the review flags those): a short one only one choice begins ("B" for School bus) is matched already. A value matched by hand is matched as text, so "M" and "m " are one, but "Male." isn't. `remember: students` keeps the columns and values matched under that name in this browser, so the next file whose columns have the same names is matched the same way.
+
+### Generated values on imported rows
+
+A field can be worked out rather than read. `value` makes it for every row, from the row's other fields: it isn't offered in the matching step or the template, its cell in the review isn't edited, and it follows an edit to a field it's made from (and undo and redo). `default` is used when a field's cell is empty (or it has no column). Either is a fixed value or an expression with the same functions as anywhere else (`pad`, `upper`, `lower`, `trim`, `slice`, `replace`, `date`, `today()`, `now()`, `round` …):
 
 ```yaml
 fields:
   - { field: region, type: select, options: [north, south] }
+  - { field: grade, type: select, options: ["8", "9", "10"] }
   - { field: joined, type: date, default: "{{ today() }}" }
+  - { field: status, default: active }                          # a fixed default
   - { field: code, label: Code, unique: true, value: "{{ upper(slice(region, 0, 3)) + '-' + date(joined, 'YYYY') + '-' + pad(_index + 1, 4) }}" }
+  - { field: batch, value: "{{ batchName }}" }                   # the same for every row, from state
+# north, 2026-06-02, the first row  → NOR-2026-0001
 ```
 
-A generated value is checked like the others (`required`, `pattern`, `unique`), so two rows that make the same code are flagged before anything is sent. It's worked out as the rows are read and as they're edited: state that changes later doesn't change it. As in a form, a number that must be unique across everyone's imports is only a preview: the server takes or confirms it as each batch arrives.
+| in an expression | |
+|---|---|
+| the row's fields | By their `field`, as read (a number is a number, a date `YYYY-MM-DD`, a select its value). A field the row doesn't have is empty. |
+| `_index` | The row's place among the file's rows, from 0. It stays the same when rows above it are deleted in the review. |
+| `_row` | The row's line in the file (2 for the first row under the column names). |
+| the page's state | Any state key, read as the rows are read and edited; a row's field of the same name wins. |
+
+Each row is read in this order: the fields from the file, then the `default`s of its empty fields (so a default can use the fields read), then the `value`s, in the order of `fields` (so a value can use one before it). They're worked out as the rows are read and as they're edited: state that changes later doesn't change them, so a value from state is fixed once the review starts.
+
+A generated value is checked like the others (`required`, `pattern`, `unique`, `min`, `max`), so two rows that make the same code are flagged before anything is sent, and it's sent and handed over with the row. A number that must be unique across everyone's imports (an invoice or student number) is only a preview in the browser: two people can import at once. Have the server take or confirm it as each batch arrives, and send it back as an error for the rows it can't take.
+
+### Sending to a server
+
+With `url`, the rows that pass are posted a batch at a time, in order, each as JSON:
+
+```
+POST <url>   content-type: application/json
+{ ...params, rows: [{ name, email, plan, … }], offset: 0, total: 1250 }
+```
+
+`rows` has the fields only (no `_row`); `offset` is the first row's place among all the rows sent and `total` how many there are, for a server that wants to know when it has them all. The answer decides what happens to the batch:
+
+| answer | |
+|---|---|
+| 2xx | Taken. A JSON `{ errors: [{ row, field, message }] }` with it sends those rows back (`row` counts from 0 in the batch, `field` defaults to the first field) and takes the rest. |
+| 4xx or 5xx with `{ errors: [...] }` | Nothing in the batch is taken; the rows named go back with their messages, and the others go back too. |
+| any other failure | Sending stops (the message is the answer's `error` or `message`, else its status); the rows not sent go back to the review. |
+
+Rows sent back return to the review with the server's message on the cell, which clears once that cell is edited, and can be sent again. A progress bar counts the rows as they go.
+
+### Events and state
+
+| event | `detail` | |
+|---|---|---|
+| `import` | `{ rows, left }` | Once the rows are handed over or sent: the rows taken (without `_row`) and how many weren't. |
+| `step` | `{ step }` | Each step shown: `upload`, `match`, `review` or `done`. |
+
+Without `url`, `bindImported` and the `import` event are the hand-over: save the rows from there (a `submit` on `import`, or your own state). Rows under review are in `bind` the whole time, so a page can show counts or more checks of its own beside the table. "Import another file" clears `bind` and starts again.
 
 ## Data sources
 
