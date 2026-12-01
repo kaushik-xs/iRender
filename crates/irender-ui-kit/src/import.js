@@ -10,6 +10,15 @@
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const resolve = (v) => isObj(v) ? ("$irender" in v ? window.__irender.evaluate(v.$irender, { ...api.state, ...(api.scope() ?? {}) }) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)]))) : Array.isArray(v) ? v.map(resolve) : v;
   const n = (x) => Number(x).toLocaleString(cfg.locale || undefined);
+  // Generated values: a field's `value` is worked out for each row, not read from the file.
+  const made = (f) => "value" in f;
+  const fromFile = cfg.fields.filter((f) => !made(f));
+  // A `value` or `default`, with the row's fields, `_index` and `_row` over the page's state.
+  const work = (v, row, i) => isObj(v) && "$irender" in v ? window.__irender.evaluate(v.$irender, { ...api.state, ...(api.scope() ?? {}), ...row, _index: i }) : v;
+  function generate(row, i) {
+    for (const f of cfg.fields) if (made(f)) row[f.field] = work(f.value, row, i);
+    return row;
+  }
   let cells = [], file = null, name = "", header = true, map = {}, at = "upload", sending = false, taken = [];
   // A select field's values in the file that aren't one of its choices, as they're to be
   // read: `{ field: { folded text: value, or null to leave it as it is } }`.
@@ -34,7 +43,7 @@
       cells[0].forEach((h, i) => {
         const k = plain(h);
         if (!k) return;
-        const f = cfg.fields.find((f) => map[f.field] === i);
+        const f = fromFile.find((f) => map[f.field] === i);
         if (f) columns[k] = f.field;
         else delete columns[k];
       });
@@ -84,7 +93,7 @@
     taken = [];
     values = {};
     // A first row of names: some are the fields', or none of it is a number or a date.
-    header = cells.length > 1 && (cfg.fields.some((f) => cells[0].some((h) => score(f, h) > 0.8)) || cells[0].every((h) => h !== "" && C.number(h, cfg.locale) === null && !/^\d{4}-\d{2}/.test(h)));
+    header = cells.length > 1 && (fromFile.some((f) => cells[0].some((h) => score(f, h) > 0.8)) || cells[0].every((h) => h !== "" && C.number(h, cfg.locale) === null && !/^\d{4}-\d{2}/.test(h)));
     match();
     const pick = $("[data-imp-sheets]");
     pick.hidden = sheets.length < 2;
@@ -110,15 +119,15 @@
   }
   function match() {
     map = {};
-    if (!header) cfg.fields.forEach((f, i) => (map[f.field] = i < cells[0].length ? i : null));
+    if (!header) fromFile.forEach((f, i) => (map[f.field] = i < cells[0].length ? i : null));
     else {
       // Matched before (`remember`): those first.
       const known = isObj(recall().columns) ? recall().columns : {}, used = new Set();
       cells[0].forEach((h, i) => {
         const f = known[plain(h)];
-        if (f && cfg.fields.some((x) => x.field === f) && map[f] == null) (map[f] = i), used.add(i);
+        if (f && fromFile.some((x) => x.field === f) && map[f] == null) (map[f] = i), used.add(i);
       });
-      const pairs = cfg.fields.flatMap((f) => cells[0].map((h, i) => [f.field, i, score(f, h)])).filter((p) => p[2] >= 0.5).sort((a, b) => b[2] - a[2]);
+      const pairs = fromFile.flatMap((f) => cells[0].map((h, i) => [f.field, i, score(f, h)])).filter((p) => p[2] >= 0.5).sort((a, b) => b[2] - a[2]);
       for (const [field, i] of pairs) if (map[field] == null && !used.has(i)) (map[field] = i), used.add(i);
     }
     drawMap();
@@ -135,7 +144,7 @@
     const box = $("[data-imp-map]:not([data-imp-values])");
     const out = [make("span", L("Field"), { "data-head": "" }), make("span", L("Column in the file"), { "data-head": "" }), make("span", L("Sample"), { "data-head": "" })];
     const rows = cells.slice(header ? 1 : 0);
-    for (const f of cfg.fields) {
+    for (const f of fromFile) {
       const label = make("span"), s = make("select", null, { "aria-label": L("Column for {name}", { name: f.label }), "data-imp-field": f.field }), cell = make("span");
       label.append(make("b", f.label));
       if (f.required) label.append(make("span", "*", { "data-req": "", "aria-label": L("Required") }));
@@ -149,10 +158,10 @@
     box.replaceChildren(...out);
     $("[data-imp-header] input").checked = header;
     $("[data-imp-file]").textContent = `${name} · ${L(["{n} row", "{n} rows"], { n: rows.length })}`;
-    const missing = cfg.fields.filter((f) => f.required && map[f.field] == null).map((f) => f.label);
+    const missing = fromFile.filter((f) => f.required && map[f.field] == null && f.default === undefined).map((f) => f.label);
     const p = $("[data-imp-missing]");
     p.textContent = missing.length ? L("Required, with no column: {names}", { names: missing.join(", ") }) : "";
-    $("[data-imp-review]").disabled = !rows.length || cfg.fields.every((f) => map[f.field] == null);
+    $("[data-imp-review]").disabled = !rows.length || fromFile.every((f) => map[f.field] == null);
     drawValues();
   }
 
@@ -178,7 +187,7 @@
   }
   function drawValues() {
     const box = $("[data-imp-values-list]"), kept = isObj(recall().values) ? recall().values : {}, out = [];
-    for (const f of cfg.fields) {
+    for (const f of fromFile) {
       const list = strays(f);
       if (!list.length) continue;
       const mine = (values[f.field] ??= {}), all = C.choices(f);
@@ -206,12 +215,15 @@
   // ---- 3. the rows, as values
   function review() {
     const rows = cells.slice(header ? 1 : 0).map((r, i) => {
-      const row = { _row: i + (header ? 2 : 1) };
-      for (const f of cfg.fields) {
+      const row = { _row: i + (header ? 2 : 1) }, empty = [];
+      for (const f of fromFile) {
         const text = map[f.field] == null ? "" : r[map[f.field]] ?? "", set = values[f.field]?.[C.fold(text)];
-        row[f.field] = text === "" && f.default !== undefined ? f.default : set != null ? set : C.parse(f, text, cfg.locale);
+        if (text === "" && f.default !== undefined) empty.push(f);
+        else row[f.field] = set != null ? set : C.parse(f, text, cfg.locale);
       }
-      return row;
+      // Defaults once the row's read, so they can use its other fields; then generated values.
+      for (const f of empty) row[f.field] = work(f.default, row, i);
+      return generate(row, i);
     });
     tableError({});
     remember();
@@ -304,7 +316,7 @@
     $("[data-imp-again]").focus();
   }
   function template() {
-    const head = cfg.fields.map((f) => f.label), sample = cfg.fields.map((f) => f.example ?? (C.choices(f)[0]?.label ?? ""));
+    const head = fromFile.map((f) => f.label), sample = fromFile.map((f) => f.example ?? (C.choices(f)[0]?.label ?? ""));
     const rows = sample.some((s) => s !== "") ? [head, sample] : [head];
     if (/\.xlsx$/.test(cfg.template)) Z.save(Z.workbook(rows), cfg.template);
     else Z.save(new Blob(["﻿" + Z.toCsv(rows) + "\r\n"], { type: "text/csv;charset=utf-8" }), cfg.template);
@@ -352,6 +364,14 @@
   // A cell the server sent back is right until it's sent again.
   table.addEventListener("celledit", (e) => {
     const { key, field } = e.detail, errors = { ...given() };
+    // Generated values follow the edit. The row was made for this edit (undo keeps the one
+    // before), so it's changed where it is and the table keeps its undo.
+    const rows = api.state[cfg.bind], row = Array.isArray(rows) && rows.find((r) => String(r?._row) === String(key));
+    if (row && cfg.fields.some(made)) {
+      const was = cfg.fields.filter(made).map((f) => row[f.field]);
+      generate(row, row._row - (header ? 2 : 1));
+      if (cfg.fields.filter(made).some((f, i) => !Object.is(row[f.field], was[i])) && !errors[key]?.[field]) return api.set(cfg.bind, rows);
+    }
     if (!errors[key]?.[field]) return;
     const { [field]: _, ...rest } = errors[key];
     if (Object.keys(rest).length) errors[key] = rest;

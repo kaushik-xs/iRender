@@ -1225,6 +1225,17 @@ Phone, time, rating (`max` stars) and file (`accept`, one or several) fields mak
 
 A choice is read from its value or its label, or from one of the option's `aliases` (`{ value: male, label: Male, aliases: [M] }`). The values in a select field's column that are none of those are listed under the columns, most used first, each to be matched to a choice or left as it is (the review flags those): a short one only one choice begins ("B" for School bus) is matched already. `remember: students` keeps the columns and values matched under that name in this browser, so the next file whose columns have the same names is matched the same way; nothing about the rows is kept.
 
+A field can be worked out rather than read. `value` makes it for every row, from the row's other fields: it isn't matched to a column, its cell in the review isn't edited, and it follows an edit to a field it's made from. `default` is used when a field's cell is empty (or it has no column), after the row's other fields are read. Either is a fixed value or an expression with the same functions as anywhere else, which sees the row's fields, `_index` (the row's place in the file, from 0), `_row` (its line in the file) and the page's state:
+
+```yaml
+fields:
+  - { field: region, type: select, options: [north, south] }
+  - { field: joined, type: date, default: "{{ today() }}" }
+  - { field: code, label: Code, unique: true, value: "{{ upper(slice(region, 0, 3)) + '-' + date(joined, 'YYYY') + '-' + pad(_index + 1, 4) }}" }
+```
+
+A generated value is checked like the others (`required`, `pattern`, `unique`), so two rows that make the same code are flagged before anything is sent. It's worked out as the rows are read and as they're edited: state that changes later doesn't change it. As in a form, a number that must be unique across everyone's imports is only a preview: the server takes or confirms it as each batch arrives.
+
 ## Data sources
 
 `ui-data-source` says how one kind of record is fetched by id, for `expand` on a data table or a `ui-data-query`. It draws nothing; its `name` is what they call it. Many ids in one call is `batch`: GET `<url>?ids=1,2,3` by default (`param` renames `ids`, `style: repeat` sends `ids=1&ids=2`, `params` adds fixed ones), or `method: POST`, which sends `{ ids: [...] }` with `body`'s fields, for an API that keeps ids out of addresses. At most `max` ids go in a call (default 50), and a GET's address stays under 2,000 characters. The answer is a list of records (each with its id in `key`, default `id`) or a map by id, at `pick` (default: the answer, or its `rows`, `data` or `items`). An API with no bulk call takes `one: "/api/people/{id}"` instead, one call per id, `concurrency` at a time (default 4); a 404 means there's no such record.

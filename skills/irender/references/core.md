@@ -197,6 +197,8 @@ on:
 
 A failed request still stores its answer in `next`, so test for the field you need, as above. A number that must be unique (an invoice number) is only a preview in the browser: two people can open the form at once. Have the server take or confirm the number when the form is saved, and show what it answers. Where the format itself is the server's business, have it answer the finished value (`{{ next.code }}`).
 
+Rows imported from a spreadsheet get theirs with `value` on a `ui-import` field, worked out for each row from its other fields and `_index` (its place in the file), and `default` for an empty cell: `{ field: code, value: "{{ upper(region) + '-' + pad(_index + 1, 4) }}" }`. See the UI kit's Import.
+
 ## Dynamic content
 
 Parts of a page can come from API calls or other runtime work in four ways. Pick by *when* the data is known.

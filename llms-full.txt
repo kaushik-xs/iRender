@@ -1629,7 +1629,7 @@ ui-item: A thing in a list: an icon, image or initials, a title and description,
 ui-import: Rows from a spreadsheet (CSV, Excel, or pasted cells): its columns are matched to `fields`, the rows put right in an editable table, and the good ones handed over (an `import` event and `bindImported`) or posted to `url`.
   bind         statekey (required)  State key holding the rows while they're reviewed
   bindImported statekey  State key that gets the rows that passed, once imported (or sent)
-  fields       any (required)  What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have. A select's `options` may have `aliases` too, other ways a choice is written (`{ value: male, label: Male, aliases: [M] }`)
+  fields       any (required)  What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format, default, value }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have; `default`: its value when the cell is empty; `value`: worked out for each row rather than read from the file (`{{ upper(region) + '-' + pad(_index + 1, 4) }}`), not edited. Their expressions see the row's fields, `_index` (the row's place in the file, from 0), `_row` and the page's state. A select's `options` may have `aliases` too, other ways a choice is written (`{ value: male, label: Male, aliases: [M] }`)
   url          any  Post the rows here in batches, `{ rows }` as JSON; answering `{ errors: [{ row, field, message }] }` (`row` counts from 0 in the batch) sends those back to be put right
   params       any  With `url`, more to send with each batch; may use state
   batchSize    number  With `url`, rows per request (default 200)
@@ -2978,6 +2978,8 @@ on:
 ```
 
 A failed request still stores its answer in `next`, so test for the field you need, as above. A number that must be unique (an invoice number) is only a preview in the browser: two people can open the form at once. Have the server take or confirm the number when the form is saved, and show what it answers. Where the format itself is the server's business, have it answer the finished value (`{{ next.code }}`).
+
+Rows imported from a spreadsheet get theirs with `value` on a `ui-import` field, worked out for each row from its other fields and `_index` (its place in the file), and `default` for an empty cell: `{ field: code, value: "{{ upper(region) + '-' + pad(_index + 1, 4) }}" }`. See the UI kit's Import.
 
 ## Dynamic content
 
@@ -4543,6 +4545,17 @@ Phone, time, rating (`max` stars) and file (`accept`, one or several) fields mak
 `ui-import` takes rows from CSV, Excel (`.xlsx`) or cells pasted from a sheet, read in the browser. Its columns are matched to `fields` by `label`, `field` and `aliases` (people can change the match), the rows are put right in an editable data table, and those that pass are handed over: the `import` event, `bindImported`, and with `url`, a POST of `{ rows, offset, total }` per `batchSize`. The server may answer `{ errors: [{ row, field, message }] }` (`row` counted in the batch) to send rows back to the review. Dates, numbers and choices are read in the locale's way; `template` offers an empty file.
 
 A choice is read from its value or its label, or from one of the option's `aliases` (`{ value: male, label: Male, aliases: [M] }`). The values in a select field's column that are none of those are listed under the columns, most used first, each to be matched to a choice or left as it is (the review flags those): a short one only one choice begins ("B" for School bus) is matched already. `remember: students` keeps the columns and values matched under that name in this browser, so the next file whose columns have the same names is matched the same way; nothing about the rows is kept.
+
+A field can be worked out rather than read. `value` makes it for every row, from the row's other fields: it isn't matched to a column, its cell in the review isn't edited, and it follows an edit to a field it's made from. `default` is used when a field's cell is empty (or it has no column), after the row's other fields are read. Either is a fixed value or an expression with the same functions as anywhere else, which sees the row's fields, `_index` (the row's place in the file, from 0), `_row` (its line in the file) and the page's state:
+
+```yaml
+fields:
+  - { field: region, type: select, options: [north, south] }
+  - { field: joined, type: date, default: "{{ today() }}" }
+  - { field: code, label: Code, unique: true, value: "{{ upper(slice(region, 0, 3)) + '-' + date(joined, 'YYYY') + '-' + pad(_index + 1, 4) }}" }
+```
+
+A generated value is checked like the others (`required`, `pattern`, `unique`), so two rows that make the same code are flagged before anything is sent. It's worked out as the rows are read and as they're edited: state that changes later doesn't change it. As in a form, a number that must be unique across everyone's imports is only a preview: the server takes or confirms it as each batch arrives.
 
 ## Data sources
 

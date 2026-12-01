@@ -3,7 +3,7 @@
 //! `ui-data-table`, and those that pass are handed to the page or posted to a URL in
 //! batches. `import.js` reads, matches and sends; the table checks.
 
-use crate::{BORDER, DESTRUCTIVE, MUTED, ON_PRIMARY, PRIMARY, PRIMARY_FILL, SUBTLE, TEXT, forms, instance_id, lit, synthetic};
+use crate::{BORDER, DESTRUCTIVE, MUTED, ON_PRIMARY, PRIMARY, PRIMARY_FILL, SUBTLE, TEXT, field, forms, instance_id, lit, synthetic};
 use irender_core::{
     ComponentInfo, Node, PropDef, PropKind, StyleBlock,
     expr::{self, Expr},
@@ -23,7 +23,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new(
         "fields",
         PropKind::Any,
-        "What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have. A select's `options` may have `aliases` too, other ways a choice is written (`{ value: male, label: Male, aliases: [M] }`)",
+        "What each row has: `[{ field, label, type, options, required, min, max, pattern, unique, message, aliases, example, format, default, value }]`; `type`: text, multiline, number, date, select or checkbox; `aliases`: other names its column may have; `default`: its value when the cell is empty; `value`: worked out for each row rather than read from the file (`{{ upper(region) + '-' + pad(_index + 1, 4) }}`), not edited. Their expressions see the row's fields, `_index` (the row's place in the file, from 0), `_row` and the page's state. A select's `options` may have `aliases` too, other ways a choice is written (`{ value: male, label: Male, aliases: [M] }`)",
     )
     .required(),
     PropDef::new("url", PropKind::Any, "Post the rows here in batches, `{ rows }` as JSON; answering `{ errors: [{ row, field, message }] }` (`row` counts from 0 in the batch) sends those back to be put right"),
@@ -153,6 +153,24 @@ impl Component for Import {
         }
         if fields.is_empty() {
             return Err(RenderError::new(node, "`ui-import` needs `fields`"));
+        }
+        // Generated values: a field's `value` (always worked out) or `default` (when its cell
+        // is empty) with `{{ }}` is compiled for the browser, where it sees the row's fields,
+        // `_index` (its place among the file's rows, from 0), `_row` and the page's state.
+        let mut names: Vec<String> = fields.iter().filter_map(|f| field(f, "field")).collect();
+        names.extend(["_index".into(), "_row".into()]);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        for f in &mut fields {
+            let name = field(f, "field").unwrap_or_default();
+            let Json::Object(f) = f else { continue };
+            for k in ["value", "default"] {
+                let Some(Json::String(src)) = f.get(k) else { continue };
+                if !irender_core::Template::is_template(src) {
+                    continue;
+                }
+                let t = irender_core::Template::parse(src).map_err(|e| RenderError::new(node, format!("`{k}` of `{name}`: {e}")))?;
+                f.insert(k.into(), json!({ "$irender": cx.client_val_js(&irender_core::Val::Tpl(t), &names) }));
+            }
         }
         if let Some(u) = node.prop("url").filter(|u| !cx.is_reactive(u)) {
             let u = expr::stringify(&cx.eval(u));
@@ -303,7 +321,10 @@ impl Component for Import {
             for k in ["aliases", "example", "default"] {
                 c.remove(k);
             }
-            c.insert("edit".into(), ty);
+            // A generated value isn't edited: it follows the row's other fields.
+            if c.remove("value").is_none() {
+                c.insert("edit".into(), ty);
+            }
             columns.push(Json::Object(c));
         }
         let mut table = synthetic(

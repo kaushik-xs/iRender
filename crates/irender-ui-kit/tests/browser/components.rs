@@ -3448,6 +3448,56 @@ root:
 
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
+fn import_generates_values() {
+    check(
+        "import-generated",
+        r##"
+state: { draft: [], rows: [], start: "2026-03-04" }
+root:
+  type: ui-import
+  props:
+    bind: draft
+    bindImported: rows
+    fields:
+      - { field: name, label: Name, required: true }
+      - { field: region, label: Region, type: select, options: [{ value: north, label: North }, { value: south, label: South }] }
+      - { field: joined, label: Joined, type: date, default: "{{ start }}" }
+      - { field: code, label: Code, unique: true, value: "{{ upper(slice(region, 0, 3)) + '-' + date(joined, 'YYYY') + '-' + pad(_index + 1, 4) }}" }
+"##,
+        r##"
+        const csv = 'Name,Region,Joined\nAda,north,2026-01-02\nBob,south,\nCy,north,2025-05-05\n';
+        carry("paste", $("[data-imp-zone] input"), "clipboardData", { files: [new File([csv], "c.csv", { type: "text/csv" })], getData: () => "" });
+        await until(() => !$("[data-imp-step=match]").hidden);
+        // Not matched to a column: it's worked out.
+        log($$("[data-imp-field]").map((s) => s.dataset.impField).join("|"));
+        $("[data-imp-review]").click(); await wait(30);
+        log(S().draft.map((r) => `${r.joined} ${r.code}`).join(", "));
+        // An edit the value is made from: the value follows it.
+        const cell = $$("[data-dt-body] > tr")[1].querySelector("[data-dt-col=region]"); cell.click(); key("Enter"); const s = $("[data-dt-editor]"); s.value = String([...s.options].findIndex((o) => o.text === "North")); s.dispatchEvent(new Event("change", { bubbles: true })); await wait(30);
+        log(S().draft[1].code, $$("[data-dt-body] > tr")[1].querySelector("[data-dt-col=code]").textContent);
+        // Its own cell isn't edited.
+        $$("[data-dt-body] > tr")[1].querySelector("[data-dt-col=code]").click(); key("Enter"); await wait(30);
+        log(!!$("[data-dt-editor]"));
+        // Undone, and done again: the value with it.
+        key("z", { ctrlKey: true }); await wait(30); log(S().draft[1].region, S().draft[1].code);
+        key("y", { ctrlKey: true }); await wait(30); log(S().draft[1].region, S().draft[1].code);
+        $("[data-imp-go]").click(); await wait(30);
+        log(S().rows.map((r) => r.code).join(","));
+"##,
+        &[
+            "name|region|joined",
+            "2026-01-02 NOR-2026-0001, 2026-03-04 SOU-2026-0002, 2025-05-05 NOR-2025-0003",
+            "NOR-2026-0002 NOR-2026-0002",
+            "false",
+            "south SOU-2026-0002",
+            "north NOR-2026-0002",
+            "NOR-2026-0001,NOR-2026-0002,NOR-2025-0003",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
 fn stats_details_comments_and_typed_inputs() {
     check(
         "inputs",
