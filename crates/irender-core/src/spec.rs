@@ -105,13 +105,29 @@ pub enum Invalidates {
 }
 
 /// A declarative action. Configs never contain code; `call` hands off to the host app.
+///
+/// Every action takes `when`: an expression, and the action runs only when it's true
+/// (`when: "{{ response.status == 401 }}"`).
+// `Submit` is the big one; actions are read once, when a document loads.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ActionSpec {
-    /// Set a `state` key to a value (usually an expression).
-    SetState { key: String, value: Json },
+    /// Set a `state` key to a value (usually an expression). The key may be a path into
+    /// an object kept in state (`draft.customer`, `fields[{{ f.key }}]`): the objects on the
+    /// way are copied with that field changed.
+    SetState {
+        key: String,
+        value: Json,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
     /// Go to a URL.
-    Navigate { url: String },
+    Navigate {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
     /// Send `body` as JSON (or a query string for GET). Optionally store the JSON response in `into`.
     Submit {
         endpoint: String,
@@ -119,6 +135,9 @@ pub enum ActionSpec {
         method: String,
         #[serde(default)]
         body: IndexMap<String, Json>,
+        /// Request headers, e.g. `{ x-requested-with: app }`. Values may use `{{ }}`.
+        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        headers: IndexMap<String, Json>,
         #[serde(default)]
         into: Option<String>,
         /// Records of `ui-data-source`s fetched again once it succeeds: source names
@@ -126,15 +145,44 @@ pub enum ActionSpec {
         /// an id or a list).
         #[serde(default)]
         invalidates: Option<Invalidates>,
+        /// Actions run when the answer is a success (2xx), with `response` in scope:
+        /// `{ ok, status, data }`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_success: Option<Box<OneOrMany<ActionSpec>>>,
+        /// Actions run when it fails: an answer that isn't 2xx, or no answer (`status` 0,
+        /// and `error` says why), with `response` in scope as for `on_success`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_error: Option<Box<OneOrMany<ActionSpec>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
     },
     /// Dispatch an `irender:call` DOM event with `{ name, args, state }` for the host app to handle.
     Call {
         name: String,
         #[serde(default)]
         args: IndexMap<String, Json>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
     },
     /// Pause before the next action, e.g. to hide a toast after a few seconds. At most 60 000 ms.
-    Wait { ms: u64 },
+    Wait {
+        ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
+}
+
+impl ActionSpec {
+    /// Its `when`, if it has one.
+    pub fn when(&self) -> Option<&str> {
+        match self {
+            ActionSpec::SetState { when, .. }
+            | ActionSpec::Navigate { when, .. }
+            | ActionSpec::Submit { when, .. }
+            | ActionSpec::Call { when, .. }
+            | ActionSpec::Wait { when, .. } => when.as_deref(),
+        }
+    }
 }
 
 fn default_method() -> String {

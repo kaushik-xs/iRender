@@ -555,3 +555,30 @@ fn same_spot_markers_spread_and_shapes_drawn_by_hand() {
         ],
     );
 }
+
+/// `symbol` draws ships, planes and dots on their places, turned to `heading` and sized by
+/// `size`; the map's `symbol` is every row's unless the row says.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn ship_and_plane_symbols_in_chrome() {
+    let doc = json!({ "version": 1,
+        "state": { "rows": [
+            { "id": "s", "lat": 24.1, "lng": 56.8, "title": "Vessel", "heading": 90, "tone": "info", "label": "X" },
+            { "id": "f", "lat": 24.2, "lng": 56.9, "title": "Flight", "symbol": "flight", "course": 45 },
+            { "id": "p", "lat": 24.3, "lng": 57.0, "title": "Port", "symbol": "dot", "size": 40, "label": "7" },
+            { "id": "q", "lat": 24.4, "lng": 57.1, "title": "Pin", "symbol": "pin" } ] },
+        "root": { "type": "ui-map", "attrs": { "id": "m" }, "props": { "markers": "{{ rows }}", "symbol": "ship" } } });
+    let driver = r##"
+      await ready("m");
+      const d = (id) => { const p = pin("m", id); return [p.dataset.symbol ?? "pin", p.style.getPropertyValue("--heading") || "-", p.style.getPropertyValue("--size") || "-", p.textContent || "-"].join(" "); };
+      log("ship", d("s"));
+      log("plane", d("f"));
+      log("dot", d("p"), pin("m", "p").offsetWidth);
+      log("pin", d("q"));
+      log("turned", getComputedStyle(pin("m", "s").querySelector("svg")).transform !== "none");
+      set("rows", S().rows.map((r) => (r.id === "s" ? { ...r, heading: 180 } : r))); await wait(50);
+      log("follows", d("s"));
+    "##;
+    let Some(lines) = run("symbols", doc, "", driver) else { return };
+    check(lines, &["ship ship 90deg - -", "plane plane 45deg - -", "dot dot - 40px 7 40", "pin pin - - -", "turned true", "follows ship 180deg - -"]);
+}

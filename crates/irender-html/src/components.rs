@@ -244,7 +244,7 @@ static INPUT_BASE: LazyLock<StyleBlock> = LazyLock::new(|| {
 });
 
 const INPUT_PROPS: &[PropDef] = &[
-    PropDef::new("bind", PropKind::StateKey, "State key kept in sync with the value (`checked` for checkboxes)"),
+    PropDef::new("bind", PropKind::StatePath, "State key kept in sync with the value (`checked` for checkboxes)"),
     PropDef::new("type", PropKind::String, "Input type (default `text`)"),
     PropDef::new("placeholder", PropKind::Any, ""),
     PropDef::new("name", PropKind::String, "Form field name (bound radios default to the `bind` key)"),
@@ -279,8 +279,9 @@ impl Input {
                 el.attr(name, v.clone());
             }
         }
-        if let Some(key) = cx.prop_string(node, "bind") {
-            let current = cx.lookup(std::slice::from_ref(&key));
+        if let Some(bound) = cx.bound(node, "bind") {
+            let current = cx.bound_value(&bound);
+            let key = bound.key.clone();
             match ty.as_str() {
                 "checkbox" => {
                     el.attr("checked", expr::truthy(&current));
@@ -298,7 +299,7 @@ impl Input {
                     el.attr("value", current);
                 }
             }
-            el.bind(key);
+            el.bind_to(&bound);
         } else if let Some(v) = node.prop("value") {
             el.attr("value", v.clone());
         }
@@ -319,7 +320,7 @@ const SELECT_PROPS: &[PropDef] = &[
         "Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.",
     )
     .required(),
-    PropDef::new("bind", PropKind::StateKey, "State key kept in sync with the selected value (a list of them with `multiple`)"),
+    PropDef::new("bind", PropKind::StatePath, "State key kept in sync with the selected value (a list of them with `multiple`)"),
     PropDef::new("multiple", PropKind::Bool, "Several can be picked (a list box; Ctrl or ⌘ and a click, Shift for a run); the key holds a list"),
     PropDef::new("placeholder", PropKind::Any, "Text of a first, empty option (not with `multiple`)"),
     PropDef::new("name", PropKind::String, "Form field name"),
@@ -361,9 +362,9 @@ impl Select {
             None | Some(Json::Null) => Vec::new(),
             Some(_) => return Err(RenderError::new(node, "`options` must evaluate to an array")),
         };
-        let bind = cx.prop_string(node, "bind");
+        let bind = cx.bound(node, "bind");
         let selected = match &bind {
-            Some(key) => cx.lookup(std::slice::from_ref(key)),
+            Some(bound) => cx.bound_value(bound),
             None => cx.prop(node, "value").unwrap_or(Json::Null),
         };
         let multiple = cx.prop(node, "multiple").is_some_and(|m| expr::truthy(&m));
@@ -388,8 +389,8 @@ impl Select {
         if let Some(o) = node.prop("options") {
             el.options(o);
         }
-        if let Some(key) = bind {
-            el.bind(key);
+        if let Some(bound) = &bind {
+            el.bind_to(bound);
         }
         cx.open(&el, node)?;
         if let Some(text) = cx.prop_string(node, "placeholder").filter(|_| !multiple) {
@@ -421,7 +422,7 @@ static TEXTAREA_BASE: LazyLock<StyleBlock> =
     LazyLock::new(|| INPUT_BASE.clone().set("resize", "vertical"));
 
 const TEXTAREA_PROPS: &[PropDef] = &[
-    PropDef::new("bind", PropKind::StateKey, "State key kept in sync with the text"),
+    PropDef::new("bind", PropKind::StatePath, "State key kept in sync with the text"),
     PropDef::new("placeholder", PropKind::Any, ""),
     PropDef::new("name", PropKind::String, "Form field name"),
     PropDef::new("rows", PropKind::Any, "Visible lines (default 3)"),
@@ -454,10 +455,10 @@ impl Textarea {
                 el.attr(name, v.clone());
             }
         }
-        if let Some(key) = cx.prop_string(node, "bind") {
+        if let Some(bound) = cx.bound(node, "bind") {
             // Initial text only: the runtime keeps the value in sync from then on.
-            el.text(Val::Lit(cx.lookup(std::slice::from_ref(&key))));
-            el.bind(key);
+            el.text(Val::Lit(cx.bound_value(&bound)));
+            el.bind_to(&bound);
         } else if let Some(v) = node.prop("value") {
             el.text(v);
         }

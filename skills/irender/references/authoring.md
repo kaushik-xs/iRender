@@ -49,35 +49,42 @@ Prefer ui-kit components over hand-styled `element`s whenever a kit is in use. T
 Any string may contain `{{ … }}`.
 
 - **Grammar:** paths (`user.name`, `items[0]`, `row['first-name']`, `cart.length`), string, number, boolean and `null` literals, arithmetic `+ - * / %`, comparisons `== != < <= > >=`, `&& || !`, `a ? b : c` and parentheses.
-- **Functions:** only `range(n)` / `range(start, end)`, `includes(list, value)`, `toggle(list, value)`, `round(x, digits)`, and for text `pad(x, width, fill)` (`pad(42, 5)` is `00042`, `fill` defaults to `0`), `upper(s)`, `lower(s)`, `trim(s)`, `slice(s, start, end)` (negative counts from the end), `replace(s, find, with)` (literal, every one) and `date(d, format)` (`d` is `YYYY-MM-DD[THH:mm[:ss]]` text, taken as written, or epoch ms in UTC; tokens `YYYY YY MM M DD D HH H mm ss`, `[text]` kept; not a date gives `null`), `now()` (`YYYY-MM-DDTHH:mm:ss`) and `today()` (`YYYY-MM-DD`), both in the viewer's time zone and read in the browser. There are no others: no `map`, `filter`, `join`, `toUpperCase`, `Math.*`, `Date`, template literals or arrow functions. A code like `INV-2026-0042` is `"{{ 'INV-' + date(day, 'YYYY') + '-' + pad(seq, 4) }}"`.
-- **No array or object literals inside `{{ }}`:** write the structure in YAML or JSON instead, with expressions in its leaves: `value: { title: Saved, description: "Hi {{ name }}", tags: ["{{ tag }}"] }`. An action's object or list is filled in when the action runs.
-- **Paths only:** `.field` and `[i]` follow paths, not call results (`range(n).length` is invalid).
+- **Functions:** only these.
+  - Numbers and sets: `range(n)` / `range(start, end)`, `includes(list, value)`, `toggle(list, value)`, `round(x, digits)`.
+  - Text: `pad(x, width, fill)` (`pad(42, 5)` is `00042`, `fill` defaults to `0`), `upper(s)`, `lower(s)`, `trim(s)`, `slice(s, start, end)` (negative counts from the end), `replace(s, find, with)` (literal, every one), `join(list, sep)` (default `, `).
+  - Lists, by field name, never by code: `map(list, 'field')` (`'a.b'` nested, `''` the item), `filter(list, 'field')` (truthy), `filter(list, 'field', value)` (equal), `filter(list, 'field', value, op)` with `op` one of `== != < <= > >= in contains`, `find(list, …)` (first or `null`), `count(list)` / `count(list, …)`, `sum` / `min` / `max(list, 'field')`, `sort(list, 'field', 'desc')` (`null` last), `unique(list, 'field')`, `flat(list)`, `keys(obj)`, `values(obj)`.
+  - JSON: `json(value)` (to text), `parse(text)` (`null` if it isn't JSON).
+  - Dates: `date(d, format)` (`d` is `YYYY-MM-DD[THH:mm[:ss]]` text, taken as written, or epoch ms in UTC; tokens `YYYY YY MM M DD D HH H mm ss`, `[text]` kept; not a date gives `null`), `date(d, format, zone)` (the moment in `UTC`, `+04:00`, `Asia/Muscat` or `local`; text with an offset is that moment, without one UTC), `diff(a, b, unit)` (whole `seconds minutes hours days weeks` from `a` to `b`, default days), `relative(d)` (`5 minutes ago`, `in 2 days`; `relative(d, from)` from another moment), `now()` (`YYYY-MM-DDTHH:mm:ss+05:30`, with the viewer's offset) and `today()` (`YYYY-MM-DD`). `now()`, `relative(d)` and named zones are the browser's, and text that uses them refreshes every second.
+  - There are no others: no `toUpperCase`, `Math.*`, `Date`, template literals or arrow functions (`filter(runs, r => …)` is invalid: use `filter(runs, 'status', 'running')`). A code like `INV-2026-0042` is `"{{ 'INV-' + date(day, 'YYYY') + '-' + pad(seq, 4) }}"`.
+- **Lists but no objects inside `{{ }}`:** `['done', 'failed']` is fine. For an object, write the structure in YAML or JSON instead, with expressions in its leaves: `value: { title: Saved, description: "Hi {{ name }}", tags: ["{{ tag }}"] }`. An action's object or list is filled in when the action runs.
+- **Lookups:** `.field` and `[i]` follow anything, call results included: `find(rows, 'id', 3).name`, `parse(text).a`, `['low', 'high'][i]`.
 - **Live or server-side:** a path whose first name is a `state` key updates live in the browser. Any other path is filled from server `data` at render time. Inside a `list`, `item` and `index` (or the `as` / `index` names) are in scope.
 - **Exact values:** a string that is only one expression keeps the value's type (`"{{ count }}"` is a number). Mixed text makes a string: `"Buy {{ qty }}"`.
 
 ## State and actions
 
 - **Declare state:** every state key an action sets, a control `bind`s or an expression reads live must be declared in `state` with its starting value. Undeclared keys are errors.
-- **Top-level keys only:** `bind` and `set_state` `key` take a top-level key, never a path like `draft.customer`. A form needs one flat key per field (`customer`, `product`), which `submit` then gathers in its `body`.
+- **Paths into a key:** `set_state`'s `key` and the `bind` of `input`, `select`, `textarea` (and `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group`, `ui-slider`) may be a path into a declared key: `draft.customer`, `rows[0].done`, `values[{{ f.key }}]` (a form whose fields come from data, inside a `list` over them). Only the first name must be in `state`. Other components' `bind` takes a plain key.
+- **`when`:** any action takes `when: "{{ … }}"` and runs only when it's true.
 - **Event names:** `on` maps a DOM event (`click`, `input`, `change`, `submit`, `keydown`, …) or `mount` (when the element first appears) to one action or a list. A list runs in order, and `submit` waits for its response.
 
 | action | fields |
 |---|---|
 | `set_state` | `key`, `value` (usually an expression) |
 | `navigate` | `url` |
-| `submit` | `endpoint`, `method` (default POST), `body` (object; a query string for GET), `into` (state key for the JSON response), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
-| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app |
+| `submit` | `endpoint`, `method` (default POST), `body` (object; a query string for GET), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
+| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only) |
 | `wait` | `ms` (at most 60000) |
 
 There is no other action and no inline JavaScript. Anything custom goes through `call`.
 
 - **What gets evaluated:** in actions, every `{{ }}` is, however deep: a `set_state` value, each field of `submit`'s `body` (`body: { customer: "{{ customer }}" }`) and `call`'s `args`, objects and lists in them included. In component props, the component decides (a column's `{{ row.x }}` is filled per row).
-- **`submit` failures:** they don't stop the chain. A non-2xx response is still stored in `into`, and a network error fires an `irender:error` DOM event. Either way, the following actions run. Success fires `irender:submitted` with `{ ok, status, data }`. To act only on success, show the outcome with an `if` on the response stored in `into` (e.g. `{{ saved.id }}`), or let the host handle the request through `call`.
+- **`submit` outcomes:** `on_success` runs for a 2xx answer and `on_error` for anything else, including no answer (`response.status` 0, `response.error` says why); use `when` inside them to tell cases apart (`when: "{{ response.status == 401 }}"`). A non-2xx response is still stored in `into`. Failures don't stop the chain: the actions after the `submit` run either way, after its `on_success` / `on_error`. The DOM also gets `irender:submitted` (`{ ok, status, data }`) or, with no answer, `irender:error`.
 - **Forms:** `on.submit` on an `element` with `tag: form` whose actions include `submit` prevents the browser's own navigation.
 
 ## Form controls
 
-`input`, `select` and `textarea`, and their `ui-*` versions, take `bind: <state key>` for two-way binding. A checkbox binds a boolean. A radio needs a `value`. `select` / `ui-select` `options` are values or `{ value, label, disabled }`.
+`input`, `select` and `textarea`, and their `ui-*` versions, take `bind: <state key>` (or a path into one, above) for two-way binding. A checkbox binds a boolean. A radio needs a `value`. `select` / `ui-select` `options` are values or `{ value, label, disabled }`.
 
 ## Conditionals and lists
 

@@ -836,20 +836,60 @@ fn icon_name(cx: &RenderCx<'_>, value: &Val) -> Option<Val> {
     name.then(|| lit(n))
 }
 
-/// The icon kit's `ui-icon` for `name`, decorative.
+/// The icon names a value from state can be, when its expression only picks between
+/// names written in it (`?:` over string literals): `a ? 'play' : 'pause'`. `None` when
+/// it can be anything else, e.g. text or an emoji read from state.
+fn icon_choices(value: &Val) -> Option<Vec<String>> {
+    fn walk(e: &Expr, out: &mut Vec<String>) -> bool {
+        match e {
+            Expr::Cond(_, a, b) => walk(a, out) && walk(b, out),
+            Expr::Lit(Json::String(n))
+                if !n.is_empty() && n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == ':') =>
+            {
+                if !out.contains(n) {
+                    out.push(n.clone());
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+    let Val::Tpl(t) = value else { return None };
+    let mut out = Vec::new();
+    (walk(t.as_single_expr()?, &mut out) && out.len() <= 32).then_some(out)
+}
+
+/// The icon kit's `ui-icon` for `name`, decorative. `names`: every name a `name` from
+/// state may be.
 fn icon_kit(cx: &mut RenderCx<'_>, node: &Node, name: &Val, size: u32) -> Result<(), RenderError> {
+    icon_kit_names(cx, node, name, None, size)
+}
+
+fn icon_kit_names(cx: &mut RenderCx<'_>, node: &Node, name: &Val, names: Option<Vec<String>>, size: u32) -> Result<(), RenderError> {
     let size = format!("calc({size}px * var(--size-icon, 1))");
-    let mut i = synthetic(node, "ui-icon", vec![("name", name.clone()), ("size", lit(size))], Vec::new(), Vec::new());
+    let mut props = vec![("name", name.clone()), ("size", lit(size))];
+    if let Some(names) = names {
+        props.push(("names", lit(Json::Array(names.into_iter().map(Json::String).collect()))));
+    }
+    let mut i = synthetic(node, "ui-icon", props, Vec::new(), Vec::new());
     i.style = irender_core::StyleBlock::from_pairs(&[("flex-shrink", "0")]);
     cx.render(&i)
 }
 
 /// An icon in front of a label: a `ui-icon` when the icon kit is registered and the
 /// value is an icon name (`settings`, `it:database`), otherwise the value as text,
-/// e.g. an emoji. Decorative either way: the label next to it names the thing.
+/// e.g. an emoji. Decorative either way: the label next to it names the thing. A value
+/// from state that only picks between names written in it (`{{ on ? 'pause' : 'play'
+/// }}`) draws each of them and shows the current one.
 fn icon(cx: &mut RenderCx<'_>, node: &Node, value: &Val, size: u32) -> Result<(), RenderError> {
     if let Some(name) = icon_name(cx, value) {
         return icon_kit(cx, node, &name, size);
+    }
+    if cx.is_reactive(value)
+        && cx.has_component("ui-icon")
+        && let Some(names) = icon_choices(value)
+    {
+        return icon_kit_names(cx, node, value, Some(names), size);
     }
     let mut span = Element::new("span");
     span.attr("aria-hidden", "true").attr("data-icon", true).text(value.clone());

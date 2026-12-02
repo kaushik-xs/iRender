@@ -56,35 +56,42 @@ Prefer ui-kit components over hand-styled `element`s whenever a kit is in use. T
 Any string may contain `{{ … }}`.
 
 - **Grammar:** paths (`user.name`, `items[0]`, `row['first-name']`, `cart.length`), string, number, boolean and `null` literals, arithmetic `+ - * / %`, comparisons `== != < <= > >=`, `&& || !`, `a ? b : c` and parentheses.
-- **Functions:** only `range(n)` / `range(start, end)`, `includes(list, value)`, `toggle(list, value)`, `round(x, digits)`, and for text `pad(x, width, fill)` (`pad(42, 5)` is `00042`, `fill` defaults to `0`), `upper(s)`, `lower(s)`, `trim(s)`, `slice(s, start, end)` (negative counts from the end), `replace(s, find, with)` (literal, every one) and `date(d, format)` (`d` is `YYYY-MM-DD[THH:mm[:ss]]` text, taken as written, or epoch ms in UTC; tokens `YYYY YY MM M DD D HH H mm ss`, `[text]` kept; not a date gives `null`), `now()` (`YYYY-MM-DDTHH:mm:ss`) and `today()` (`YYYY-MM-DD`), both in the viewer's time zone and read in the browser. There are no others: no `map`, `filter`, `join`, `toUpperCase`, `Math.*`, `Date`, template literals or arrow functions. A code like `INV-2026-0042` is `"{{ 'INV-' + date(day, 'YYYY') + '-' + pad(seq, 4) }}"`.
-- **No array or object literals inside `{{ }}`:** write the structure in YAML or JSON instead, with expressions in its leaves: `value: { title: Saved, description: "Hi {{ name }}", tags: ["{{ tag }}"] }`. An action's object or list is filled in when the action runs.
-- **Paths only:** `.field` and `[i]` follow paths, not call results (`range(n).length` is invalid).
+- **Functions:** only these.
+  - Numbers and sets: `range(n)` / `range(start, end)`, `includes(list, value)`, `toggle(list, value)`, `round(x, digits)`.
+  - Text: `pad(x, width, fill)` (`pad(42, 5)` is `00042`, `fill` defaults to `0`), `upper(s)`, `lower(s)`, `trim(s)`, `slice(s, start, end)` (negative counts from the end), `replace(s, find, with)` (literal, every one), `join(list, sep)` (default `, `).
+  - Lists, by field name, never by code: `map(list, 'field')` (`'a.b'` nested, `''` the item), `filter(list, 'field')` (truthy), `filter(list, 'field', value)` (equal), `filter(list, 'field', value, op)` with `op` one of `== != < <= > >= in contains`, `find(list, …)` (first or `null`), `count(list)` / `count(list, …)`, `sum` / `min` / `max(list, 'field')`, `sort(list, 'field', 'desc')` (`null` last), `unique(list, 'field')`, `flat(list)`, `keys(obj)`, `values(obj)`.
+  - JSON: `json(value)` (to text), `parse(text)` (`null` if it isn't JSON).
+  - Dates: `date(d, format)` (`d` is `YYYY-MM-DD[THH:mm[:ss]]` text, taken as written, or epoch ms in UTC; tokens `YYYY YY MM M DD D HH H mm ss`, `[text]` kept; not a date gives `null`), `date(d, format, zone)` (the moment in `UTC`, `+04:00`, `Asia/Muscat` or `local`; text with an offset is that moment, without one UTC), `diff(a, b, unit)` (whole `seconds minutes hours days weeks` from `a` to `b`, default days), `relative(d)` (`5 minutes ago`, `in 2 days`; `relative(d, from)` from another moment), `now()` (`YYYY-MM-DDTHH:mm:ss+05:30`, with the viewer's offset) and `today()` (`YYYY-MM-DD`). `now()`, `relative(d)` and named zones are the browser's, and text that uses them refreshes every second.
+  - There are no others: no `toUpperCase`, `Math.*`, `Date`, template literals or arrow functions (`filter(runs, r => …)` is invalid: use `filter(runs, 'status', 'running')`). A code like `INV-2026-0042` is `"{{ 'INV-' + date(day, 'YYYY') + '-' + pad(seq, 4) }}"`.
+- **Lists but no objects inside `{{ }}`:** `['done', 'failed']` is fine. For an object, write the structure in YAML or JSON instead, with expressions in its leaves: `value: { title: Saved, description: "Hi {{ name }}", tags: ["{{ tag }}"] }`. An action's object or list is filled in when the action runs.
+- **Lookups:** `.field` and `[i]` follow anything, call results included: `find(rows, 'id', 3).name`, `parse(text).a`, `['low', 'high'][i]`.
 - **Live or server-side:** a path whose first name is a `state` key updates live in the browser. Any other path is filled from server `data` at render time. Inside a `list`, `item` and `index` (or the `as` / `index` names) are in scope.
 - **Exact values:** a string that is only one expression keeps the value's type (`"{{ count }}"` is a number). Mixed text makes a string: `"Buy {{ qty }}"`.
 
 ## State and actions
 
 - **Declare state:** every state key an action sets, a control `bind`s or an expression reads live must be declared in `state` with its starting value. Undeclared keys are errors.
-- **Top-level keys only:** `bind` and `set_state` `key` take a top-level key, never a path like `draft.customer`. A form needs one flat key per field (`customer`, `product`), which `submit` then gathers in its `body`.
+- **Paths into a key:** `set_state`'s `key` and the `bind` of `input`, `select`, `textarea` (and `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group`, `ui-slider`) may be a path into a declared key: `draft.customer`, `rows[0].done`, `values[{{ f.key }}]` (a form whose fields come from data, inside a `list` over them). Only the first name must be in `state`. Other components' `bind` takes a plain key.
+- **`when`:** any action takes `when: "{{ … }}"` and runs only when it's true.
 - **Event names:** `on` maps a DOM event (`click`, `input`, `change`, `submit`, `keydown`, …) or `mount` (when the element first appears) to one action or a list. A list runs in order, and `submit` waits for its response.
 
 | action | fields |
 |---|---|
 | `set_state` | `key`, `value` (usually an expression) |
 | `navigate` | `url` |
-| `submit` | `endpoint`, `method` (default POST), `body` (object; a query string for GET), `into` (state key for the JSON response), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
-| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app |
+| `submit` | `endpoint`, `method` (default POST), `body` (object; a query string for GET), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
+| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only) |
 | `wait` | `ms` (at most 60000) |
 
 There is no other action and no inline JavaScript. Anything custom goes through `call`.
 
 - **What gets evaluated:** in actions, every `{{ }}` is, however deep: a `set_state` value, each field of `submit`'s `body` (`body: { customer: "{{ customer }}" }`) and `call`'s `args`, objects and lists in them included. In component props, the component decides (a column's `{{ row.x }}` is filled per row).
-- **`submit` failures:** they don't stop the chain. A non-2xx response is still stored in `into`, and a network error fires an `irender:error` DOM event. Either way, the following actions run. Success fires `irender:submitted` with `{ ok, status, data }`. To act only on success, show the outcome with an `if` on the response stored in `into` (e.g. `{{ saved.id }}`), or let the host handle the request through `call`.
+- **`submit` outcomes:** `on_success` runs for a 2xx answer and `on_error` for anything else, including no answer (`response.status` 0, `response.error` says why); use `when` inside them to tell cases apart (`when: "{{ response.status == 401 }}"`). A non-2xx response is still stored in `into`. Failures don't stop the chain: the actions after the `submit` run either way, after its `on_success` / `on_error`. The DOM also gets `irender:submitted` (`{ ok, status, data }`) or, with no answer, `irender:error`.
 - **Forms:** `on.submit` on an `element` with `tag: form` whose actions include `submit` prevents the browser's own navigation.
 
 ## Form controls
 
-`input`, `select` and `textarea`, and their `ui-*` versions, take `bind: <state key>` for two-way binding. A checkbox binds a boolean. A radio needs a `value`. `select` / `ui-select` `options` are values or `{ value, label, disabled }`.
+`input`, `select` and `textarea`, and their `ui-*` versions, take `bind: <state key>` (or a path into one, above) for two-way binding. A checkbox binds a boolean. A radio needs a `value`. `select` / `ui-select` `options` are values or `{ value, label, disabled }`.
 
 ## Conditionals and lists
 
@@ -193,7 +200,7 @@ button: A button. Wire it up with `on.click`.
   parts: label
   children: yes
 input: Form input.
-  bind         statekey  State key kept in sync with the value (`checked` for checkboxes)
+  bind         statepath  State key kept in sync with the value (`checked` for checkboxes)
   type         string  Input type (default `text`)
   placeholder  any  
   name         string  Form field name (bound radios default to the `bind` key)
@@ -202,7 +209,7 @@ input: Form input.
   children: no
 select: Dropdown.
   options      any (required)  Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.
-  bind         statekey  State key kept in sync with the selected value (a list of them with `multiple`)
+  bind         statepath  State key kept in sync with the selected value (a list of them with `multiple`)
   multiple     bool  Several can be picked (a list box; Ctrl or ⌘ and a click, Shift for a run); the key holds a list
   placeholder  any  Text of a first, empty option (not with `multiple`)
   name         string  Form field name
@@ -210,7 +217,7 @@ select: Dropdown.
   disabled     any  Boolean or expression
   children: no
 textarea: Multi-line text input.
-  bind         statekey  State key kept in sync with the text
+  bind         statepath  State key kept in sync with the text
   placeholder  any  
   name         string  Form field name
   rows         any  Visible lines (default 3)
@@ -755,7 +762,7 @@ ui-label: A form label.
   for          any  `id` of the control it labels (or put the control inside)
   children: yes
 ui-input: A text field. Same props as `input`.
-  bind         statekey  State key kept in sync with the value (`checked` for checkboxes)
+  bind         statepath  State key kept in sync with the value (`checked` for checkboxes)
   type         string  Input type (default `text`)
   placeholder  any  
   name         string  Form field name (bound radios default to the `bind` key)
@@ -763,7 +770,7 @@ ui-input: A text field. Same props as `input`.
   disabled     any  Boolean or expression
   children: no
 ui-textarea: A multi-line text field. Same props as `textarea`.
-  bind         statekey  State key kept in sync with the text
+  bind         statepath  State key kept in sync with the text
   placeholder  any  
   name         string  Form field name
   rows         any  Visible lines (default 3)
@@ -772,7 +779,7 @@ ui-textarea: A multi-line text field. Same props as `textarea`.
   children: no
 ui-select: A dropdown. Same props as `select`.
   options      any (required)  Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.
-  bind         statekey  State key kept in sync with the selected value (a list of them with `multiple`)
+  bind         statepath  State key kept in sync with the selected value (a list of them with `multiple`)
   multiple     bool  Several can be picked (a list box; Ctrl or ⌘ and a click, Shift for a run); the key holds a list
   placeholder  any  Text of a first, empty option (not with `multiple`)
   name         string  Form field name
@@ -781,7 +788,7 @@ ui-select: A dropdown. Same props as `select`.
   children: no
 ui-checkbox: A checkbox with a label.
   label        any  Text next to the box
-  bind         statekey  State key holding `true` / `false`
+  bind         statepath  State key holding `true` / `false`
   checked      any  Initially checked, when not bound
   name         string  Form field name
   disabled     any  Boolean or expression
@@ -789,7 +796,7 @@ ui-checkbox: A checkbox with a label.
   children: no
 ui-switch: An on/off toggle with a label (a checkbox with `role=switch`).
   label        any  Text next to the box
-  bind         statekey  State key holding `true` / `false`
+  bind         statepath  State key holding `true` / `false`
   checked      any  Initially checked, when not bound
   name         string  Form field name
   disabled     any  Boolean or expression
@@ -797,7 +804,7 @@ ui-switch: An on/off toggle with a label (a checkbox with `role=switch`).
   children: no
 ui-radio-group: A set of radio buttons for one choice.
   options      any (required)  Array of values or `{ value, label, disabled }`; may use state
-  bind         statekey  State key holding the chosen value
+  bind         statepath  State key holding the chosen value
   value        any  Initially chosen value, when not bound
   name         string  Form field name (default: the `bind` key)
   orientation  one of: vertical, horizontal  Default `vertical`
@@ -817,7 +824,7 @@ ui-pagination: Links to the previous, next and nearby pages. Follows `page`, `pa
   parts: list
   children: no
 ui-slider: Pick a number by dragging.
-  bind         statekey  State key holding the number
+  bind         statepath  State key holding the number
   min          any  Default 0
   max          any  Default 100
   step         any  Default 1
@@ -2667,7 +2674,8 @@ ui-flow-item: A palette entry: drag it onto a `ui-flow` to add its `node` there,
   children: yes
 ui-map: A map, on OpenStreetMap or Google Maps, with markers, popups, shapes, clusters and picking a place. A `ui-map-popup` child is the popup's content; `ui-map-panel` children float above it.
   provider     one of: osm, google  `osm` (default): OpenStreetMap, no key needed. `google`: Google Maps, which needs an API key
-  markers      any  Places, as rows: `{ id, lat, lng, title, description, label, tone, color, alarm, effect, href, draggable }`, usually from data or state. `label` is a letter, number or emoji in the pin
+  markers      any  Places, as rows: `{ id, lat, lng, title, description, label, tone, color, alarm, effect, href, draggable, symbol, heading, size }`, usually from data or state. `label` is a letter, number or emoji in the pin. `symbol` draws a `ship`, `plane` or `dot` on the place instead of a pin, turned to `heading` (degrees from north) and `size` px across
+  symbol       any  What every marker is drawn as, unless its row says: `pin` (default), `ship`, `plane` or `dot`
   latField     string  The rows' latitude field (default `lat`, else `latitude`)
   lngField     string  The rows' longitude field (default `lng`, else `lon`, `long` or `longitude`)
   titleField   string  The rows' title field (default `title`, else `name`)
@@ -2786,7 +2794,7 @@ ui-icon: An SVG icon from the icon kit's packs, drawn in the current text colour
 
 [![CI](https://github.com/kaushik-xs/iRender/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kaushik-xs/iRender/actions/workflows/ci.yml)
 
-Build UI from configuration. Write a document in JSON or YAML, then validate it and render it to HTML with a ~4.5 KB (gzipped) runtime for state and actions.
+Build UI from configuration. Write a document in JSON or YAML, then validate it and render it to HTML with a ~13 KB (gzipped) runtime for state and actions.
 
 ```sh
 cargo run -p irender-cli -- render examples/blocks/pricing.yaml --ui-kit --icon-kit -o pricing.html
@@ -2801,7 +2809,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 
 - **[`llms.txt`](https://github.com/kaushik-xs/iRender/blob/main/llms.txt)** is an index of the docs for models, and [`llms-full.txt`](https://github.com/kaushik-xs/iRender/blob/main/llms-full.txt) puts all of them in one file to paste into a context window.
 - **[`skills/irender`](https://github.com/kaushik-xs/iRender/blob/main/skills/irender/SKILL.md)** is an [Agent Skill](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) that writes, validates and renders documents. It's linked into `.claude/skills` here. To use it in another project, copy the folder into that project's `.claude/skills/` or into `~/.claude/skills/`.
-- **The validation loop:** both tell the model to check its output with `irender validate`, which reports every problem at its path, so it can fix them all before rendering. For documents a model writes for end users, validate and render with `--untrusted`.
+- **The validation loop:** both tell the model to check its output with `irender validate`, which reports every problem at its path, so it can fix them all before rendering. It also renders the document (with sample server data from `--data`), so a prop value a component can't use is found too; `Engine::check` does the same for a host app. For documents a model writes for end users, validate and render with `--untrusted`.
 - **Regenerating:** `tools/llm-docs.sh` regenerates the component and icon references, the copies of the READMEs and examples, and `llms-full.txt` from the CLI and the sources. `tools/llm-docs.sh --check` fails when they're stale. The hand-written sources are `llms.txt`, `skills/irender/SKILL.md`, `skills/irender/references/authoring.md` and the skill's `counter.yaml` and `wizard.yaml`.
 
 ## Crates
@@ -2845,7 +2853,23 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **attrs** accept any HTML attribute and override the component's defaults.
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
-- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again.
+- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again.
+  - **`when`** on any action runs it only when the expression is true: `{ "action": "navigate", "url": "/login", "when": "{{ response.status == 401 }}" }`.
+  - **`set_state` into a field:** `key` may be a path into a key's value, `draft.customer`, `rows[0].done`, `fields['first-name']` or `values[{{ f.key }}]`. The objects and lists on the way are copied with that field changed, and made when missing (a list for a number, else an object).
+  - **`submit`** takes `headers` (`{ "x-requested-with": "app", "x-id": "{{ id }}" }`; not ones the browser controls, such as `cookie` or `origin`; with `Engine::untrusted()` none at all, unless the host names some with `Policy::with_submit_headers`, since a header is how a server tells its own pages' requests apart), and `on_success` and `on_error` actions. They run with `response` in scope, `{ ok, status, data, error }`: `on_success` for a 2xx answer, `on_error` for any other answer and for no answer at all (`status` 0, and `error` says why). The next action in the list waits for them.
+
+    ```yaml
+    on:
+      click:
+        action: submit
+        endpoint: /api/orders
+        headers: { x-requested-with: shop }
+        body: { qty: "{{ qty }}" }
+        on_success: { action: set_state, key: toast, value: "Order {{ response.data.id }} placed" }
+        on_error:
+          - { action: navigate, url: /login, when: "{{ response.status == 401 }}" }
+          - { action: set_state, key: problem, value: "{{ response.data.error || response.error }}" }
+    ```
 - **Expressions** (`{{ … }}`) support paths, literals, arithmetic, comparisons, `&& || !`, `?:` and the built-in functions (below). An expression that references `state` updates live in the browser. Any other path is filled in from server `data` at render time.
   - Paths: `user.name`, `rows[0].id`, `obj['first-name']`, and computed keys, such as `names[dim]` (the field `dim` names) or `rows[i + 1]`. A key that's neither a string nor a whole number from 0 gives `null`.
   - `range(n)` is the list `[0, 1, …, n - 1]`, and `range(start, end)` runs from `start` to `end - 1`, for a `list` that repeats something a number of times: `"items": "{{ range(stars) }}"`.
@@ -2854,9 +2878,14 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
   - `includes(list, value)` says whether the list has the value (compared as `==`), and `toggle(list, value)` is the list without it if it has it, or with it added at the end. Together they keep a set of choices in state: a button whose `aria-pressed` is `"{{ includes(tags, 'rust') }}"` and whose click sets `tags` to `"{{ toggle(tags, 'rust') }}"`. Anything not a list counts as empty.
   - `round(x)` rounds to a whole number and `round(x, digits)` to that many decimals (0 to 10), halves away from zero: `{{ round(oee, 1) }}`. Anything not a number counts as 0.
   - Text: `pad(x, width)` puts zeros before `x` until it's `width` characters long (at most 100), and `pad(x, width, fill)` uses `fill`: `pad(42, 5)` is `00042`. `upper(s)`, `lower(s)` and `trim(s)` change case and take off spaces at the ends. `slice(s, start, end)` is the characters from `start` up to `end` (left out: to the end), a negative one counting from the end: `slice(name, 0, 3)`, `slice(year, -2)`. `replace(s, find, with)` replaces every `find`, as written (not a pattern). Anything that isn't text is used in its text form (`upper(42)` is `"42"`), and lengths are in characters, so an emoji counts as one.
+  - Lists, by field, so no code is needed: `map(list, 'field')` is each item's field (`'port.code'` for one inside it, `''` for the item itself). `filter(list, 'field')` keeps the items whose field is truthy, `filter(list, 'field', value)` those where it equals `value`, and `filter(list, 'field', value, op)` tests with `op`: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` (the field is one of the list `value`) or `contains` (a list field has `value`, or a text field has it, ignoring case). `find(list, …)` is the first item `filter` would keep (or `null`) and `count(list, …)` how many; `count(list)` counts them all. `sum`, `min` and `max` take a list and an optional field, and skip what isn't a number. `sort(list, 'field', 'desc')` orders by value (field and direction optional): numbers, then text, then lists and objects, with `null` last either way; ties keep their order. `unique(list)` drops repeats (`unique(list, 'field')`: the field's distinct values), `flat(list)` takes one level of lists apart, `keys(obj)` and `values(obj)` list an object's, and `join(list, sep)` makes text (`, ` by default). Anything not a list counts as empty. `{{ count(runs, 'status', 'running') }} running`, `{{ sum(lines, 'amount') }}`, `{{ map(filter(rows, 'status', ['done', 'failed'], 'in'), 'id') }}`.
+  - `json(value)` writes a value as JSON text, and `parse(text)` reads it back (`null` if it isn't JSON, or over 1 000 000 characters).
+  - A list is written `[a, b]`, and `.field` and `[i]` follow anything: `find(rows, 'id', 3).name`, `(a || b).length`, `['low', 'high'][i]`.
   - `date(d, format)` writes a date: `{{ date(due, 'DD/MM/YYYY') }}`. `d` is `YYYY-MM-DD` text, with an optional time (`2026-03-04T09:05` or `…:07`; fractions and a zone after it are ignored), or milliseconds since 1970 (read in UTC). Text is taken as written, never moved to the browser's time zone, so the server and the browser give the same answer. The tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]` is kept as it is (`'[Week of] D/M'`), and anything else is copied. The default format is `YYYY-MM-DD`. Anything that isn't a valid date (`2026-02-30`, `soon`, `null`) gives `null`.
-  - `now()` is the date and time as `2026-03-04T09:05:07` and `today()` the date as `2026-03-04`, in the viewer's time zone, ready for `date`: `{{ date(today(), 'DD/MM/YYYY') }}`, or `set_state` with `"{{ now() }}"` to stamp when something was done. They're read in the browser: when the page starts, when an action using them runs, and when anything else in an expression changes. They don't tick on their own. The server doesn't know the viewer's zone, so the HTML it writes has the time in UTC, and the browser replaces it as the page starts; a page without the runtime keeps the UTC value.
-  - These are the only functions. `.field` and `[i]` follow paths only, so `range(n).length` isn't allowed.
+  - `date(d, format, zone)` moves the moment `d` to a time zone first: `UTC`, an offset (`+04:00`, `-0800`), a name (`Asia/Muscat`) or `local` (the viewer's). Here `d` is a moment: text with an offset (`2026-03-04T09:05Z`, `…+05:30`) is that moment, text without one is UTC, and a number is milliseconds since 1970. Named zones and `local` are worked out in the browser (the server has no zone database), so the server's HTML has `null` there until the page starts.
+  - `diff(a, b, unit)` is the time from `a` to `b` in whole `seconds`, `minutes`, `hours`, `days` (the default) or `weeks`, towards zero: `{{ diff(today(), due) }} days left`. `relative(d)` says how far `d` is from now, `just now`, `5 minutes ago`, `in 2 days` (then hours, days, months and years), and `relative(d, from)` counts from `from`. They read moments as `date` with a zone does.
+  - `now()` is the date and time with its offset, as `2026-03-04T09:05:07+05:30` (`Z` in UTC), and `today()` the date as `2026-03-04`, in the viewer's time zone, ready for `date`: `{{ date(today(), 'DD/MM/YYYY') }}`, or `set_state` with `"{{ now() }}"` to stamp when something was done. They're read in the browser: when the page starts, when an action using them runs, and when anything else in an expression changes. Text, attributes, classes and style values that use them (or `relative(d)`, or a date in a zone) are worked out again every second while the page is shown, so `{{ relative(started) }}` and `{{ diff(started, now(), 'seconds') }}` keep time; `if` and `list` follow the clock only when something else changes. The server doesn't know the viewer's zone, so the HTML it writes has the time in UTC, and the browser replaces it as the page starts; a page without the runtime keeps the UTC value.
+  - These are the only functions, and none takes code: a document can't define one.
   - In `style`, a value from an expression is set on the element itself: `null` (or a value that's dropped as unsafe) leaves the property as if it weren't declared, never taking a parent's value, and `inherit`, `initial`, `unset`, `revert` and `revert-layer` work, under `:hover`, a media query or a nested selector too (a rule for each is compiled there, picked by the element's `data-i-kw`).
 - **Built-in components:** `element`, `text`, `stack`, `button`, `input`, `select`, `textarea`, `list` and `if`. Run `irender components` for their props. `include` and `else` are handled by the resolver; see below.
 - **Cascade order:** theme variables → `i-base` layer (component defaults) → `i-instance` layer (the document's `style`). The document always wins.
@@ -2937,7 +2966,7 @@ irender app app.yaml --dir site
 
 ## Form controls
 
-`input`, `select` and `textarea` take `bind: <state key>` to keep a state value in sync both ways.
+`input`, `select` and `textarea` take `bind: <state key>` to keep a state value in sync both ways. The key may be a path into its value, so a form can edit an object kept in state, or fields that come from data: `bind: draft.customer`, `bind: "rows[{{ index }}].done"`, `bind: "values[{{ field.key }}]"` in a `list` over `fields`. Typing copies the objects on the way with that field changed (and makes them when missing), as `set_state` with a path does. The UI kit's `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group` and `ui-slider` take paths too; components with scripts of their own (`ui-combobox`, `ui-date-picker`, …) take a key.
 
 ```json
 { "type": "select", "props": { "bind": "country", "placeholder": "Country",
@@ -3539,7 +3568,7 @@ As with the built-ins, a document can override any attribute with `attrs`, any s
 
 Options, items and page numbers can come from `state` as well as server data: `ui-radio-group` and `ui-toggle-group` options, `ui-breadcrumb` items, and `ui-pagination`'s `page`, `pages` and `siblings`. The server renders them for the starting state and the browser redraws them as the state changes. A breadcrumb's `items` from state must be a path, like `"{{ crumbs }}"`, so it can tell which item is last. Pagination from state adds a small behaviour that redraws its links.
 
-`icon` on `ui-button`, `ui-badge`, `ui-alert`, `ui-sidebar-item` and `ui-command-item` takes an icon name, like `settings` or `it:database`, written in the document or coming from server data such as a list item, drawn by [irender-icon-kit](https://github.com/kaushik-xs/iRender/blob/main/crates/irender-icon-kit/README.md) when it's registered. Otherwise, or for anything that isn't a name, it is shown as text, so an emoji or a character like `⚠` works too.
+`icon` on `ui-button`, `ui-badge`, `ui-alert`, `ui-sidebar-item` and `ui-command-item` takes an icon name, like `settings` or `it:database`, written in the document or coming from server data such as a list item, drawn by [irender-icon-kit](https://github.com/kaushik-xs/iRender/blob/main/crates/irender-icon-kit/README.md) when it's registered. Otherwise, or for anything that isn't a name, it is shown as text, so an emoji or a character like `⚠` works too. From state, it's drawn as an icon when the expression only picks between names written in it, `"{{ playing ? 'pause' : 'play' }}"`: each is drawn and the current one shown. Any other value from state is shown as text.
 
 ## Sidebar
 
@@ -5511,6 +5540,8 @@ A `call` whose name starts with `flow.` is a command to the flow:
 | `flow.update` | Merges the call's other args into a node's `data`: the node `args.id` names, or the selected one. One undo step. With `bindNode`, this is a side form: fields bound to state, and an Apply button that sends them |
 | `flow.fullscreen` | Shows the flow fullscreen, or leaves fullscreen, fitting the view to the new size |
 
+These go to the kit as `irender:kit-call` events, not `irender:call`, so a host's own `irender:call` listener never sees them. A host that dispatches `irender:call` with a `flow.*` name itself still reaches the kit.
+
 Commands from inside the flow, such as a panel button, a node, or a dialog in either, reach it directly. From elsewhere, add `args.flow` with the flow's element id; without it, a command reaches the page's only flow.
 
 ### Copy, paste and undo
@@ -5651,8 +5682,12 @@ Rows with a place: `lat` and `lng` (or `latitude`, `lon`, `long`, `longitude`, o
 | `tone`, `color` | `neutral`, `info`, `success`, `warning`, `danger`, `primary`; or any CSS colour |
 | `alarm`, `effect` | In alarm; or `pulse`, `glow`, `bounce` or `blink` (see [Alarms](#alarms)) |
 | `draggable` | This one can, or can't, be dragged |
+| `symbol` | `ship`, `plane` or `dot` drawn on the place instead of a pin (`vessel`, `flight`, `aircraft` and `circle` work too); the map's `symbol` sets it for every row |
+| `heading` (or `course`) | Degrees from north, clockwise: a ship or a plane points that way |
+| `size` | A symbol's size in px (8 to 96; default 26), e.g. ports sized by how busy they are |
 
 - **Other field names:** `latField`, `lngField` and `titleField`.
+- **Ships and flights:** `symbol: ship` with each row's `heading` draws vessels pointing along their course, `symbol: plane` aircraft; a tone, `toneBy`, alarms and effects colour and animate them as they do pins. A ship or a plane shows no `label` (it would turn with it).
 - **Colour by a field:** `toneBy: { field: status, tones: { late: danger, done: success } }`.
 - **Filtering:** `filter` takes the same conditions as `ui-data-table` and `ui-chart`, so one `ui-filters` panel can narrow a map, a table and a chart.
 - **Clusters:** `cluster: true` groups markers closer than 56px (or give the px) until there's room for them. Clicking a group zooms to it.
@@ -5743,6 +5778,8 @@ Send a command with the `call` action. `map` names the map by its element id; a 
 | `map.center` | Moves to `args.id`, or to `args.lat` and `args.lng`, at `args.zoom` |
 | `map.fit` | Fits everything, or `args.ids` |
 | `map.zoomin`, `map.zoomout`, `map.locate` | As the buttons |
+
+These go to the kit as `irender:kit-call` events, not `irender:call`, so a host's own `irender:call` listener never sees them. A host that dispatches `irender:call` with a `map.*` name itself still reaches the kit.
 
 `on` hears `markerselect` (`{ id, marker }`), `markermove` (`{ id, lat, lng }`), `alarm` (`{ id, marker }`), `shapeselect` (`{ id, shape }`), `mapclick` (`{ lat, lng }`), `viewchange` and `locate`.
 

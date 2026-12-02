@@ -1,5 +1,5 @@
 //! Renders iRender documents to HTML on the server, with a small browser runtime
-//! (~4.5 KB gzipped) for state, bindings and actions.
+//! (~13 KB gzipped) for state, bindings and actions.
 //!
 //! ```no_run
 //! use irender_html::Engine;
@@ -22,7 +22,7 @@ mod render;
 mod stats;
 
 pub use components::{Button, ElementComponent, If, Input, List, Select, Stack, Text, Textarea};
-pub use render::{ClientList, Element, RenderCx, RenderError};
+pub use render::{Bound, ClientList, Element, RenderCx, RenderError};
 pub use assets::{Asset, AssetContent, Linked};
 pub use stats::{KindStats, RenderStats};
 
@@ -321,6 +321,14 @@ impl Engine {
     /// alongside `state`.
     pub fn render(&self, ir: &Ir, data: &Json) -> Result<Page, RenderError> {
         self.render_page(ir, data, true)
+    }
+
+    /// What [`render`](Self::render) would reject, as diagnostics: problems only a render
+    /// finds, such as a prop whose value the component can't use. [`resolve`](Self::resolve)
+    /// checks the document's shape; this checks it against `data`, sample server data
+    /// shaped like the real thing. `irender validate` runs it after resolving.
+    pub fn check(&self, ir: &Ir, data: &Json) -> Result<(), Diagnostics> {
+        self.render_page(ir, data, true).map(|_| ()).map_err(|e| Diagnostics::single(e.path, e.message))
     }
 
     /// Renders `ir` as a piece of another iRender page, such as the UI in a chat

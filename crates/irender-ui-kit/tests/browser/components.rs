@@ -2408,7 +2408,10 @@ root:
         // A US week, Sunday 22 to Saturday 28 November, written as its first day.
         log(marks("us"), day("us", "2026-11-22").hasAttribute("data-range-start"), day("us", "2026-11-28").hasAttribute("data-range-end"), $("#dp [data-cal-trigger]").textContent.trim());
         day("us", "2026-11-04").click(); await wait(30); log(S().wk, JSON.stringify(S().span));
-        // A range of ISO weeks: two picks, each its whole week, written as the weeks.
+        // A range of ISO weeks: two picks, each its whole week, written as the weeks. With no
+        // value the calendar opens on today's month, so page to November 2026 first.
+        const back = new Date() > new Date(2026, 10, 15);
+        for (let i = 0; i < 600 && !day("run", "2026-11-11"); i++) { $(`#run [data-cal-step="${back ? -1 : 1}"]`).click(); await wait(5); }
         day("run", "2026-11-11").click(); await wait(30); day("run", "2026-11-25").click(); await wait(30);
         log(JSON.stringify(S().run), JSON.stringify(S().runSpan), day("run", "2026-11-09").hasAttribute("data-range-start"), day("run", "2026-11-29").hasAttribute("data-range-end"));
         log($("#run [data-cal-live]")?.textContent ?? "");

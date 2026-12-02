@@ -1364,19 +1364,24 @@
       else return false;
       return true;
     }
+    (window.__irenderKitCalls ||= new Set()).add("flow");
     const calls = (e) => (typeof e.detail?.name === "string" && e.detail.name.startsWith("flow.") ? e.detail : null);
-    el.addEventListener("irender:call", (e) => {
-      const d = calls(e);
-      if (!d || (d.args?.flow != null && str(d.args.flow) !== el.id)) return;
-      if (command(d.name, d.args || {})) e.stopPropagation();
-    });
-    const outside = (e) => {
-      const d = calls(e);
-      if (!d || !el.isConnected) return document.removeEventListener("irender:call", outside);
-      const mine = d.args?.flow != null ? el.id !== "" && str(d.args.flow) === el.id : document.querySelectorAll('[data-i-x="ui-flow"]').length === 1;
-      if (mine && !el.contains(e.target)) command(d.name, d.args || {});
-    };
-    document.addEventListener("irender:call", outside);
+    // `irender:kit-call` from `call` actions; `irender:call` still works for a host that
+    // dispatches one itself.
+    for (const type of ["irender:kit-call", "irender:call"]) {
+      el.addEventListener(type, (e) => {
+        const d = calls(e);
+        if (!d || (d.args?.flow != null && str(d.args.flow) !== el.id)) return;
+        if (command(d.name, d.args || {})) e.stopPropagation();
+      });
+      const outside = (e) => {
+        const d = calls(e);
+        if (!d || !el.isConnected) return document.removeEventListener(type, outside);
+        const mine = d.args?.flow != null ? el.id !== "" && str(d.args.flow) === el.id : document.querySelectorAll('[data-i-x="ui-flow"]').length === 1;
+        if (mine && !el.contains(e.target)) command(d.name, d.args || {});
+      };
+      document.addEventListener(type, outside);
+    }
 
     // ------------------------------------------------- palette: drag and drop
     el.addEventListener("dragover", (e) => {

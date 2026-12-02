@@ -298,6 +298,8 @@ A `call` whose name starts with `flow.` is a command to the flow:
 | `flow.update` | Merges the call's other args into a node's `data`: the node `args.id` names, or the selected one. One undo step. With `bindNode`, this is a side form: fields bound to state, and an Apply button that sends them |
 | `flow.fullscreen` | Shows the flow fullscreen, or leaves fullscreen, fitting the view to the new size |
 
+These go to the kit as `irender:kit-call` events, not `irender:call`, so a host's own `irender:call` listener never sees them. A host that dispatches `irender:call` with a `flow.*` name itself still reaches the kit.
+
 Commands from inside the flow, such as a panel button, a node, or a dialog in either, reach it directly. From elsewhere, add `args.flow` with the flow's element id; without it, a command reaches the page's only flow.
 
 ### Copy, paste and undo

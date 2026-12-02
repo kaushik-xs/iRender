@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/kaushik-xs/iRender/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kaushik-xs/iRender/actions/workflows/ci.yml)
 
-Build UI from configuration. Write a document in JSON or YAML, then validate it and render it to HTML with a ~4.5 KB (gzipped) runtime for state and actions.
+Build UI from configuration. Write a document in JSON or YAML, then validate it and render it to HTML with a ~13 KB (gzipped) runtime for state and actions.
 
 ```sh
 cargo run -p irender-cli -- render examples/blocks/pricing.yaml --ui-kit --icon-kit -o pricing.html
@@ -17,7 +17,7 @@ See [`examples/`](examples/README.md) for complete pages: galleries for the kits
 
 - **[`llms.txt`](llms.txt)** is an index of the docs for models, and [`llms-full.txt`](llms-full.txt) puts all of them in one file to paste into a context window.
 - **[`skills/irender`](skills/irender/SKILL.md)** is an [Agent Skill](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) that writes, validates and renders documents. It's linked into `.claude/skills` here. To use it in another project, copy the folder into that project's `.claude/skills/` or into `~/.claude/skills/`.
-- **The validation loop:** both tell the model to check its output with `irender validate`, which reports every problem at its path, so it can fix them all before rendering. For documents a model writes for end users, validate and render with `--untrusted`.
+- **The validation loop:** both tell the model to check its output with `irender validate`, which reports every problem at its path, so it can fix them all before rendering. It also renders the document (with sample server data from `--data`), so a prop value a component can't use is found too; `Engine::check` does the same for a host app. For documents a model writes for end users, validate and render with `--untrusted`.
 - **Regenerating:** `tools/llm-docs.sh` regenerates the component and icon references, the copies of the READMEs and examples, and `llms-full.txt` from the CLI and the sources. `tools/llm-docs.sh --check` fails when they're stale. The hand-written sources are `llms.txt`, `skills/irender/SKILL.md`, `skills/irender/references/authoring.md` and the skill's `counter.yaml` and `wizard.yaml`.
 
 ## Crates
@@ -61,7 +61,23 @@ See [`examples/`](examples/README.md) for complete pages: galleries for the kits
 - **attrs** accept any HTML attribute and override the component's defaults.
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
-- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again.
+- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again.
+  - **`when`** on any action runs it only when the expression is true: `{ "action": "navigate", "url": "/login", "when": "{{ response.status == 401 }}" }`.
+  - **`set_state` into a field:** `key` may be a path into a key's value, `draft.customer`, `rows[0].done`, `fields['first-name']` or `values[{{ f.key }}]`. The objects and lists on the way are copied with that field changed, and made when missing (a list for a number, else an object).
+  - **`submit`** takes `headers` (`{ "x-requested-with": "app", "x-id": "{{ id }}" }`; not ones the browser controls, such as `cookie` or `origin`; with `Engine::untrusted()` none at all, unless the host names some with `Policy::with_submit_headers`, since a header is how a server tells its own pages' requests apart), and `on_success` and `on_error` actions. They run with `response` in scope, `{ ok, status, data, error }`: `on_success` for a 2xx answer, `on_error` for any other answer and for no answer at all (`status` 0, and `error` says why). The next action in the list waits for them.
+
+    ```yaml
+    on:
+      click:
+        action: submit
+        endpoint: /api/orders
+        headers: { x-requested-with: shop }
+        body: { qty: "{{ qty }}" }
+        on_success: { action: set_state, key: toast, value: "Order {{ response.data.id }} placed" }
+        on_error:
+          - { action: navigate, url: /login, when: "{{ response.status == 401 }}" }
+          - { action: set_state, key: problem, value: "{{ response.data.error || response.error }}" }
+    ```
 - **Expressions** (`{{ … }}`) support paths, literals, arithmetic, comparisons, `&& || !`, `?:` and the built-in functions (below). An expression that references `state` updates live in the browser. Any other path is filled in from server `data` at render time.
   - Paths: `user.name`, `rows[0].id`, `obj['first-name']`, and computed keys, such as `names[dim]` (the field `dim` names) or `rows[i + 1]`. A key that's neither a string nor a whole number from 0 gives `null`.
   - `range(n)` is the list `[0, 1, …, n - 1]`, and `range(start, end)` runs from `start` to `end - 1`, for a `list` that repeats something a number of times: `"items": "{{ range(stars) }}"`.
@@ -70,9 +86,14 @@ See [`examples/`](examples/README.md) for complete pages: galleries for the kits
   - `includes(list, value)` says whether the list has the value (compared as `==`), and `toggle(list, value)` is the list without it if it has it, or with it added at the end. Together they keep a set of choices in state: a button whose `aria-pressed` is `"{{ includes(tags, 'rust') }}"` and whose click sets `tags` to `"{{ toggle(tags, 'rust') }}"`. Anything not a list counts as empty.
   - `round(x)` rounds to a whole number and `round(x, digits)` to that many decimals (0 to 10), halves away from zero: `{{ round(oee, 1) }}`. Anything not a number counts as 0.
   - Text: `pad(x, width)` puts zeros before `x` until it's `width` characters long (at most 100), and `pad(x, width, fill)` uses `fill`: `pad(42, 5)` is `00042`. `upper(s)`, `lower(s)` and `trim(s)` change case and take off spaces at the ends. `slice(s, start, end)` is the characters from `start` up to `end` (left out: to the end), a negative one counting from the end: `slice(name, 0, 3)`, `slice(year, -2)`. `replace(s, find, with)` replaces every `find`, as written (not a pattern). Anything that isn't text is used in its text form (`upper(42)` is `"42"`), and lengths are in characters, so an emoji counts as one.
+  - Lists, by field, so no code is needed: `map(list, 'field')` is each item's field (`'port.code'` for one inside it, `''` for the item itself). `filter(list, 'field')` keeps the items whose field is truthy, `filter(list, 'field', value)` those where it equals `value`, and `filter(list, 'field', value, op)` tests with `op`: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` (the field is one of the list `value`) or `contains` (a list field has `value`, or a text field has it, ignoring case). `find(list, …)` is the first item `filter` would keep (or `null`) and `count(list, …)` how many; `count(list)` counts them all. `sum`, `min` and `max` take a list and an optional field, and skip what isn't a number. `sort(list, 'field', 'desc')` orders by value (field and direction optional): numbers, then text, then lists and objects, with `null` last either way; ties keep their order. `unique(list)` drops repeats (`unique(list, 'field')`: the field's distinct values), `flat(list)` takes one level of lists apart, `keys(obj)` and `values(obj)` list an object's, and `join(list, sep)` makes text (`, ` by default). Anything not a list counts as empty. `{{ count(runs, 'status', 'running') }} running`, `{{ sum(lines, 'amount') }}`, `{{ map(filter(rows, 'status', ['done', 'failed'], 'in'), 'id') }}`.
+  - `json(value)` writes a value as JSON text, and `parse(text)` reads it back (`null` if it isn't JSON, or over 1 000 000 characters).
+  - A list is written `[a, b]`, and `.field` and `[i]` follow anything: `find(rows, 'id', 3).name`, `(a || b).length`, `['low', 'high'][i]`.
   - `date(d, format)` writes a date: `{{ date(due, 'DD/MM/YYYY') }}`. `d` is `YYYY-MM-DD` text, with an optional time (`2026-03-04T09:05` or `…:07`; fractions and a zone after it are ignored), or milliseconds since 1970 (read in UTC). Text is taken as written, never moved to the browser's time zone, so the server and the browser give the same answer. The tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]` is kept as it is (`'[Week of] D/M'`), and anything else is copied. The default format is `YYYY-MM-DD`. Anything that isn't a valid date (`2026-02-30`, `soon`, `null`) gives `null`.
-  - `now()` is the date and time as `2026-03-04T09:05:07` and `today()` the date as `2026-03-04`, in the viewer's time zone, ready for `date`: `{{ date(today(), 'DD/MM/YYYY') }}`, or `set_state` with `"{{ now() }}"` to stamp when something was done. They're read in the browser: when the page starts, when an action using them runs, and when anything else in an expression changes. They don't tick on their own. The server doesn't know the viewer's zone, so the HTML it writes has the time in UTC, and the browser replaces it as the page starts; a page without the runtime keeps the UTC value.
-  - These are the only functions. `.field` and `[i]` follow paths only, so `range(n).length` isn't allowed.
+  - `date(d, format, zone)` moves the moment `d` to a time zone first: `UTC`, an offset (`+04:00`, `-0800`), a name (`Asia/Muscat`) or `local` (the viewer's). Here `d` is a moment: text with an offset (`2026-03-04T09:05Z`, `…+05:30`) is that moment, text without one is UTC, and a number is milliseconds since 1970. Named zones and `local` are worked out in the browser (the server has no zone database), so the server's HTML has `null` there until the page starts.
+  - `diff(a, b, unit)` is the time from `a` to `b` in whole `seconds`, `minutes`, `hours`, `days` (the default) or `weeks`, towards zero: `{{ diff(today(), due) }} days left`. `relative(d)` says how far `d` is from now, `just now`, `5 minutes ago`, `in 2 days` (then hours, days, months and years), and `relative(d, from)` counts from `from`. They read moments as `date` with a zone does.
+  - `now()` is the date and time with its offset, as `2026-03-04T09:05:07+05:30` (`Z` in UTC), and `today()` the date as `2026-03-04`, in the viewer's time zone, ready for `date`: `{{ date(today(), 'DD/MM/YYYY') }}`, or `set_state` with `"{{ now() }}"` to stamp when something was done. They're read in the browser: when the page starts, when an action using them runs, and when anything else in an expression changes. Text, attributes, classes and style values that use them (or `relative(d)`, or a date in a zone) are worked out again every second while the page is shown, so `{{ relative(started) }}` and `{{ diff(started, now(), 'seconds') }}` keep time; `if` and `list` follow the clock only when something else changes. The server doesn't know the viewer's zone, so the HTML it writes has the time in UTC, and the browser replaces it as the page starts; a page without the runtime keeps the UTC value.
+  - These are the only functions, and none takes code: a document can't define one.
   - In `style`, a value from an expression is set on the element itself: `null` (or a value that's dropped as unsafe) leaves the property as if it weren't declared, never taking a parent's value, and `inherit`, `initial`, `unset`, `revert` and `revert-layer` work, under `:hover`, a media query or a nested selector too (a rule for each is compiled there, picked by the element's `data-i-kw`).
 - **Built-in components:** `element`, `text`, `stack`, `button`, `input`, `select`, `textarea`, `list` and `if`. Run `irender components` for their props. `include` and `else` are handled by the resolver; see below.
 - **Cascade order:** theme variables → `i-base` layer (component defaults) → `i-instance` layer (the document's `style`). The document always wins.
@@ -153,7 +174,7 @@ irender app app.yaml --dir site
 
 ## Form controls
 
-`input`, `select` and `textarea` take `bind: <state key>` to keep a state value in sync both ways.
+`input`, `select` and `textarea` take `bind: <state key>` to keep a state value in sync both ways. The key may be a path into its value, so a form can edit an object kept in state, or fields that come from data: `bind: draft.customer`, `bind: "rows[{{ index }}].done"`, `bind: "values[{{ field.key }}]"` in a `list` over `fields`. Typing copies the objects on the way with that field changed (and makes them when missing), as `set_state` with a path does. The UI kit's `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group` and `ui-slider` take paths too; components with scripts of their own (`ui-combobox`, `ui-date-picker`, …) take a key.
 
 ```json
 { "type": "select", "props": { "bind": "country", "placeholder": "Country",

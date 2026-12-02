@@ -9,6 +9,9 @@ pub enum PropKind {
     Enum(&'static [&'static str]),
     /// The name of a key declared in the document's `state`.
     StateKey,
+    /// A key declared in `state`, or a path into its value: `draft.customer`,
+    /// `rows[0].done`, `fields[{{ f.key }}]`.
+    StatePath,
     /// An HTML tag name, checked against the [`Policy`](crate::Policy).
     Tag,
 }
@@ -22,6 +25,7 @@ impl PropKind {
             PropKind::Bool => "a boolean".into(),
             PropKind::Enum(opts) => format!("one of: {}", opts.join(", ")),
             PropKind::StateKey => "a key declared in `state`".into(),
+            PropKind::StatePath => "a key declared in `state`, or a path into one".into(),
             PropKind::Tag => "an HTML tag name".into(),
         }
     }

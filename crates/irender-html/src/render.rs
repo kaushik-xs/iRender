@@ -45,6 +45,8 @@ pub struct Element<'n> {
     shown: Option<Shown<'n>>,
     on: Option<&'n IndexMap<String, Vec<Action>>>,
     bind: Option<String>,
+    /// With `bind`: the path into the key's value, when it binds to a field inside it.
+    bind_path: Vec<Val>,
     /// A list the browser rebuilds.
     list: Option<ClientList<'n>>,
     /// A `<select>`'s options, rebuilt in the browser when they use state.
@@ -78,6 +80,7 @@ impl<'n> Element<'n> {
             shown: None,
             on: None,
             bind: None,
+            bind_path: Vec::new(),
             list: None,
             options: None,
             behavior: None,
@@ -141,6 +144,14 @@ impl<'n> Element<'n> {
         self
     }
 
+    /// Two-way binds a form control's value to a key or a field inside it (see
+    /// [`RenderCx::bound`]).
+    pub fn bind_to(&mut self, bound: &Bound) -> &mut Self {
+        self.bind = Some(bound.key.clone());
+        self.bind_path = bound.path.clone();
+        self
+    }
+
     /// Marks the element as a list that the browser rebuilds from the `<template>`
     /// written by [`RenderCx::item_template`] (or [`RenderCx::item_template_with`])
     /// whenever `items` changes. The template must be the element's first child,
@@ -175,6 +186,52 @@ pub struct ClientList<'n> {
     /// Each item's key, in client form (see [`RenderCx::item_val_js`]). Items whose
     /// key survives a change keep their nodes.
     pub key: Option<Json>,
+}
+
+/// What a control's `bind` names: a state key and the path into its value, if any.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bound {
+    pub key: String,
+    /// Field names and indexes, each from the document or an expression.
+    pub path: Vec<Val>,
+}
+
+impl Bound {
+    /// `bind`'s value: `key`, `key.field`, `key[0]`, `key['x']` or `key[{{ expr }}]`.
+    pub fn parse(v: &Val) -> Option<Bound> {
+        // Expressions stand in as `{{ #n }}` while the path is read, then are put back.
+        let (src, exprs): (String, Vec<&Expr>) = match v {
+            Val::Lit(Json::String(s)) => (s.clone(), Vec::new()),
+            Val::Lit(_) => return None,
+            Val::Tpl(t) => {
+                let mut src = String::new();
+                let mut exprs = Vec::new();
+                for part in &t.parts {
+                    match part {
+                        Part::Lit(l) => src.push_str(l),
+                        Part::Expr(e) => {
+                            let _ = write!(src, "{{{{ #{} }}}}", exprs.len());
+                            exprs.push(e);
+                        }
+                    }
+                }
+                (src, exprs)
+            }
+        };
+        let (key, segments) = expr::parse_state_path(&src).ok()?;
+        let path = segments
+            .into_iter()
+            .map(|s| match s {
+                expr::PathSegment::Key(k) => Some(Val::Lit(Json::String(k))),
+                expr::PathSegment::Index(i) => Some(Val::Lit(Json::from(i))),
+                expr::PathSegment::Tpl(t) => {
+                    let n: usize = t.strip_prefix("{{ #")?.strip_suffix(" }}")?.parse().ok()?;
+                    Some(Val::Tpl(irender_core::Template { parts: vec![Part::Expr((*exprs.get(n)?).clone())] }))
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Bound { key, path })
+    }
 }
 
 /// A name in scope while rendering, e.g. a list's `item`.
@@ -383,6 +440,23 @@ impl<'a> RenderCx<'a> {
         self.prop(node, name).filter(|v| !v.is_null()).map(|v| stringify(&v))
     }
 
+    /// A `bind` prop: a state key, or a path into one (`draft.customer`, `rows[0].done`,
+    /// `fields[{{ f.key }}]`). `None` when it has none or it isn't one.
+    pub fn bound(&self, node: &Node, prop: &str) -> Option<Bound> {
+        Bound::parse(node.prop(prop)?)
+    }
+
+    /// What `bound` holds now, as the server knows it (a segment only the browser knows
+    /// reads as null, and the browser sets the control on its first update).
+    pub fn bound_value(&self, bound: &Bound) -> Json {
+        let mut v = self.lookup(std::slice::from_ref(&bound.key));
+        for seg in &bound.path {
+            let Some(k) = expr::key_segment(&self.eval(seg)) else { return Json::Null };
+            v = expr::lookup(&v, &[k]);
+        }
+        v
+    }
+
     /// Converts a prop into a style value: numbers gain `px`, `$tokens` resolve,
     /// templates become dynamic. `None` for null.
     pub fn style_value(&self, node: &Node, property: &str, v: &Val) -> Result<Option<StyleValue>, RenderError> {
@@ -443,6 +517,8 @@ impl<'a> RenderCx<'a> {
     fn open_checked(&mut self, el: &Element<'_>) -> Result<(), RenderError> {
         // Raw JSON of this element's bindings, comma-separated.
         let mut bindings = String::new();
+        // Whether a binding reads the clock: the browser works those out again each second.
+        let mut clock = false;
         let mut classes = String::new();
         let mut inline = String::new();
         // `d<n>=<keyword>`: a CSS-wide keyword for a var under a condition, which picks the
@@ -482,6 +558,7 @@ impl<'a> RenderCx<'a> {
                     }
                 }
                 if self.is_reactive_tpl(&var.tpl) {
+                    clock |= var.tpl.reads_clock();
                     sep(&mut bindings, ",");
                     let _ = write!(bindings, "{{\"k\":\"var\",\"n\":\"{}\",\"px\":{},", var.name, var.px);
                     if let Some(p) = &var.property {
@@ -496,6 +573,7 @@ impl<'a> RenderCx<'a> {
         for c in el.node_classes.iter().chain(&el.classes) {
             let current = stringify(&self.eval(c));
             if self.is_reactive(c) {
+                clock |= val_reads_clock(c);
                 sep(&mut bindings, ",");
                 bindings.push_str("{\"k\":\"class\",\"i\":");
                 let _ = write_json_str(&mut bindings, &current);
@@ -539,6 +617,7 @@ impl<'a> RenderCx<'a> {
                 continue;
             }
             if self.is_reactive(v) {
+                clock |= val_reads_clock(v);
                 sep(&mut bindings, ",");
                 bindings.push_str("{\"k\":\"attr\",\"n\":");
                 let _ = write_json_str(&mut bindings, name);
@@ -584,6 +663,19 @@ impl<'a> RenderCx<'a> {
             self.out.push_str(" data-i-bind=\"");
             escape::push_attr(&mut self.out, key);
             self.out.push('"');
+            if !el.bind_path.is_empty() {
+                let mut js = String::from("[");
+                for (i, seg) in el.bind_path.iter().enumerate() {
+                    if i > 0 {
+                        js.push(',');
+                    }
+                    self.write_val_js(&mut js, seg);
+                }
+                js.push(']');
+                self.out.push_str(" data-i-bp=\"");
+                escape::push_attr(&mut self.out, &js);
+                self.out.push('"');
+            }
             self.interactive = true;
         }
         if let Some(list) = &el.list {
@@ -604,6 +696,7 @@ impl<'a> RenderCx<'a> {
         }
         let text = el.text.as_deref().map(|t| {
             if self.is_reactive(t) {
+                clock |= val_reads_clock(t);
                 sep(&mut bindings, ",");
                 bindings.push_str("{\"k\":\"text\",\"v\":");
                 self.write_val_js(&mut bindings, t);
@@ -629,6 +722,9 @@ impl<'a> RenderCx<'a> {
             self.out.push_str(" data-i-b=\"[");
             escape::push_attr(&mut self.out, &bindings);
             self.out.push_str("]\"");
+            if clock {
+                self.out.push_str(" data-i-clock");
+            }
             self.interactive = true;
         }
         self.out.push('>');
@@ -987,6 +1083,16 @@ impl<'a> RenderCx<'a> {
     }
 
     fn write_action_js(&self, out: &mut String, action: &Action) {
+        self.write_action_js_in(out, action, &[]);
+    }
+
+    /// `client`: names only the browser knows here, such as `response` in `on_success`.
+    fn write_action_js_in(&self, out: &mut String, action: &Action, client: &[&str]) {
+        let val = |out: &mut String, v: &Val| {
+            let _ = v.write_js(out, &|r| client.contains(&r) || self.is_reactive_root(r), &|p| {
+                if client.contains(&p[0].as_str()) { Json::Null } else { self.lookup(p) }
+            });
+        };
         let map = |out: &mut String, m: &IndexMap<String, Val>| {
             out.push('{');
             for (i, (k, v)) in m.iter().enumerate() {
@@ -995,24 +1101,47 @@ impl<'a> RenderCx<'a> {
                 }
                 let _ = write_json_str(out, k);
                 out.push(':');
-                self.write_val_js(out, v);
+                val(out, v);
             }
             out.push('}');
+        };
+        let list = |out: &mut String, actions: &[Action], client: &[&str]| {
+            out.push('[');
+            for (i, a) in actions.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                self.write_action_js_in(out, a, client);
+            }
+            out.push(']');
         };
         match action {
             Action::SetState { key, value } => {
                 out.push_str("{\"a\":\"set\",\"k\":");
                 let _ = write_json_str(out, key);
                 out.push_str(",\"v\":");
-                self.write_val_js(out, value);
+                val(out, value);
+            }
+            Action::SetPath { key, path, value } => {
+                out.push_str("{\"a\":\"set\",\"k\":");
+                let _ = write_json_str(out, key);
+                out.push_str(",\"kp\":[");
+                for (i, seg) in path.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    val(out, seg);
+                }
+                out.push_str("],\"v\":");
+                val(out, value);
             }
             Action::Navigate { url } => {
                 out.push_str("{\"a\":\"nav\",\"u\":");
-                self.write_val_js(out, url);
+                val(out, url);
             }
-            Action::Submit { endpoint, method, body, into, invalidates } => {
+            Action::Submit { endpoint, method, body, into, invalidates, headers, on_success, on_error } => {
                 out.push_str("{\"a\":\"submit\",\"e\":");
-                self.write_val_js(out, endpoint);
+                val(out, endpoint);
                 out.push_str(",\"m\":");
                 let _ = write_json_str(out, method);
                 out.push_str(",\"b\":");
@@ -1028,6 +1157,19 @@ impl<'a> RenderCx<'a> {
                     out.push_str(",\"inv\":");
                     map(out, invalidates);
                 }
+                if !headers.is_empty() {
+                    out.push_str(",\"h\":");
+                    map(out, headers);
+                }
+                let inner: Vec<&str> = client.iter().copied().chain([irender_core::ir::RESPONSE]).collect();
+                if !on_success.is_empty() {
+                    out.push_str(",\"ok\":");
+                    list(out, on_success, &inner);
+                }
+                if !on_error.is_empty() {
+                    out.push_str(",\"err\":");
+                    list(out, on_error, &inner);
+                }
             }
             Action::Call { name, args } => {
                 out.push_str("{\"a\":\"call\",\"n\":");
@@ -1038,9 +1180,21 @@ impl<'a> RenderCx<'a> {
             Action::Wait { ms } => {
                 let _ = write!(out, "{{\"a\":\"wait\",\"ms\":{ms}");
             }
+            Action::When { when, action } => {
+                // The action, with its condition: `{ …, "w": expr }`.
+                let mut inner = String::new();
+                self.write_action_js_in(&mut inner, action, client);
+                out.push_str(&inner[..inner.len() - 1]);
+                out.push_str(",\"w\":");
+                val(out, when);
+            }
         }
         out.push('}');
     }
+}
+
+fn val_reads_clock(v: &Val) -> bool {
+    matches!(v, Val::Tpl(t) if t.reads_clock())
 }
 
 fn is_aria(name: &str) -> bool {

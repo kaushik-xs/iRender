@@ -2818,7 +2818,13 @@ fn data_table_remote_rows_in_chrome() {
       const rows = (t) => [...t.querySelectorAll("[data-dt-body] > [data-dt-row]")];
       const st = (t) => t.querySelector("[data-dt-status]").textContent;
       const idle = (t) => until(() => !t.hasAttribute("data-loading"));
-      const scroll = async (t) => { const s = t.querySelector("[data-dt-scroll]"); s.scrollTop = 1e6; s.dispatchEvent(new Event("scroll")); await wait(30); await idle(t); };
+      // Until the next batch is in: the table's scroll handler is throttled, so a load can
+      // start well after the scroll in a slow browser, and an idle table proves nothing.
+      const scroll = async (t) => {
+        const s = t.querySelector("[data-dt-scroll]"), n = rows(t).length;
+        await until(() => { if (rows(t).length > n) return true; s.scrollTop = 1e6; s.dispatchEvent(new Event("scroll")); });
+        await idle(t);
+      };
       try {
         const sc = T("scroll"), pg = T("pages");
         await idle(sc); await idle(pg);

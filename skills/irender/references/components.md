@@ -28,7 +28,7 @@ button: A button. Wire it up with `on.click`.
   parts: label
   children: yes
 input: Form input.
-  bind         statekey  State key kept in sync with the value (`checked` for checkboxes)
+  bind         statepath  State key kept in sync with the value (`checked` for checkboxes)
   type         string  Input type (default `text`)
   placeholder  any  
   name         string  Form field name (bound radios default to the `bind` key)
@@ -37,7 +37,7 @@ input: Form input.
   children: no
 select: Dropdown.
   options      any (required)  Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.
-  bind         statekey  State key kept in sync with the selected value (a list of them with `multiple`)
+  bind         statepath  State key kept in sync with the selected value (a list of them with `multiple`)
   multiple     bool  Several can be picked (a list box; Ctrl or ⌘ and a click, Shift for a run); the key holds a list
   placeholder  any  Text of a first, empty option (not with `multiple`)
   name         string  Form field name
@@ -45,7 +45,7 @@ select: Dropdown.
   disabled     any  Boolean or expression
   children: no
 textarea: Multi-line text input.
-  bind         statekey  State key kept in sync with the text
+  bind         statepath  State key kept in sync with the text
   placeholder  any  
   name         string  Form field name
   rows         any  Visible lines (default 3)
@@ -590,7 +590,7 @@ ui-label: A form label.
   for          any  `id` of the control it labels (or put the control inside)
   children: yes
 ui-input: A text field. Same props as `input`.
-  bind         statekey  State key kept in sync with the value (`checked` for checkboxes)
+  bind         statepath  State key kept in sync with the value (`checked` for checkboxes)
   type         string  Input type (default `text`)
   placeholder  any  
   name         string  Form field name (bound radios default to the `bind` key)
@@ -598,7 +598,7 @@ ui-input: A text field. Same props as `input`.
   disabled     any  Boolean or expression
   children: no
 ui-textarea: A multi-line text field. Same props as `textarea`.
-  bind         statekey  State key kept in sync with the text
+  bind         statepath  State key kept in sync with the text
   placeholder  any  
   name         string  Form field name
   rows         any  Visible lines (default 3)
@@ -607,7 +607,7 @@ ui-textarea: A multi-line text field. Same props as `textarea`.
   children: no
 ui-select: A dropdown. Same props as `select`.
   options      any (required)  Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.
-  bind         statekey  State key kept in sync with the selected value (a list of them with `multiple`)
+  bind         statepath  State key kept in sync with the selected value (a list of them with `multiple`)
   multiple     bool  Several can be picked (a list box; Ctrl or ⌘ and a click, Shift for a run); the key holds a list
   placeholder  any  Text of a first, empty option (not with `multiple`)
   name         string  Form field name
@@ -616,7 +616,7 @@ ui-select: A dropdown. Same props as `select`.
   children: no
 ui-checkbox: A checkbox with a label.
   label        any  Text next to the box
-  bind         statekey  State key holding `true` / `false`
+  bind         statepath  State key holding `true` / `false`
   checked      any  Initially checked, when not bound
   name         string  Form field name
   disabled     any  Boolean or expression
@@ -624,7 +624,7 @@ ui-checkbox: A checkbox with a label.
   children: no
 ui-switch: An on/off toggle with a label (a checkbox with `role=switch`).
   label        any  Text next to the box
-  bind         statekey  State key holding `true` / `false`
+  bind         statepath  State key holding `true` / `false`
   checked      any  Initially checked, when not bound
   name         string  Form field name
   disabled     any  Boolean or expression
@@ -632,7 +632,7 @@ ui-switch: An on/off toggle with a label (a checkbox with `role=switch`).
   children: no
 ui-radio-group: A set of radio buttons for one choice.
   options      any (required)  Array of values or `{ value, label, disabled }`; may use state
-  bind         statekey  State key holding the chosen value
+  bind         statepath  State key holding the chosen value
   value        any  Initially chosen value, when not bound
   name         string  Form field name (default: the `bind` key)
   orientation  one of: vertical, horizontal  Default `vertical`
@@ -652,7 +652,7 @@ ui-pagination: Links to the previous, next and nearby pages. Follows `page`, `pa
   parts: list
   children: no
 ui-slider: Pick a number by dragging.
-  bind         statekey  State key holding the number
+  bind         statepath  State key holding the number
   min          any  Default 0
   max          any  Default 100
   step         any  Default 1
@@ -2502,7 +2502,8 @@ ui-flow-item: A palette entry: drag it onto a `ui-flow` to add its `node` there,
   children: yes
 ui-map: A map, on OpenStreetMap or Google Maps, with markers, popups, shapes, clusters and picking a place. A `ui-map-popup` child is the popup's content; `ui-map-panel` children float above it.
   provider     one of: osm, google  `osm` (default): OpenStreetMap, no key needed. `google`: Google Maps, which needs an API key
-  markers      any  Places, as rows: `{ id, lat, lng, title, description, label, tone, color, alarm, effect, href, draggable }`, usually from data or state. `label` is a letter, number or emoji in the pin
+  markers      any  Places, as rows: `{ id, lat, lng, title, description, label, tone, color, alarm, effect, href, draggable, symbol, heading, size }`, usually from data or state. `label` is a letter, number or emoji in the pin. `symbol` draws a `ship`, `plane` or `dot` on the place instead of a pin, turned to `heading` (degrees from north) and `size` px across
+  symbol       any  What every marker is drawn as, unless its row says: `pin` (default), `ship`, `plane` or `dot`
   latField     string  The rows' latitude field (default `lat`, else `latitude`)
   lngField     string  The rows' longitude field (default `lng`, else `lon`, `long` or `longitude`)
   titleField   string  The rows' title field (default `title`, else `name`)

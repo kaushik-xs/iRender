@@ -21,6 +21,49 @@ fn string_literals_and_escapes() {
 }
 
 #[test]
+fn list_functions() {
+    let d = json!({ "runs": [
+        { "id": 1, "status": "running", "cost": 2.5, "port": { "code": "SOH" } },
+        { "id": 2, "status": "done", "cost": "4", "port": { "code": "SLL" } },
+        { "id": 3, "status": "running", "cost": null, "port": { "code": "SOH" } }
+    ], "o": { "a": 1, "b": 2 } });
+    let e = |src: &str| eval(src, d.clone());
+    assert_eq!(e("map(runs, 'port.code')"), json!(["SOH", "SLL", "SOH"]));
+    assert_eq!(e("count(runs, 'status', 'running')"), json!(2));
+    assert_eq!(e("map(filter(runs, 'status', ['done'], 'in'), 'id')"), json!([2]));
+    assert_eq!(e("map(filter(runs, 'cost', 3, '<'), 'id')"), json!([1, 3]), "as `<`: null counts as 0");
+    assert_eq!(e("find(runs, 'id', 3).status"), json!("running"));
+    assert_eq!(e("find(runs, 'id', 9)"), Json::Null);
+    assert_eq!(e("sum(runs, 'cost')"), json!(6.5));
+    assert_eq!(e("[min(runs, 'id'), max(runs, 'id'), min([])]"), json!([1, 3, null]));
+    assert_eq!(e("map(sort(runs, 'cost', 'desc'), 'id')"), json!([2, 1, 3]), "text '4' ranks after numbers; null last either way");
+    assert_eq!(e("unique(map(runs, 'port.code'))"), json!(["SOH", "SLL"]));
+    assert_eq!(e("unique([1, 1.0, '1', null, null, [1], [1]])"), json!([1, "1", null, [1]]));
+    assert_eq!(e("flat([[1, 2], 3, [[4]]])"), json!([1, 2, 3, [4]]));
+    assert_eq!(e("[keys(o), values(o), keys(runs)]"), json!([["a", "b"], [1, 2], []]));
+    assert_eq!(e("join(map(runs, 'id'), ' + ')"), json!("1 + 2 + 3"));
+    assert_eq!(e("parse(json(o)).b"), json!(2));
+    assert_eq!(e("parse('{oops')"), Json::Null);
+    assert_eq!(e("(runs)[1].id + ['a', 'b'][1]"), json!("2b"));
+    assert!(Expr::parse("filter(runs)").unwrap_err().message.contains("`filter` takes 2 or 4 argument(s)"));
+}
+
+#[test]
+fn zones_differences_and_relative_times() {
+    let e = |src: &str| eval(src, Json::Null);
+    assert_eq!(e("date('2026-03-04T09:05:07.5+05:30', 'YYYY-MM-DD HH:mm:ss', 'UTC')"), json!("2026-03-04 03:35:07"));
+    assert_eq!(e("date('2026-03-04T23:30Z', 'DD HH:mm', '+04:00')"), json!("05 03:30"));
+    assert_eq!(e("date('2026-03-04T09:05Z', 'HH:mm', 'Asia/Muscat')"), Json::Null, "named zones are the browser's");
+    assert_eq!(e("diff('2026-03-01', '2026-03-15', 'weeks')"), json!(2));
+    assert_eq!(e("diff('2026-03-04T10:00+04:00', '2026-03-04T10:00Z', 'hours')"), json!(4));
+    assert_eq!(e("diff('2026-03-04T10:00Z', '2026-03-04T09:00:01Z', 'hours')"), json!(0));
+    assert_eq!(e("relative('2026-03-04T07:00Z', '2026-03-04T10:00Z')"), json!("3 hours ago"));
+    assert_eq!(e("relative('2026-03-05T10:01Z', '2026-03-04T10:00Z')"), json!("in 1 day"));
+    assert_eq!(e("relative('2026-03-04T10:00:30Z', '2026-03-04T10:00Z')"), json!("just now"));
+    assert!(Expr::parse("relative(d)").unwrap().reads_clock() && !Expr::parse("relative(d, e)").unwrap().reads_clock());
+}
+
+#[test]
 fn coercions_match_the_documented_semantics() {
     assert_eq!(eval("null + 1", Json::Null), json!(1));
     assert_eq!(eval("'n=' + 3", Json::Null), json!("n=3"));
@@ -81,9 +124,11 @@ fn lookup_edge_cases() {
 
 #[test]
 fn rejects_anything_beyond_the_language() {
-    for bad in ["a = 1", "f()", "a.b()", "[1, 2]", "{a: 1}", "a ? b", "'open", "a..b", "1 +", "@x", "a[]", "a[b", "a[b c]"] {
+    for bad in ["a = 1", "f()", "a.b()", "{a: 1}", "a ? b", "'open", "a..b", "1 +", "@x", "a[]", "a[b", "a[b c]", "[1, 2", "[1,, 2]", "x => x"] {
         assert!(Expr::parse(bad).is_err(), "`{bad}` should not parse");
     }
+    // Lists are written as values, not code.
+    assert_eq!(Expr::parse("[1, 'a', [n]]").unwrap(), Expr::List(vec![Expr::Lit(json!(1)), Expr::Lit(json!("a")), Expr::List(vec![Expr::Path(vec!["n".into()])])]));
 }
 
 #[test]
@@ -321,6 +366,62 @@ fn actions() {
     let actions = &ir.root.on["click"];
     assert!(matches!(&actions[0], irender_core::Action::Submit { method, into: Some(k), .. } if method == "POST" && k == "n"));
     assert!(matches!(&actions[1], irender_core::Action::SetState { key, value: Val::Tpl(_) } if key == "n"));
+}
+
+#[test]
+fn actions_take_when_headers_callbacks_and_state_paths() {
+    let ir = check(doc(json!({ "type": "leaf", "on": { "click": [
+        { "action": "submit", "endpoint": "/a", "headers": { "x-requested-with": "app", "x-n": "{{ n }}" },
+          "on_success": { "action": "set_state", "key": "n", "value": "{{ response.data.n }}" },
+          "on_error": [{ "action": "navigate", "url": "/login", "when": "{{ response.status == 401 }}" }] },
+        { "action": "set_state", "key": "n.a[2]['b-c'][{{ n }}]", "value": 1, "when": "{{ n > 0 }}" }
+    ] } })))
+    .unwrap();
+    let actions = &ir.root.on["click"];
+    let irender_core::Action::Submit { headers, on_success, on_error, .. } = &actions[0] else { panic!("{:?}", actions[0]) };
+    assert_eq!(headers.keys().collect::<Vec<_>>(), ["x-requested-with", "x-n"]);
+    assert!(matches!(&on_success[..], [irender_core::Action::SetState { .. }]));
+    assert!(matches!(&on_error[..], [irender_core::Action::When { action, .. }] if matches!(**action, irender_core::Action::Navigate { .. })));
+    let irender_core::Action::When { action, .. } = &actions[1] else { panic!("{:?}", actions[1]) };
+    let irender_core::Action::SetPath { key, path, .. } = &**action else { panic!("{action:?}") };
+    assert_eq!(key, "n");
+    assert_eq!(path.len(), 4);
+    assert!(matches!(&path[3], Val::Tpl(_)));
+
+    let errs = errors(doc(json!({ "type": "leaf", "on": { "click": [
+        { "action": "submit", "endpoint": "/a", "headers": { "cookie": "x", "bad header": "y" } },
+        { "action": "set_state", "key": "missing.a", "value": 1 },
+        { "action": "set_state", "key": "n[", "value": 1 },
+        { "action": "wait", "ms": 1, "when": "{{ n + }}" },
+        { "action": "submit", "endpoint": "/a", "on_error": { "action": "set_state", "key": "nope", "value": 1 } }
+    ] } })));
+    assert_eq!(
+        errs,
+        [
+            "root.on.click[0].headers.cookie: `cookie` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)",
+            "root.on.click[0].headers.bad header: `bad header` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)",
+            "root.on.click[1].key: `missing` is not declared in `state`",
+            "root.on.click[2].key: invalid state path `n[`: a `[` without its `]`",
+            "root.on.click[3].when: invalid expression: unexpected end of expression (at offset 7)",
+            "root.on.click[4].on_error[0].key: `nope` is not declared in `state`",
+        ]
+    );
+}
+
+#[test]
+fn untrusted_documents_set_only_allowed_headers() {
+    let d = doc(json!({ "type": "leaf", "on": { "click": { "action": "submit", "endpoint": "/a", "headers": { "X-Requested-With": "app", "accept-language": "en" } } } }));
+    let errs: Vec<String> = check_with(d.clone(), &Policy::untrusted()).unwrap_err().iter().map(|e| e.to_string()).collect();
+    assert_eq!(
+        errs,
+        [
+            "root.on.click[0].headers.X-Requested-With: the policy doesn't let a document set the header `X-Requested-With`",
+            "root.on.click[0].headers.accept-language: the policy doesn't let a document set the header `accept-language`",
+        ]
+    );
+    let errs: Vec<String> = check_with(d.clone(), &Policy::untrusted().with_submit_headers(["Accept-Language"])).unwrap_err().iter().map(|e| e.to_string()).collect();
+    assert_eq!(errs, ["root.on.click[0].headers.X-Requested-With: the policy doesn't let a document set the header `X-Requested-With`"]);
+    assert!(check_with(d, &Policy::trusted()).is_ok());
 }
 
 #[test]

@@ -66,8 +66,12 @@ Rows with a place: `lat` and `lng` (or `latitude`, `lon`, `long`, `longitude`, o
 | `tone`, `color` | `neutral`, `info`, `success`, `warning`, `danger`, `primary`; or any CSS colour |
 | `alarm`, `effect` | In alarm; or `pulse`, `glow`, `bounce` or `blink` (see [Alarms](#alarms)) |
 | `draggable` | This one can, or can't, be dragged |
+| `symbol` | `ship`, `plane` or `dot` drawn on the place instead of a pin (`vessel`, `flight`, `aircraft` and `circle` work too); the map's `symbol` sets it for every row |
+| `heading` (or `course`) | Degrees from north, clockwise: a ship or a plane points that way |
+| `size` | A symbol's size in px (8 to 96; default 26), e.g. ports sized by how busy they are |
 
 - **Other field names:** `latField`, `lngField` and `titleField`.
+- **Ships and flights:** `symbol: ship` with each row's `heading` draws vessels pointing along their course, `symbol: plane` aircraft; a tone, `toneBy`, alarms and effects colour and animate them as they do pins. A ship or a plane shows no `label` (it would turn with it).
 - **Colour by a field:** `toneBy: { field: status, tones: { late: danger, done: success } }`.
 - **Filtering:** `filter` takes the same conditions as `ui-data-table` and `ui-chart`, so one `ui-filters` panel can narrow a map, a table and a chart.
 - **Clusters:** `cluster: true` groups markers closer than 56px (or give the px) until there's room for them. Clicking a group zooms to it.
@@ -158,6 +162,8 @@ Send a command with the `call` action. `map` names the map by its element id; a 
 | `map.center` | Moves to `args.id`, or to `args.lat` and `args.lng`, at `args.zoom` |
 | `map.fit` | Fits everything, or `args.ids` |
 | `map.zoomin`, `map.zoomout`, `map.locate` | As the buttons |
+
+These go to the kit as `irender:kit-call` events, not `irender:call`, so a host's own `irender:call` listener never sees them. A host that dispatches `irender:call` with a `map.*` name itself still reaches the kit.
 
 `on` hears `markerselect` (`{ id, marker }`), `markermove` (`{ id, lat, lng }`), `alarm` (`{ id, marker }`), `shapeselect` (`{ id, shape }`), `mapclick` (`{ lat, lng }`), `viewchange` and `locate`.
 

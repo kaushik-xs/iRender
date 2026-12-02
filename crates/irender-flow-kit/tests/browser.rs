@@ -878,3 +878,27 @@ fn reconnecting_extent_and_pasted_ids() {
         ],
     );
 }
+
+/// A `call` with a kit's name (`flow.select`) goes to the flow as `irender:kit-call`; the
+/// host's `irender:call` listener hears only its own calls.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn kit_calls_skip_the_host() {
+    let doc = json!({ "version": 1, "state": { "sel": null }, "root": { "type": "stack", "children": [
+        { "type": "ui-flow", "attrs": { "id": "a" },
+          "props": { "fit": false, "bind": "sel", "controls": false, "background": "none",
+            "nodes": [{ "id": "1", "position": { "x": 0, "y": 0 }, "data": { "label": "One" } },
+                      { "id": "2", "position": { "x": 300, "y": 0 }, "data": { "label": "Two" } }], "edges": [] } },
+        { "type": "button", "attrs": { "id": "pick" }, "props": { "label": "Pick" },
+          "on": { "click": [{ "action": "call", "name": "flow.select", "args": { "id": "2" } }, { "action": "call", "name": "save", "args": {} }] } } ] } });
+    let driver = r##"
+        const heard = [];
+        document.addEventListener("irender:call", (e) => heard.push(e.detail.name));
+        document.getElementById("pick").click();
+        await wait(50);
+        log("selected", S().sel);
+        log("host", heard.join(","));
+    "##;
+    let Some(lines) = run("kit-calls", doc, driver) else { return };
+    check(&lines, &["selected 2", "host save"]);
+}

@@ -45,12 +45,32 @@ pub struct PartStyle {
     pub style: StyleBlock,
 }
 
+// `Submit` is the big one; actions are made once, when a document loads.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum Action {
     SetState { key: String, value: Val },
+    /// `set_state` with a path into the key's value: each segment a field name or an
+    /// index, from the document or an expression.
+    SetPath { key: String, path: Vec<Val>, value: Val },
     Navigate { url: Val },
     /// `invalidates`: source → ids (an id or a list), or `true` for all its records.
-    Submit { endpoint: Val, method: String, body: IndexMap<String, Val>, into: Option<String>, invalidates: IndexMap<String, Val> },
+    /// `on_success` / `on_error` run with `response` (`{ ok, status, data, error }`) in scope.
+    Submit {
+        endpoint: Val,
+        method: String,
+        body: IndexMap<String, Val>,
+        into: Option<String>,
+        invalidates: IndexMap<String, Val>,
+        headers: IndexMap<String, Val>,
+        on_success: Vec<Action>,
+        on_error: Vec<Action>,
+    },
     Call { name: String, args: IndexMap<String, Val> },
     Wait { ms: u64 },
+    /// `action`, run only when `when` is true.
+    When { when: Val, action: Box<Action> },
 }
+
+/// The name `on_success` and `on_error` actions read the answer under.
+pub const RESPONSE: &str = "response";

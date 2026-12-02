@@ -593,3 +593,79 @@ fn dynamic_styles_never_inherit_a_parents_var_in_chrome() {
         "\n{result}"
     );
 }
+
+/// `when` on actions, a submit's `headers`, `on_success` / `on_error` with `response`,
+/// `set_state` into a field, and controls bound to fields, also inside a rebuilt list.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn conditional_actions_and_paths_in_chrome() {
+    let doc = r##"{ "version": 1,
+      "state": { "n": 0, "log": [], "msg": "", "draft": { "name": "Ann", "tags": { "a": true } }, "fields": [{ "key": "city" }, { "key": "zip" }], "values": { "city": "Pune" } },
+      "root": { "type": "element", "children": [
+        { "type": "button", "attrs": { "id": "inc" }, "props": { "label": "+" }, "on": { "click": [
+          { "action": "set_state", "key": "n", "value": "{{ n + 1 }}" },
+          { "action": "set_state", "key": "msg", "value": "big", "when": "{{ n > 1 }}" } ] } },
+        { "type": "button", "attrs": { "id": "ok" }, "props": { "label": "ok" }, "on": { "click": {
+          "action": "submit", "endpoint": "/ok", "headers": { "x-app": "demo-{{ n }}" }, "body": { "n": "{{ n }}" },
+          "on_success": [{ "action": "set_state", "key": "msg", "value": "saved {{ response.data.id }} ({{ response.status }})" }],
+          "on_error": { "action": "set_state", "key": "msg", "value": "never" } } } },
+        { "type": "button", "attrs": { "id": "bad" }, "props": { "label": "bad" }, "on": { "click": {
+          "action": "submit", "endpoint": "/bad",
+          "on_error": [
+            { "action": "set_state", "key": "msg", "value": "signed out", "when": "{{ response.status == 401 }}" },
+            { "action": "set_state", "key": "log", "value": "{{ response.data }}" } ] } } },
+        { "type": "button", "attrs": { "id": "down" }, "props": { "label": "down" }, "on": { "click": {
+          "action": "submit", "endpoint": "/down", "on_error": { "action": "set_state", "key": "msg", "value": "{{ response.status }}: {{ response.error }}" } } } },
+        { "type": "button", "attrs": { "id": "path" }, "props": { "label": "path" }, "on": { "click": [
+          { "action": "set_state", "key": "draft.tags.b", "value": true },
+          { "action": "set_state", "key": "draft.items[1]", "value": "x" } ] } },
+        { "type": "input", "attrs": { "id": "name" }, "props": { "bind": "draft.name" } },
+        { "type": "list", "props": { "items": "{{ fields }}", "as": "f" }, "children": [
+          { "type": "input", "class": ["field"], "props": { "bind": "values[{{ f.key }}]" } } ] } ] } }"##;
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [], root = document.querySelector("[data-i-root]"), S = () => root.__irender.state, $ = (s) => document.querySelector(s);
+      const sent = [];
+      window.fetch = async (url, init) => {
+        sent.push(url + " " + JSON.stringify(init.headers));
+        if (url.endsWith("/down")) throw new TypeError("offline");
+        const json = (body, status) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+        return url.endsWith("/ok") ? json({ id: 7 }, 201) : json(["nope"], 401);
+      };
+      const tick = () => new Promise((r) => setTimeout(r, 20));
+      $("#inc").click(); out.push(S().n + " " + JSON.stringify(S().msg));
+      $("#inc").click(); out.push(S().n + " " + JSON.stringify(S().msg));
+      $("#ok").click(); await tick(); out.push(S().msg); out.push(sent[0]);
+      $("#bad").click(); await tick(); out.push(S().msg + " " + JSON.stringify(S().log));
+      $("#down").click(); await tick(); out.push(S().msg);
+      $("#path").click(); out.push(JSON.stringify(S().draft));
+      out.push($("#name").value + " " + [...document.querySelectorAll(".field")].map((i) => i.value).join(","));
+      $("#name").value = "Bo"; $("#name").dispatchEvent(new Event("input"));
+      const zip = document.querySelectorAll(".field")[1]; zip.value = "411"; zip.dispatchEvent(new Event("input"));
+      out.push(JSON.stringify([S().draft.name, S().values]));
+      root.__irender.set("values", { city: "Goa", zip: "1" }); await tick();
+      out.push([...document.querySelectorAll(".field")].map((i) => i.value).join(","));
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let engine = Engine::new();
+    let ir = engine.load(doc, Format::Json).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("actions-paths", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            r#"1 """#,
+            r#"2 "big""#,
+            "saved 7 (201)",
+            r#"/ok {"accept":"application/json","x-app":"demo-2","content-type":"application/json"}"#,
+            r#"signed out ["nope"]"#,
+            "0: TypeError: offline",
+            r#"{"name":"Ann","tags":{"a":true,"b":true},"items":[null,"x"]}"#,
+            "Ann Pune,",
+            r#"["Bo",{"city":"Pune","zip":"411"}]"#,
+            "Goa,1",
+        ],
+        "\n{result}"
+    );
+}

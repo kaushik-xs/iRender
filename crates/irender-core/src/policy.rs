@@ -29,6 +29,10 @@ pub struct Policy {
     /// or every host under one (`*.example.com`). `None`: any `https:` one. See
     /// [`Policy::with_frame_sites`].
     pub frame_sites: Option<BTreeSet<String>>,
+    /// The request headers a `submit` may set, lower case. `None`: any a browser lets a
+    /// page set. [`Policy::untrusted`] allows none, since a header is how a server tells
+    /// its own pages' requests apart (a CSRF check, say); see [`Policy::with_submit_headers`].
+    pub submit_headers: Option<BTreeSet<String>>,
 }
 
 /// The host of an `https:` address, lower case and without its port; `None` for any
@@ -79,6 +83,7 @@ impl Policy {
             blocked_css_properties: BTreeSet::new(),
             allow_sandboxed_frames: true,
             frame_sites: None,
+            submit_headers: None,
         }
     }
 
@@ -95,6 +100,7 @@ impl Policy {
             blocked_css_properties: set(&["behavior", "-moz-binding"]),
             allow_sandboxed_frames: false,
             frame_sites: None,
+            submit_headers: Some(BTreeSet::new()),
         }
     }
 
@@ -111,6 +117,18 @@ impl Policy {
         self.allow_sandboxed_frames = true;
         self.frame_sites = Some(sites.into_iter().map(|s| s.into().trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect());
         self
+    }
+
+    /// Lets a `submit` set these request headers (and no others): for an untrusted
+    /// document, those the host is happy for it to send, e.g. `["accept-language"]`.
+    pub fn with_submit_headers<I: IntoIterator<Item = S>, S: Into<String>>(mut self, names: I) -> Self {
+        self.submit_headers = Some(names.into_iter().map(|s| s.into().trim().to_ascii_lowercase()).collect());
+        self
+    }
+
+    /// Whether a `submit` may set the header `name`.
+    pub fn submit_header_allowed(&self, name: &str) -> bool {
+        self.submit_headers.as_ref().is_none_or(|h| h.contains(&name.to_ascii_lowercase()))
     }
 
     /// Whether a sandboxed frame may show `url`: an `https:` address, on a site of

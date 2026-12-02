@@ -435,7 +435,7 @@ static SWITCH: LazyLock<StyleBlock> = LazyLock::new(|| {
 
 const CHECKBOX_PROPS: &[PropDef] = &[
     PropDef::new("label", PropKind::Any, "Text next to the box"),
-    PropDef::new("bind", PropKind::StateKey, "State key holding `true` / `false`"),
+    PropDef::new("bind", PropKind::StatePath, "State key holding `true` / `false`"),
     PropDef::new("checked", PropKind::Any, "Initially checked, when not bound"),
     PropDef::new("name", PropKind::String, "Form field name"),
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
@@ -511,7 +511,7 @@ pub struct RadioGroup;
 
 const RADIO_GROUP_PROPS: &[PropDef] = &[
     PropDef::new("options", PropKind::Any, "Array of values or `{ value, label, disabled }`; may use state").required(),
-    PropDef::new("bind", PropKind::StateKey, "State key holding the chosen value"),
+    PropDef::new("bind", PropKind::StatePath, "State key holding the chosen value"),
     PropDef::new("value", PropKind::Any, "Initially chosen value, when not bound"),
     PropDef::new("name", PropKind::String, "Form field name (default: the `bind` key)"),
     PropDef::new("orientation", PropKind::Enum(&["vertical", "horizontal"]), "Default `vertical`"),
@@ -594,7 +594,7 @@ const OPTION: &str = "ui_option";
 pub struct Slider;
 
 const SLIDER_PROPS: &[PropDef] = &[
-    PropDef::new("bind", PropKind::StateKey, "State key holding the number"),
+    PropDef::new("bind", PropKind::StatePath, "State key holding the number"),
     PropDef::new("min", PropKind::Any, "Default 0"),
     PropDef::new("max", PropKind::Any, "Default 100"),
     PropDef::new("step", PropKind::Any, "Default 1"),

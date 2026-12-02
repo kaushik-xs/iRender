@@ -856,7 +856,7 @@ fn literal_arguments_are_checked_like_literals() {
     // A state key passed in is still checked against `state`.
     assert!(load(&Engine::new(), doc(json!({ "key": "email" }), json!({ "name": "field" }))).is_ok());
     let err = load(&Engine::new(), doc(json!({ "key": "nope" }), json!({ "name": "field" }))).unwrap_err().to_string();
-    assert_eq!(err, "root@field.props.bind: expected a key declared in `state`, got `nope`");
+    assert_eq!(err, "root@field.props.bind: expected a key declared in `state`, or a path into one, got `nope`");
 }
 
 #[test]

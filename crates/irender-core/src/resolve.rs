@@ -387,6 +387,20 @@ impl Resolver<'_> {
             PropKind::Bool => v.is_boolean(),
             PropKind::Enum(opts) => v.as_str().is_some_and(|s| opts.contains(&s)),
             PropKind::StateKey => v.as_str().is_some_and(|s| self.state.contains_key(s)),
+            PropKind::StatePath => match v.as_str().map(crate::expr::parse_state_path) {
+                Some(Ok((root, segments))) => {
+                    for seg in &segments {
+                        if let crate::expr::PathSegment::Tpl(t) = seg
+                            && let Err(e) = Val::parse(&Json::String(t.clone()))
+                        {
+                            return self.diags.push(path, format!("invalid expression: {e}"));
+                        }
+                    }
+                    self.state.contains_key(&root)
+                }
+                Some(Err(e)) => return self.diags.push(path, format!("invalid state path: {e}")),
+                None => false,
+            },
             PropKind::Tag => match v.as_str().map(|t| self.policy.check_tag(t)) {
                 Some(Ok(())) => true,
                 Some(Err(e)) => return self.diags.push(path, e),
@@ -598,16 +612,31 @@ impl Resolver<'_> {
     }
 
     fn action(&mut self, spec: &ActionSpec, path: &str) -> Option<Action> {
+        let action = self.action_only(spec, path);
+        let Some(when) = spec.when() else { return action };
+        let when = self.val(&Json::String(when.to_string()), &format!("{path}.when"))?;
+        Some(Action::When { when, action: Box::new(action?) })
+    }
+
+    fn actions(&mut self, list: &crate::spec::OneOrMany<ActionSpec>, path: &str) -> Vec<Action> {
+        list.as_slice().iter().enumerate().filter_map(|(i, a)| self.action(a, &format!("{path}[{i}]"))).collect()
+    }
+
+    fn action_only(&mut self, spec: &ActionSpec, path: &str) -> Option<Action> {
         match spec {
-            ActionSpec::SetState { key, value } => {
-                let key_ok = self.state_key(key, &format!("{path}.key"));
+            ActionSpec::SetState { key, value, .. } => {
+                let target = self.state_path(key, &format!("{path}.key"));
                 let value = self.action_val(value, &format!("{path}.value"))?;
-                key_ok.then(|| Action::SetState { key: key.clone(), value })
+                let (root, segments) = target?;
+                Some(match segments {
+                    None => Action::SetState { key: root, value },
+                    Some(path) => Action::SetPath { key: root, path, value },
+                })
             }
-            ActionSpec::Navigate { url } => {
+            ActionSpec::Navigate { url, .. } => {
                 Some(Action::Navigate { url: self.url(url, &format!("{path}.url"))? })
             }
-            ActionSpec::Submit { endpoint, method, body, into, invalidates } => {
+            ActionSpec::Submit { endpoint, method, body, headers, into, invalidates, on_success, on_error, .. } => {
                 let method = method.to_ascii_uppercase();
                 if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
                     self.diags.push(format!("{path}.method"), format!("unsupported method `{method}`"));
@@ -616,6 +645,17 @@ impl Resolver<'_> {
                     self.state_key(k, &format!("{path}.into"));
                 }
                 let body = self.val_map(body, &format!("{path}.body"));
+                for name in headers.keys() {
+                    if !header_name_ok(name) {
+                        self.diags.push(
+                            format!("{path}.headers.{name}"),
+                            format!("`{name}` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)"),
+                        );
+                    } else if !self.policy.submit_header_allowed(name) {
+                        self.diags.push(format!("{path}.headers.{name}"), format!("the policy doesn't let a document set the header `{name}`"));
+                    }
+                }
+                let headers = self.val_map(headers, &format!("{path}.headers"));
                 let invalidates = match invalidates {
                     None => IndexMap::new(),
                     Some(Invalidates::Sources(names)) => names.iter().map(|n| (n.clone(), Val::Lit(Json::Bool(true)))).collect(),
@@ -624,14 +664,16 @@ impl Resolver<'_> {
                 if invalidates.keys().any(|n| n.trim().is_empty()) {
                     self.diags.push(format!("{path}.invalidates"), "a source's `name` can't be blank".to_string());
                 }
+                let on_success = on_success.as_ref().map(|a| self.actions(a, &format!("{path}.on_success"))).unwrap_or_default();
+                let on_error = on_error.as_ref().map(|a| self.actions(a, &format!("{path}.on_error"))).unwrap_or_default();
                 let endpoint = self.url(endpoint, &format!("{path}.endpoint"))?;
-                Some(Action::Submit { endpoint, method, body, into: into.clone(), invalidates })
+                Some(Action::Submit { endpoint, method, body, into: into.clone(), invalidates, headers, on_success, on_error })
             }
-            ActionSpec::Call { name, args } => {
+            ActionSpec::Call { name, args, .. } => {
                 let args = self.val_map(args, &format!("{path}.args"));
                 Some(Action::Call { name: name.clone(), args })
             }
-            ActionSpec::Wait { ms } => {
+            ActionSpec::Wait { ms, .. } => {
                 if *ms > MAX_WAIT_MS {
                     self.diags.push(format!("{path}.ms"), format!("waits are at most {MAX_WAIT_MS} ms"));
                     return None;
@@ -640,6 +682,47 @@ impl Resolver<'_> {
             }
         }
     }
+
+    /// A `set_state` key: a declared key, or a path into one (`draft.customer`,
+    /// `rows[0].done`, `fields[{{ f.key }}]`). The root, and the segments after it if any.
+    fn state_path(&mut self, key: &str, path: &str) -> Option<(String, Option<Vec<Val>>)> {
+        match crate::expr::parse_state_path(key) {
+            Ok((root, segments)) => {
+                let root_ok = self.state_key(&root, path);
+                if segments.is_empty() {
+                    return root_ok.then_some((root, None));
+                }
+                let segments: Option<Vec<Val>> = segments
+                    .iter()
+                    .map(|s| match s {
+                        crate::expr::PathSegment::Key(k) => Some(Val::Lit(Json::String(k.clone()))),
+                        crate::expr::PathSegment::Index(i) => Some(Val::Lit(Json::from(*i))),
+                        crate::expr::PathSegment::Tpl(t) => self.val(&Json::String(t.clone()), path),
+                    })
+                    .collect();
+                (root_ok).then_some((root, Some(segments?)))
+            }
+            Err(e) => {
+                self.diags.push(path, format!("invalid state path `{key}`: {e}"));
+                None
+            }
+        }
+    }
+}
+
+/// A header a document may set: a token, and not one the browser controls.
+fn header_name_ok(name: &str) -> bool {
+    const FORBIDDEN: &[&str] = &[
+        "accept-charset", "accept-encoding", "access-control-request-headers", "access-control-request-method",
+        "connection", "content-length", "cookie", "date", "dnt", "expect", "host", "keep-alive", "origin",
+        "referer", "set-cookie", "te", "trailer", "transfer-encoding", "upgrade", "via",
+    ];
+    let lower = name.to_ascii_lowercase();
+    !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && !FORBIDDEN.contains(&lower.as_str())
+        && !lower.starts_with("proxy-")
+        && !lower.starts_with("sec-")
 }
 
 /// Stands in for a node that failed to resolve; the IR is discarded anyway.

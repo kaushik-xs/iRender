@@ -27,6 +27,7 @@ An iRender document is JSON or YAML: `version`, optional `theme`, `state` and `f
 
 ```sh
 irender validate page.yaml --ui-kit            # repeat until "ok"; fix every reported path
+                                                # (with --data page.data.json it also renders, finding more)
 irender render page.yaml --ui-kit --data page.data.json -o page.html
 ```
 

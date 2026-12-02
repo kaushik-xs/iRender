@@ -82,16 +82,65 @@ pub enum Func {
     /// tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]`
     /// is kept as it is. Anything that isn't a date gives `null`.
     Date,
-    /// `now()`: the date and time as `YYYY-MM-DDTHH:mm:ss`, in the viewer's time zone in
-    /// the browser. Never folded: the server's answer (in UTC; `null` without a clock) is
-    /// replaced as the page starts, and it's read again whenever what uses it is.
+    /// `now()`: the date and time as `YYYY-MM-DDTHH:mm:ss` and its offset (`+05:30`; `Z` for
+    /// UTC), in the viewer's time zone in the browser. `date` writes the time as shown;
+    /// `diff`, `relative` and a `date` in a zone read the moment. Never folded: the
+    /// server's answer (in UTC; `null` without a clock) is replaced as the page starts,
+    /// and it's read again whenever what uses it is.
     Now,
     /// `today()`: the date as `YYYY-MM-DD`, as [`Now`](Func::Now).
     Today,
+    /// `map(list, 'field')`: each item's field (`'a.b'` for one inside it; `''`, the item).
+    Map,
+    /// `filter(list, 'field')`: the items whose field is truthy; `filter(list, 'field',
+    /// value)` those whose field equals `value`; `filter(list, 'field', value, op)` with
+    /// another test: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` (the field is one of the list
+    /// `value`) or `contains` (a list field has `value`, or a text field has it, ignoring
+    /// case). `''` as the field tests the item itself.
+    Filter,
+    /// `find(list, …)`: the first item [`filter`](Func::Filter) would keep, or `null`.
+    Find,
+    /// `count(list)`: how many items; `count(list, …)`: how many [`filter`](Func::Filter) keeps.
+    Count,
+    /// `sum(list)` / `sum(list, 'field')`: the total of the numbers; other values are skipped.
+    Sum,
+    /// `min(list)` / `min(list, 'field')`: the smallest number, or `null` when there's none.
+    Min,
+    /// `max(list)` / `max(list, 'field')`: the largest number, or `null`.
+    Max,
+    /// `sort(list)`, `sort(list, 'field')`, `sort(list, 'field', 'desc')`: in order of the
+    /// value (or the field): numbers, then text (by character), then lists and objects,
+    /// and `null` (a missing field) last, also with `desc`. Items that tie keep their order.
+    Sort,
+    /// `unique(list)`: the items without repeats (the first of each kept);
+    /// `unique(list, 'field')`: the field's distinct values.
+    Unique,
+    /// `flat(list)`: lists in the list replaced by their items (one level).
+    Flat,
+    /// `keys(object)`: its field names, in order; `[]` for anything else.
+    Keys,
+    /// `values(object)`: its fields' values, in order; `[]` for anything else.
+    Values,
+    /// `join(list)` / `join(list, separator)`: the items as text, with `, ` (or the separator)
+    /// between them.
+    Join,
+    /// `json(value)`: the value written as JSON text.
+    Json,
+    /// `parse(text)`: JSON text read into a value; `null` when it isn't JSON (or longer than
+    /// [`MAX_PARSE`] characters).
+    Parse,
+    /// `relative(d)`: how long ago or ahead `d` is, from now: `just now`, `5 minutes ago`,
+    /// `in 2 days`. `relative(d, from)` counts from `from` instead of now. Dates are read
+    /// as `diff` reads them.
+    Relative,
+    /// `diff(a, b)` / `diff(a, b, unit)`: the time from `a` to `b` in `unit` (`seconds`,
+    /// `minutes`, `hours`, `days` (default) or `weeks`), whole units towards zero.
+    /// Text with an offset (`…+05:30`, `…Z`) is that moment; without one it's UTC.
+    Diff,
 }
 
 /// The functions, in the order the error for an unknown one lists them.
-const FUNCS: [Func; 13] = [
+const FUNCS: [Func; 30] = [
     Func::Range,
     Func::Includes,
     Func::Toggle,
@@ -105,7 +154,27 @@ const FUNCS: [Func; 13] = [
     Func::Date,
     Func::Now,
     Func::Today,
+    Func::Map,
+    Func::Filter,
+    Func::Find,
+    Func::Count,
+    Func::Sum,
+    Func::Min,
+    Func::Max,
+    Func::Sort,
+    Func::Unique,
+    Func::Flat,
+    Func::Keys,
+    Func::Values,
+    Func::Join,
+    Func::Json,
+    Func::Parse,
+    Func::Relative,
+    Func::Diff,
 ];
+
+/// The longest text `parse` reads.
+pub const MAX_PARSE: usize = 1_000_000;
 
 /// The most characters `pad` pads to.
 pub const MAX_PAD: usize = 100;
@@ -129,6 +198,23 @@ impl Func {
             Func::Date => "date",
             Func::Now => "now",
             Func::Today => "today",
+            Func::Map => "map",
+            Func::Filter => "filter",
+            Func::Find => "find",
+            Func::Count => "count",
+            Func::Sum => "sum",
+            Func::Min => "min",
+            Func::Max => "max",
+            Func::Sort => "sort",
+            Func::Unique => "unique",
+            Func::Flat => "flat",
+            Func::Keys => "keys",
+            Func::Values => "values",
+            Func::Join => "join",
+            Func::Json => "json",
+            Func::Parse => "parse",
+            Func::Relative => "relative",
+            Func::Diff => "diff",
         }
     }
 
@@ -146,8 +232,17 @@ impl Func {
             Func::Upper | Func::Lower | Func::Trim => (1, 1),
             Func::Slice => (2, 3),
             Func::Replace => (3, 3),
-            Func::Date => (1, 2),
+            Func::Date => (1, 3),
             Func::Now | Func::Today => (0, 0),
+            Func::Map => (2, 2),
+            Func::Filter | Func::Find => (2, 4),
+            Func::Count => (1, 4),
+            Func::Sum | Func::Min | Func::Max | Func::Unique => (1, 2),
+            Func::Sort => (1, 3),
+            Func::Flat | Func::Keys | Func::Values | Func::Json | Func::Parse => (1, 1),
+            Func::Join => (1, 2),
+            Func::Relative => (1, 2),
+            Func::Diff => (2, 3),
         }
     }
 
@@ -226,18 +321,137 @@ impl Func {
                 Json::String(text.replace(&find, &stringify(args.get(2).unwrap_or(&Json::Null))))
             }
             Func::Date => {
-                let Some(d) = args.first().and_then(DateTime::from_json) else { return Json::Null };
-                let format = args.get(1).map_or_else(|| "YYYY-MM-DD".to_string(), stringify);
-                Json::String(d.format(&format))
+                let format = args.get(1).filter(|f| !f.is_null()).map_or_else(|| "YYYY-MM-DD".to_string(), stringify);
+                let d = match args.get(2) {
+                    // In a zone: the moment, moved there. Here only UTC and fixed offsets;
+                    // the browser knows the named zones.
+                    Some(zone) => {
+                        let (Some(ms), Some(off)) = (args.first().and_then(instant_ms), fixed_offset_min(&stringify(zone))) else { return Json::Null };
+                        DateTime::from_millis(ms + f64::from(off) * 60_000.0)
+                    }
+                    None => args.first().and_then(DateTime::from_json),
+                };
+                d.map_or(Json::Null, |d| Json::String(d.format(&format)))
             }
-            Func::Now => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD[T]HH:mm:ss"))),
+            // With its offset, so `diff`, `relative` and a date in a zone read the right moment.
+            Func::Now => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD[T]HH:mm:ss[Z]"))),
             Func::Today => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD"))),
+            Func::Map => {
+                let field = field_path(args.get(1));
+                Json::Array(items(args.first()).iter().map(|x| lookup(x, &field)).collect())
+            }
+            Func::Filter => Json::Array(items(args.first()).iter().filter(|x| keeps(x, &args[1..])).cloned().collect()),
+            Func::Find => items(args.first()).iter().find(|x| keeps(x, &args[1..])).cloned().unwrap_or(Json::Null),
+            Func::Count => Json::from(match args.len() {
+                1 => items(args.first()).len(),
+                _ => items(args.first()).iter().filter(|x| keeps(x, &args[1..])).count(),
+            }),
+            Func::Sum => num(numbers(args).sum()),
+            Func::Min => numbers(args).reduce(f64::min).map_or(Json::Null, num),
+            Func::Max => numbers(args).reduce(f64::max).map_or(Json::Null, num),
+            Func::Sort => {
+                let field = field_path(args.get(1));
+                let desc = args.get(2).is_some_and(|d| stringify(d).eq_ignore_ascii_case("desc"));
+                let mut list = items(args.first()).to_vec();
+                list.sort_by(|a, b| {
+                    let (a, b) = (lookup(a, &field), lookup(b, &field));
+                    // `null` (a missing field) last either way.
+                    match (a.is_null(), b.is_null()) {
+                        (true, false) => return std::cmp::Ordering::Greater,
+                        (false, true) => return std::cmp::Ordering::Less,
+                        _ => {}
+                    }
+                    let o = sort_order(&a, &b);
+                    if desc { o.reverse() } else { o }
+                });
+                Json::Array(list)
+            }
+            Func::Unique => {
+                let field = args.get(1).map(|f| field_path(Some(f)));
+                let mut seen = std::collections::HashSet::new();
+                let mut complex: Vec<Json> = Vec::new();
+                let mut out = Vec::new();
+                for x in items(args.first()) {
+                    let v = match &field {
+                        Some(f) => lookup(x, f),
+                        None => x.clone(),
+                    };
+                    let fresh = match unique_key(&v) {
+                        Some(k) => seen.insert(k),
+                        None if complex.iter().any(|c| loose_eq(c, &v)) => false,
+                        None => {
+                            complex.push(v.clone());
+                            true
+                        }
+                    };
+                    if fresh {
+                        out.push(v);
+                    }
+                }
+                Json::Array(out)
+            }
+            Func::Flat => Json::Array(
+                items(args.first())
+                    .iter()
+                    .flat_map(|x| match x {
+                        Json::Array(a) => a.clone(),
+                        other => vec![other.clone()],
+                    })
+                    .collect(),
+            ),
+            Func::Keys => match args.first() {
+                Some(Json::Object(m)) => Json::Array(m.keys().map(|k| Json::String(k.clone())).collect()),
+                _ => Json::Array(Vec::new()),
+            },
+            Func::Values => match args.first() {
+                Some(Json::Object(m)) => Json::Array(m.values().cloned().collect()),
+                _ => Json::Array(Vec::new()),
+            },
+            Func::Join => {
+                let sep = args.get(1).map_or_else(|| ", ".to_string(), stringify);
+                Json::String(items(args.first()).iter().map(stringify).collect::<Vec<_>>().join(&sep))
+            }
+            Func::Json => Json::String(args.first().unwrap_or(&Json::Null).to_string()),
+            Func::Relative => {
+                let from = match args.get(1) {
+                    Some(f) => instant_ms(f),
+                    None => clock_ms(),
+                };
+                match (args.first().and_then(instant_ms), from) {
+                    (Some(d), Some(from)) => Json::String(relative_text((d - from) / 1000.0)),
+                    _ => Json::Null,
+                }
+            }
+            Func::Diff => {
+                let unit = match args.get(2).map(stringify).as_deref() {
+                    None | Some("days") | Some("day") => 86_400_000.0,
+                    Some("seconds") | Some("second") => 1000.0,
+                    Some("minutes") | Some("minute") => 60_000.0,
+                    Some("hours") | Some("hour") => 3_600_000.0,
+                    Some("weeks") | Some("week") => 604_800_000.0,
+                    Some(_) => return Json::Null,
+                };
+                match (args.first().and_then(instant_ms), args.get(1).and_then(instant_ms)) {
+                    (Some(a), Some(b)) => num(((b - a) / unit).trunc()),
+                    _ => Json::Null,
+                }
+            }
+            Func::Parse => match args.first() {
+                Some(Json::String(t)) if t.chars().count() <= MAX_PARSE => serde_json::from_str(t).unwrap_or(Json::Null),
+                _ => Json::Null,
+            },
         }
     }
 
-    /// Whether it reads the clock, so its value isn't known until it runs.
-    fn reads_clock(self) -> bool {
-        matches!(self, Func::Now | Func::Today)
+    /// Whether, called with `argc` arguments, it reads the clock or the viewer's time
+    /// zone, so its value isn't known until it runs in the browser.
+    fn reads_clock(self, argc: usize) -> bool {
+        match self {
+            Func::Now | Func::Today => true,
+            Func::Relative => argc == 1,
+            Func::Date => argc == 3,
+            _ => false,
+        }
     }
 }
 
@@ -255,6 +469,179 @@ fn clock() -> Option<DateTime> {
 fn func_list() -> String {
     let names: Vec<String> = FUNCS.iter().map(|f| format!("`{}`", f.name())).collect();
     format!("{} and {}", names[..names.len() - 1].join(", "), names[names.len() - 1])
+}
+
+/// Milliseconds since 1970 now, where there is a clock.
+fn clock_ms() -> Option<f64> {
+    if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+        return None;
+    }
+    Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as f64)
+}
+
+/// A moment as milliseconds since 1970: a number is one; text is `YYYY-MM-DD`, with an
+/// optional time, fraction of a second and offset (`Z`, `+05:30`, `-0800`), UTC without one.
+fn instant_ms(v: &Json) -> Option<f64> {
+    match v {
+        Json::Number(n) => n.as_f64().filter(|f| f.is_finite()),
+        Json::String(s) => {
+            let d = DateTime::parse(s)?;
+            let days = days_from_civil(d.year, d.month, d.day);
+            let local = (days as f64) * 86_400_000.0 + f64::from(d.hour * 3600 + d.minute * 60 + d.second) * 1000.0;
+            // What follows the date and time: a fraction of a second, then an offset.
+            let b = s.as_bytes();
+            let timed = matches!(b.get(10), Some(b'T' | b' ')) && b.get(13) == Some(&b':') && b.get(11..13).is_some_and(|h| h.iter().all(u8::is_ascii_digit));
+            let end = match (timed, b.get(16)) {
+                (true, Some(b':')) => 19,
+                (true, _) => 16,
+                (false, _) => 10,
+            };
+            let rest = s.get(end..).unwrap_or("");
+            let (frac, zone) = match rest.strip_prefix('.') {
+                Some(r) => {
+                    let n = r.bytes().take_while(u8::is_ascii_digit).count();
+                    (format!("0.{}", &r[..n]).parse::<f64>().unwrap_or(0.0), &r[n..])
+                }
+                None => (0.0, rest),
+            };
+            let off = if zone.is_empty() { 0 } else { fixed_offset_min(zone)? };
+            Some(local + (frac * 1000.0).floor() - f64::from(off) * 60_000.0)
+        }
+        _ => None,
+    }
+}
+
+/// `Z` / `UTC` (0), or `+05:30`, `-0800`, `+04` as minutes east of UTC.
+fn fixed_offset_min(z: &str) -> Option<i32> {
+    if z == "Z" || z.eq_ignore_ascii_case("utc") {
+        return Some(0);
+    }
+    let sign = match z.as_bytes().first()? {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    // `HH`, `HHMM` or `HH:MM`.
+    let r = &z[1..];
+    let two = |t: &str| (t.len() == 2 && t.bytes().all(|c| c.is_ascii_digit())).then(|| t.parse::<i32>().ok()).flatten();
+    let (h, m) = match r.len() {
+        2 => (two(r)?, 0),
+        4 => (two(r.get(..2)?)?, two(r.get(2..)?)?),
+        5 if r.as_bytes()[2] == b':' => (two(r.get(..2)?)?, two(r.get(3..)?)?),
+        _ => return None,
+    };
+    (h <= 14 && m < 60).then_some(sign * (h * 60 + m))
+}
+
+/// Days since 1970-01-01 (Howard Hinnant's days-from-civil).
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = i64::from((m + 9) % 12);
+    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `relative`'s text for `secs` from now (negative: in the past).
+fn relative_text(secs: f64) -> String {
+    let a = secs.abs();
+    if a < 45.0 {
+        return "just now".into();
+    }
+    let (n, unit) = if a < 45.0 * 60.0 {
+        ((a / 60.0).round(), "minute")
+    } else if a < 22.0 * 3600.0 {
+        ((a / 3600.0).round(), "hour")
+    } else if a < 26.0 * 86_400.0 {
+        ((a / 86_400.0).round(), "day")
+    } else if a < 320.0 * 86_400.0 {
+        ((a / 86_400.0 / 30.0).round().max(1.0), "month")
+    } else {
+        ((a / 86_400.0 / 365.0).round().max(1.0), "year")
+    };
+    let n = n as i64;
+    let what = format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
+    if secs < 0.0 { format!("{what} ago") } else { format!("in {what}") }
+}
+
+/// A list argument's items; anything else has none.
+fn items(v: Option<&Json>) -> &[Json] {
+    match v {
+        Some(Json::Array(a)) => a,
+        _ => &[],
+    }
+}
+
+/// A field argument (`'a.b'`) as a path; `''` (or none) is the item itself.
+fn field_path(v: Option<&Json>) -> Vec<String> {
+    let f = v.map_or_else(String::new, stringify);
+    if f.is_empty() { Vec::new() } else { f.split('.').map(str::to_string).collect() }
+}
+
+/// Whether `filter` keeps `item`: `test` is `[field]`, `[field, value]` or `[field, value, op]`.
+fn keeps(item: &Json, test: &[Json]) -> bool {
+    let v = lookup(item, &field_path(test.first()));
+    let Some(want) = test.get(1) else { return truthy(&v) };
+    let op = test.get(2).map_or_else(|| "==".to_string(), stringify);
+    use std::cmp::Ordering::*;
+    match op.as_str() {
+        "==" => loose_eq(&v, want),
+        "!=" => !loose_eq(&v, want),
+        "<" => compare(&v, want) == Some(Less),
+        "<=" => matches!(compare(&v, want), Some(Less | Equal)),
+        ">" => compare(&v, want) == Some(Greater),
+        ">=" => matches!(compare(&v, want), Some(Greater | Equal)),
+        "in" => matches!(want, Json::Array(a) if a.iter().any(|x| loose_eq(x, &v))),
+        "contains" => match &v {
+            Json::Array(a) => a.iter().any(|x| loose_eq(x, want)),
+            Json::Null => false,
+            other => stringify(other).to_lowercase().contains(&stringify(want).to_lowercase()),
+        },
+        _ => false,
+    }
+}
+
+/// The numbers `sum`, `min` and `max` read: the list's (or a field's), skipping what
+/// isn't one (text that reads as a number counts; `null` doesn't).
+fn numbers(args: &[Json]) -> impl Iterator<Item = f64> + '_ {
+    let field = field_path(args.get(1));
+    items(args.first()).iter().filter_map(move |x| {
+        let v = lookup(x, &field);
+        let n = to_num(&v);
+        (!v.is_null() && n.is_finite()).then_some(n)
+    })
+}
+
+/// `sort`'s order: numbers (and booleans) by value, then text by character, then
+/// `null`, then lists and objects. Total, so a stable sort gives one answer anywhere.
+fn sort_order(a: &Json, b: &Json) -> std::cmp::Ordering {
+    let rank = |v: &Json| match v {
+        Json::Number(_) | Json::Bool(_) => 0,
+        Json::String(_) => 1,
+        Json::Null => 2,
+        _ => 3,
+    };
+    match (a, b) {
+        (Json::String(x), Json::String(y)) => x.cmp(y),
+        _ if rank(a) == 0 && rank(b) == 0 => to_num(a).partial_cmp(&to_num(b)).unwrap_or(std::cmp::Ordering::Equal),
+        _ => rank(a).cmp(&rank(b)),
+    }
+}
+
+/// A key equal for values `==` calls equal, for those that have one (not lists or objects).
+fn unique_key(v: &Json) -> Option<String> {
+    Some(match v {
+        Json::Null => "z".into(),
+        Json::Bool(b) => format!("b{b}"),
+        Json::Number(n) => {
+            let f = n.as_f64()?;
+            format!("n{}", if f == 0.0 { 0.0f64 } else { f }.to_bits())
+        }
+        Json::String(s) => format!("s{s}"),
+        _ => return None,
+    })
 }
 
 /// A function's argument as a whole number; anything not a number counts as 0.
@@ -383,6 +770,76 @@ fn days_in_month(year: i64, month: u32) -> u32 {
         4 | 6 | 9 | 11 => 30,
         _ => 31,
     }
+}
+
+/// A segment of a state path after its key: see [`parse_state_path`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathSegment {
+    /// `.name` or `['name']`.
+    Key(String),
+    /// `[2]`.
+    Index(u64),
+    /// `[{{ expr }}]`: the template, worked out when the action runs.
+    Tpl(String),
+}
+
+/// The most segments a state path may have after its key.
+pub const MAX_STATE_PATH: usize = 16;
+
+/// A state key with an optional path into its value: `draft`, `draft.customer.name`,
+/// `rows[0].done`, `fields['first-name']`, `fields[{{ f.key }}]`. The key, then the
+/// segments after it.
+pub fn parse_state_path(src: &str) -> Result<(String, Vec<PathSegment>), String> {
+    let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-' || c == '$');
+    let end = src.find(['.', '[']).unwrap_or(src.len());
+    let root = &src[..end];
+    if !ident(root) {
+        return Err("it must start with a state key".into());
+    }
+    let mut rest = &src[end..];
+    let mut segments = Vec::new();
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix('.') {
+            let end = r.find(['.', '[']).unwrap_or(r.len());
+            if !ident(&r[..end]) {
+                return Err("a `.` must be followed by a field name".into());
+            }
+            segments.push(PathSegment::Key(r[..end].to_string()));
+            rest = &r[end..];
+        } else if let Some(r) = rest.strip_prefix('[') {
+            // The closing `]`, past any `{{ … }}` (which may hold brackets of its own).
+            let mut i = 0;
+            let close = loop {
+                if r[i..].starts_with("{{") {
+                    i += r[i..].find("}}").ok_or("a `{{` without its `}}`")? + 2;
+                    continue;
+                }
+                match r[i..].chars().next() {
+                    Some(']') => break i,
+                    Some(c) => i += c.len_utf8(),
+                    None => return Err("a `[` without its `]`".into()),
+                }
+            };
+            let inner = r[..close].trim();
+            let quoted = |q: char| inner.len() >= 2 && inner.starts_with(q) && inner.ends_with(q);
+            segments.push(if quoted('\'') || quoted('"') {
+                PathSegment::Key(inner[1..inner.len() - 1].to_string())
+            } else if let Ok(n) = inner.parse::<u64>() {
+                PathSegment::Index(n)
+            } else if inner.starts_with("{{") && inner.ends_with("}}") {
+                PathSegment::Tpl(inner.to_string())
+            } else {
+                return Err("`[ ]` holds a number, a quoted name or a `{{ }}` expression".into());
+            });
+            rest = &r[close + 1..];
+        } else {
+            return Err("expected `.` or `[`".into());
+        }
+    }
+    if segments.len() > MAX_STATE_PATH {
+        return Err(format!("at most {MAX_STATE_PATH} steps"));
+    }
+    Ok((root.to_string(), segments))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -518,7 +975,7 @@ impl Expr {
             Expr::Unary(_, a) => a.reads_clock(),
             Expr::Binary(_, l, r) => l.reads_clock() || r.reads_clock(),
             Expr::Cond(c, a, b) => c.reads_clock() || a.reads_clock() || b.reads_clock(),
-            Expr::Call(f, args) => f.reads_clock() || args.iter().any(Expr::reads_clock),
+            Expr::Call(f, args) => f.reads_clock(args.len()) || args.iter().any(Expr::reads_clock),
             Expr::Index(v, k) => v.reads_clock() || k.reads_clock(),
             Expr::Object(fields) => fields.iter().any(|(_, e)| e.reads_clock()),
             Expr::List(items) => items.iter().any(Expr::reads_clock),
@@ -590,7 +1047,7 @@ impl Expr {
             Expr::Unary(_, a) => a.reads(keep),
             Expr::Binary(_, l, r) => l.reads(keep) || r.reads(keep),
             Expr::Cond(c, a, b) => c.reads(keep) || a.reads(keep) || b.reads(keep),
-            Expr::Call(f, args) => f.reads_clock() || args.iter().any(|a| a.reads(keep)),
+            Expr::Call(f, args) => f.reads_clock(args.len()) || args.iter().any(|a| a.reads(keep)),
             Expr::Index(v, k) => v.reads(keep) || k.reads(keep),
             Expr::Object(fields) => fields.iter().any(|(_, e)| e.reads(keep)),
             Expr::List(items) => items.iter().any(|e| e.reads(keep)),
@@ -729,7 +1186,8 @@ impl Expr {
 
 /// A computed key as a path segment: a string, or a whole number from 0 (an index).
 /// Anything else picks nothing.
-fn key_segment(k: &Json) -> Option<String> {
+/// A computed key as a path segment: a string names a field, a whole number an index.
+pub fn key_segment(k: &Json) -> Option<String> {
     match k {
         Json::String(s) => Some(s.clone()),
         Json::Number(n) => n.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0).map(|f| (f as u64).to_string()),
@@ -1255,16 +1713,56 @@ impl Parser {
                 "true" => Ok(Expr::Lit(Json::Bool(true))),
                 "false" => Ok(Expr::Lit(Json::Bool(false))),
                 "null" => Ok(Expr::Lit(Json::Null)),
-                _ if matches!(self.peek(), Tok::Op("(")) => self.call(&id, at),
+                _ if matches!(self.peek(), Tok::Op("(")) => {
+                    let e = self.call(&id, at)?;
+                    self.lookups(e)
+                }
                 _ => self.path(id),
             },
             Tok::Op("(") => {
                 let e = self.ternary()?;
                 self.expect(")")?;
-                Ok(e)
+                self.lookups(e)
+            }
+            // A list: `['done', 'failed']`.
+            Tok::Op("[") => {
+                let mut items = Vec::new();
+                if !self.eat("]") {
+                    loop {
+                        items.push(self.ternary()?);
+                        if self.eat("]") {
+                            break;
+                        }
+                        self.expect(",")?;
+                    }
+                }
+                self.lookups(Expr::List(items))
             }
             Tok::End => Err(ParseError::new("unexpected end of expression", at)),
             _ => Err(ParseError::new("unexpected token", at)),
+        }
+    }
+
+    /// `.name`, `.0` and `[key]` after a value that isn't a path, such as a call's:
+    /// `find(rows, 'id', 3).name`.
+    fn lookups(&mut self, mut e: Expr) -> Result<Expr, ParseError> {
+        loop {
+            if self.eat(".") {
+                let at = self.offset();
+                let key = match self.next() {
+                    Tok::Ident(s) => Json::String(s),
+                    Tok::Num(n) if n.fract() == 0.0 && n >= 0.0 => Json::from(n as u64),
+                    _ => return Err(ParseError::new("expected a property name after `.`", at)),
+                };
+                e = Expr::Index(Box::new(e), Box::new(Expr::Lit(key)));
+            } else if self.eat("[") {
+                let at = self.offset();
+                let key = self.ternary().map_err(|_| ParseError::new("expected a key inside `[]`", at))?;
+                self.expect("]")?;
+                e = Expr::Index(Box::new(e), Box::new(key));
+            } else {
+                return Ok(e);
+            }
         }
     }
 
@@ -1471,7 +1969,7 @@ mod tests {
         assert_eq!(eval("range(-1)", data.clone()), json!([]));
         assert_eq!(eval("range(5, 2)", data.clone()), json!([]));
         assert_eq!(eval("range(missing)", data.clone()), json!([]));
-        assert!(Expr::parse("range(n).length").is_err(), "`.` follows paths only");
+        assert_eq!(eval("range(n).length", data.clone()), json!(3), "lookups follow a call too");
         assert_eq!(eval("range(big)", data.clone()).as_array().unwrap().len(), MAX_RANGE);
         assert_eq!(eval("range(n) == range(0, 3)", data), json!(true));
         let e = Expr::parse("range(n + 1)").unwrap();
@@ -1498,7 +1996,8 @@ mod tests {
         assert!(Expr::parse("includes(tags)").is_err());
         let err = Expr::parse("contains(tags, 1)").unwrap_err().to_string();
         assert!(err.contains("`range`, `includes`, `toggle`, `round`, `pad`, "), "{err}");
-        assert!(err.contains("`date`, `now` and `today`"), "{err}");
+        assert!(err.contains("`date`, `now`, `today`, `map`, "), "{err}");
+        assert!(err.contains("`parse`, `relative` and `diff`"), "{err}");
     }
 
     #[test]
@@ -1548,7 +2047,7 @@ mod tests {
     fn clock() {
         let (now, today) = (eval("now()", json!({})), eval("today()", json!({})));
         let (now, today) = (now.as_str().unwrap(), today.as_str().unwrap());
-        assert_eq!(now.len(), 19, "{now}");
+        assert!(now.len() == 20 && now.ends_with('Z'), "the server's is UTC, with its `Z`: {now}");
         assert!(now.starts_with(today) || now < today, "{now} {today}");
         assert_eq!(eval("date(now(), 'YYYY-MM-DD') == date(today())", json!({})), json!(true));
         assert!(Expr::parse("now(1)").is_err());

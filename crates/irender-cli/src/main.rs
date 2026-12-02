@@ -26,6 +26,10 @@ enum Command {
     Validate {
         /// The document (.json, .yaml or .yml), or `-` for JSON on stdin.
         file: PathBuf,
+        /// Sample server data (JSON or YAML): the document is also rendered with it, which
+        /// finds problems only a render can (a prop value a component can't use).
+        #[arg(long)]
+        data: Option<PathBuf>,
         /// Apply the untrusted policy (for user- or LLM-written documents).
         #[arg(long)]
         untrusted: bool,
@@ -372,6 +376,13 @@ fn load(engine: &Engine, file: &Path, kits: &Kits) -> Result<Loaded, String> {
     Ok(Loaded { ir, parse, resolve })
 }
 
+/// Server data from `--data` (JSON or YAML), or an empty object.
+fn read_data(path: Option<PathBuf>) -> Result<Json, String> {
+    let Some(path) = path else { return Ok(Json::Object(Default::default())) };
+    let (src, format) = read(&path)?;
+    irender_core::parse_as::<Json>(&src, format).map_err(|d| format!("{}: {d}", path.display()))
+}
+
 /// A message's UI as a piece of the page, rendered with the same kits.
 fn embed(engine: &Engine, kits: &Kits, ui: &Json) -> Result<String, String> {
     irender_ui_kit::render_ui(engine, ui, |doc| kits.apply_themes(doc))
@@ -432,9 +443,12 @@ fn summary(times: &mut [Duration]) -> String {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        Command::Validate { file, untrusted, sandboxed_frames, frame_sites, strict_css, fragments, ui_kit, chart_kit, flow_kit, markdown_kit, map_kit, twin_kit, icons } => {
+        Command::Validate { file, data, untrusted, sandboxed_frames, frame_sites, strict_css, fragments, ui_kit, chart_kit, flow_kit, markdown_kit, map_kit, twin_kit, icons } => {
             let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key: None, icons };
-            load(&engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?, &file, &kits)?;
+            let engine = engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?;
+            let Loaded { ir, .. } = load(&engine, &file, &kits)?;
+            // Rendered too: some problems only show then.
+            engine.check(&ir, &read_data(data)?).map_err(|d| format!("{}: 1 problem\n{d}", file.display()))?;
             println!("{}: ok", file.display());
         }
         Command::Render {
@@ -477,13 +491,7 @@ fn run(command: Command) -> Result<(), String> {
                 engine.registry.theme("theme", &kits.theme());
             }
             let Loaded { ir, parse, resolve } = load(&engine, &file, &kits)?;
-            let data = match data {
-                Some(path) => {
-                    let (src, format) = read(&path)?;
-                    irender_core::parse_as::<Json>(&src, format).map_err(|d| format!("{}: {d}", path.display()))?
-                }
-                None => Json::Object(Default::default()),
-            };
+            let data = read_data(data)?;
             let mut render_times = Vec::new();
             let mut serialize_times = Vec::new();
             let mut rendered = None;

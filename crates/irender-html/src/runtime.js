@@ -112,12 +112,72 @@
       return c.slice(at(a, 0), at(b, len)).join("");
     },
     replace: ([x, find, by]) => (str(find) === "" ? str(x) : str(x).split(str(find)).join(str(by))),
-    date: ([v, f]) => {
-      const d = dateOf(v);
-      return d && fmtDate(d, f === undefined ? "YYYY-MM-DD" : str(f));
+    date: ([v, f, zone]) => {
+      const fmt = f === undefined || f === null ? "YYYY-MM-DD" : str(f);
+      if (zone === undefined) {
+        const d = dateOf(v);
+        return d && fmtDate(d, fmt);
+      }
+      // In a zone: the moment, moved there (`Func::Date` in expr.rs; named zones only here).
+      const ms = instantMs(v);
+      if (ms === null) return null;
+      const z = str(zone), off = fixedOffsetMin(z);
+      if (off !== null) { const d = dateOf(ms + off * 60000); return d && fmtDate(d, fmt); }
+      // An offset is only ever read as one (Intl would take some Rust doesn't).
+      if (/^[+-]/.test(z)) return null;
+      const d = zoned(ms, z);
+      return d && fmtDate(d, fmt);
+    },
+    relative: ([v, from]) => {
+      const d = instantMs(v), base = from === undefined ? Date.now() : instantMs(from);
+      return d === null || base === null ? null : relativeText((d - base) / 1000);
+    },
+    diff: ([a, b, u]) => {
+      const units = { days: 864e5, day: 864e5, seconds: 1e3, second: 1e3, minutes: 6e4, minute: 6e4, hours: 36e5, hour: 36e5, weeks: 6048e5, week: 6048e5 };
+      const unit = u === undefined ? 864e5 : Object.hasOwn(units, str(u)) ? units[str(u)] : null;
+      const x = instantMs(a), y = instantMs(b);
+      return unit === null || x === null || y === null ? null : fin(Math.trunc((y - x) / unit));
+    },
+    // Lists, by field (`list_fns` below; `Func::Map` … in expr.rs).
+    map: ([l, f]) => items(l).map((x) => get(x, fieldPath(f))),
+    filter: ([l, ...t]) => items(l).filter((x) => keeps(x, t)),
+    find: ([l, ...t]) => items(l).find((x) => keeps(x, t)) ?? null,
+    count: ([l, ...t]) => (t.length ? items(l).filter((x) => keeps(x, t)).length : items(l).length),
+    sum: (a) => fin(numsOf(a).reduce((x, y) => x + y, 0)),
+    min: (a) => { const n = numsOf(a); return n.length ? fin(n.reduce((x, y) => Math.min(x, y))) : null; },
+    max: (a) => { const n = numsOf(a); return n.length ? fin(n.reduce((x, y) => Math.max(x, y))) : null; },
+    sort: ([l, f, d]) => {
+      const p = fieldPath(f), desc = d !== undefined && str(d).toLowerCase() === "desc";
+      // `null` (a missing field) last either way.
+      const by = (a, b) => (a === null) !== (b === null) ? (a === null ? 1 : -1) : (desc ? -1 : 1) * sortOrder(a, b);
+      return items(l).map((x) => [x, get(x, p)]).sort((a, b) => by(a[1], b[1])).map((x) => x[0]);
+    },
+    unique: (a) => {
+      const p = a.length > 1 ? fieldPath(a[1]) : null, seen = new Set(), complex = [], out = [];
+      for (const x of items(a[0])) {
+        const v = p ? get(x, p) : x;
+        const k = uniqueKey(v);
+        const fresh = k !== null ? !seen.has(k) && (seen.add(k), true) : !complex.some((c) => eq(c, v)) && (complex.push(v), true);
+        if (fresh) out.push(v);
+      }
+      return out;
+    },
+    flat: ([l]) => items(l).flatMap((x) => (Array.isArray(x) ? x : [x])),
+    keys: ([o]) => (isObj(o) ? Object.keys(o) : []),
+    values: ([o]) => (isObj(o) ? Object.values(o) : []),
+    join: ([l, sep]) => items(l).map(str).join(sep === undefined ? ", " : str(sep)),
+    json: ([v]) => JSON.stringify(v === undefined ? null : v),
+    parse: ([t]) => {
+      if (typeof t !== "string" || Array.from(t).length > MAX_PARSE) return null;
+      try { return JSON.parse(t); } catch { return null; }
     },
     // In the viewer's time zone, as written text, which `date` reads as it is.
-    now: () => fmtDate(localNow(), "YYYY-MM-DD[T]HH:mm:ss"),
+    // With the offset, so `diff` and `relative` read the right moment (`Z` for UTC).
+    now: () => {
+      const off = -new Date().getTimezoneOffset(), a = Math.abs(off);
+      const zone = off === 0 ? "Z" : (off < 0 ? "-" : "+") + String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0");
+      return fmtDate(localNow(), "YYYY-MM-DD[T]HH:mm:ss") + zone;
+    },
     today: () => fmtDate(localNow(), "YYYY-MM-DD"),
   };
   const localNow = () => {
@@ -125,6 +185,57 @@
     return { Y: t.getFullYear(), M: t.getMonth() + 1, D: t.getDate(), H: t.getHours(), m: t.getMinutes(), s: t.getSeconds() };
   };
   const MAX_PAD = 100;
+  const MAX_PARSE = 1000000;
+  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const items = (v) => (Array.isArray(v) ? v : []);
+  const fieldPath = (f) => { const s = f === undefined ? "" : str(f); return s === "" ? [] : s.split("."); };
+  // `filter`'s test (`keeps` in expr.rs): `[field]`, `[field, value]` or `[field, value, op]`.
+  const keeps = (item, t) => {
+    const v = get(item, fieldPath(t[0]));
+    if (t.length < 2) return truthy(v);
+    const want = t[1], op = t.length > 2 ? str(t[2]) : "==";
+    switch (op) {
+      case "==": return eq(v, want);
+      case "!=": return !eq(v, want);
+      case "<": return lt(v, want, false);
+      case "<=": return lt(v, want, true);
+      case ">": return lt(want, v, false);
+      case ">=": return lt(want, v, true);
+      case "in": return Array.isArray(want) && want.some((x) => eq(x, v));
+      case "contains":
+        if (Array.isArray(v)) return v.some((x) => eq(x, want));
+        return v !== null && str(v).toLowerCase().includes(str(want).toLowerCase());
+    }
+    return false;
+  };
+  const numsOf = ([l, f]) => {
+    const p = fieldPath(f), out = [];
+    for (const x of items(l)) {
+      const v = get(x, p), n = toNum(v);
+      if (v !== null && Number.isFinite(n)) out.push(n);
+    }
+    return out;
+  };
+  // Text by character (code point), as Rust compares strings.
+  const cmpText = (a, b) => {
+    for (let i = 0, j = 0; ; ) {
+      if (i >= a.length || j >= b.length) return (a.length - i > 0) - (b.length - j > 0);
+      const x = a.codePointAt(i), y = b.codePointAt(j);
+      if (x !== y) return x < y ? -1 : 1;
+      i += x > 0xffff ? 2 : 1;
+      j += y > 0xffff ? 2 : 1;
+    }
+  };
+  // `sort`'s order (`sort_order` in expr.rs).
+  const rank = (v) => (typeof v === "number" || typeof v === "boolean" ? 0 : typeof v === "string" ? 1 : v === null ? 2 : 3);
+  const sortOrder = (a, b) => {
+    if (typeof a === "string" && typeof b === "string") return cmpText(a, b);
+    const ra = rank(a), rb = rank(b);
+    if (ra === 0 && rb === 0) { const x = toNum(a), y = toNum(b); return x < y ? -1 : x > y ? 1 : 0; }
+    return ra - rb;
+  };
+  const uniqueKey = (v) =>
+    v === null ? "z" : typeof v === "boolean" ? "b" + v : typeof v === "number" ? "n" + (v === 0 ? 0 : v) : typeof v === "string" ? "s" + v : null;
   const intArg = (v) => { const n = toNum(v); return Number.isFinite(n) ? Math.trunc(n) : 0; };
   // `date`'s input (`DateTime` in expr.rs): `YYYY-MM-DD` text with an optional time, as
   // written, or milliseconds since 1970 in UTC; years 0 to 9999.
@@ -145,6 +256,53 @@
     }
     const days = [31, d.Y % 4 === 0 && (d.Y % 100 !== 0 || d.Y % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][d.M - 1];
     return days && d.D >= 1 && d.D <= days && d.H < 24 && d.m < 60 && d.s < 60 ? d : null;
+  };
+  // A moment in ms since 1970 (`instant_ms` in expr.rs): a number, or `YYYY-MM-DD` text
+  // with an optional time, fraction and offset; UTC without one.
+  const instantMs = (v) => {
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    const d = dateOf(v);
+    if (!d) return null;
+    const timed = (v[10] === "T" || v[10] === " ") && v[13] === ":" && /^[0-9]{2}$/.test(v.slice(11, 13));
+    let rest = v.slice(timed ? (v[16] === ":" ? 19 : 16) : 10), frac = 0;
+    if (rest[0] === ".") {
+      const n = /^[0-9]*/.exec(rest.slice(1))[0];
+      frac = Number("0." + n) || 0;
+      rest = rest.slice(1 + n.length);
+    }
+    const off = rest === "" ? 0 : fixedOffsetMin(rest);
+    if (off === null) return null;
+    // Not `Date.UTC`, which reads years 0 to 99 as 1900 to 1999.
+    const t = new Date(0);
+    t.setUTCFullYear(d.Y, d.M - 1, d.D);
+    t.setUTCHours(d.H, d.m, d.s, 0);
+    return t.getTime() + Math.floor(frac * 1000) - off * 60000;
+  };
+  const fixedOffsetMin = (z) => {
+    if (z === "Z" || z.toLowerCase() === "utc") return 0;
+    const m = /^([+-])([0-9]{2})(?::?([0-9]{2}))?$/.exec(z);
+    if (!m) return null;
+    const h = +m[2], mm = m[3] === undefined ? 0 : +m[3];
+    return h <= 14 && mm < 60 ? (m[1] === "-" ? -1 : 1) * (h * 60 + mm) : null;
+  };
+  // The fields of `ms` in a named zone (`local`: the viewer's), or null for an unknown zone.
+  const zoned = (ms, zone) => {
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone === "local" ? undefined : zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(ms));
+      const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+      const d = { Y: +p.year, M: +p.month, D: +p.day, H: +p.hour % 24, m: +p.minute, s: +p.second };
+      return Object.values(d).every(Number.isFinite) ? d : null;
+    } catch { return null; }
+  };
+  const relativeText = (secs) => {
+    const a = Math.abs(secs);
+    if (a < 45) return "just now";
+    // Rust's `round`: halves away from zero.
+    const r = (x) => Math.sign(x) * Math.round(Math.abs(x));
+    const [n, unit] = a < 2700 ? [r(a / 60), "minute"] : a < 79200 ? [r(a / 3600), "hour"] : a < 2246400 ? [r(a / 86400), "day"]
+      : a < 27648000 ? [Math.max(1, r(a / 86400 / 30)), "month"] : [Math.max(1, r(a / 86400 / 365)), "year"];
+    const what = `${n} ${unit}${n === 1 ? "" : "s"}`;
+    return secs < 0 ? `${what} ago` : `in ${what}`;
   };
   const fmtDate = (d, f) => {
     const two = (n) => String(n).padStart(2, "0");
@@ -224,6 +382,16 @@
       const s = scopeOf(el);
       return s ? { ...state, ...s } : state;
     };
+    // A control bound to a field inside a key (`data-i-bp`): the path's segments now.
+    const boundPath = (el) => (el.hasAttribute("data-i-bp") ? json(el, "data-i-bp", "__bp").map((t) => tv(t, env(el))) : null);
+    // The value a bound control shows: its key's, or the field its path names.
+    const boundValue = (el) => {
+      let v = state[el.getAttribute("data-i-bind")];
+      for (const seg of boundPath(el) ?? []) {
+        v = typeof seg === "string" || (Number.isInteger(seg) && seg >= 0) ? get(v, [String(seg)]) : null;
+      }
+      return v ?? null;
+    };
     // Controls that choose a value rather than type one.
     const picks = (el) => el.type === "checkbox" || el.type === "radio" || el.tagName === "SELECT";
     // A root can hold other roots, e.g. a rendered fragment in a chat message: their
@@ -281,15 +449,18 @@
         const key = el.getAttribute("data-i-bind");
         const evt = picks(el) ? "change" : "input";
         el.addEventListener(evt, () => {
+          const was = boundValue(el);
           let v = el.type === "checkbox" ? el.checked : el.value;
           if (el.multiple) {
             // A list, of numbers when the key held numbers.
-            const nums = Array.isArray(state[key]) && state[key].length > 0 && state[key].every((x) => typeof x === "number");
+            const nums = Array.isArray(was) && was.length > 0 && was.every((x) => typeof x === "number");
             v = [...el.selectedOptions].map((o) => (nums && o.value.trim() !== "" && !Number.isNaN(Number(o.value)) ? Number(o.value) : o.value));
           } else if (el.type === "number" || el.type === "range") v = el.value === "" ? null : Number(el.value);
           // A radio or select over numbers keeps a number-typed key a number.
-          else if (picks(el) && el.type !== "checkbox" && typeof state[key] === "number" && v.trim() !== "" && !Number.isNaN(Number(v))) v = Number(v);
-          set(key, v);
+          else if (picks(el) && el.type !== "checkbox" && typeof was === "number" && v.trim() !== "" && !Number.isNaN(Number(v))) v = Number(v);
+          const path = boundPath(el);
+          if (path) setIn(key, path, v);
+          else set(key, v);
         });
       }
     }
@@ -415,65 +586,11 @@
 
     function update() {
       structure(root);
-      for (const el of all("[data-i-b]")) {
-        const scope = env(el);
-        for (const b of json(el, "data-i-b", "__b")) {
-          const v = tv(b.v, scope);
-          if (b.k === "text") {
-            el.textContent = str(v);
-          } else if (b.k === "attr") {
-            // ARIA states are "true" / "false"; other booleans follow HTML boolean attributes.
-            const aria = /^aria-/i.test(b.n) && typeof v === "boolean";
-            const s = aria ? String(v) : v === true ? "" : str(v);
-            if (v === null || (v === false && !aria) || (URL_ATTRS.has(b.n) && !safeUrl(s)) || (b.n === "src" && el.hasAttribute("data-i-frame") && !frameOk(el, s))) el.removeAttribute(b.n);
-            // Only when it changes: setting an iframe's `src` (or a media element's) again,
-            // even to the same address, loads it again.
-            else if (el.getAttribute(b.n) !== s) el.setAttribute(b.n, s);
-            if (b.n === "value" || b.n === "checked") el[b.n] = b.n === "checked" ? truthy(v) : s;
-          } else if (b.k === "var") {
-            // As the server writes it: `initial` when there's no value, so an ancestor's
-            // var of the same name never shows through, and a CSS-wide keyword on the
-            // property itself, since it can't pass through a var.
-            const css = v === null ? null : typeof v === "number" && b.px ? v + "px" : str(v);
-            const keyword = css !== null && CSS_WIDE.test(css);
-            if (b.p) el.style.removeProperty(b.p);
-            el.style.setProperty(b.n, css === null || keyword ? "initial" : css);
-            if (keyword && b.p) el.style.setProperty(b.p, css.trim());
-            // Under a condition, the keyword picks the rule compiled for it: a token in data-i-kw.
-            if (!b.p) {
-              const id = b.n.replace(/^--i-/, ""), kw = (el.getAttribute("data-i-kw") ?? "").split(" ").filter((t) => t && !t.startsWith(id + "="));
-              if (keyword) kw.push(`${id}=${css.trim().toLowerCase()}`);
-              if (kw.length) el.setAttribute("data-i-kw", kw.join(" "));
-              else el.removeAttribute("data-i-kw");
-            }
-          } else if (b.k === "opts") {
-            // A select's options, from state: rebuilt when the array changes.
-            if (v === b.prev) continue;
-            b.prev = v;
-            const keep = el.value;
-            for (const o of [...el.options]) if (!o.hasAttribute("data-i-ph")) o.remove();
-            for (const o of Array.isArray(v) ? v : []) {
-              const obj = o !== null && typeof o === "object";
-              const opt = document.createElement("option");
-              opt.value = str(obj ? o.value : o);
-              opt.textContent = str(obj ? (o.label ?? o.value) : o);
-              opt.disabled = obj && truthy(o.disabled);
-              el.append(opt);
-            }
-            el.value = keep;
-          } else if (b.k === "class") {
-            const prev = (b.prev ?? b.i).split(/\s+/).filter(Boolean);
-            const next = str(v).split(/\s+/).filter(Boolean);
-            el.classList.remove(...prev);
-            el.classList.add(...next);
-            b.prev = next.join(" ");
-          }
-        }
-      }
+      for (const el of all("[data-i-b]")) bindings(el);
       for (const el of all("[data-i-bind]")) {
         // Don't fight someone typing; controls that pick a value are safe to set.
         if (el === document.activeElement && !picks(el)) continue;
-        const v = state[el.getAttribute("data-i-bind")];
+        const v = boundValue(el);
         if (el.type === "checkbox") el.checked = truthy(v);
         else if (el.type === "radio") el.checked = el.value === str(v);
         else if (el.multiple) {
@@ -487,19 +604,104 @@
       for (const [actions, el] of due) run(actions, null, el);
     }
 
+    // Brings an element's bound text, attributes, styles and classes up to date.
+    function bindings(el) {
+      const scope = env(el);
+      for (const b of json(el, "data-i-b", "__b")) {
+        const v = tv(b.v, scope);
+        if (b.k === "text") {
+          const t = str(v);
+          if (el.textContent !== t) el.textContent = t;
+        } else if (b.k === "attr") {
+          // ARIA states are "true" / "false"; other booleans follow HTML boolean attributes.
+          const aria = /^aria-/i.test(b.n) && typeof v === "boolean";
+          const s = aria ? String(v) : v === true ? "" : str(v);
+          if (v === null || (v === false && !aria) || (URL_ATTRS.has(b.n) && !safeUrl(s)) || (b.n === "src" && el.hasAttribute("data-i-frame") && !frameOk(el, s))) el.removeAttribute(b.n);
+          // Only when it changes: setting an iframe's `src` (or a media element's) again,
+          // even to the same address, loads it again.
+          else if (el.getAttribute(b.n) !== s) el.setAttribute(b.n, s);
+          if (b.n === "value" || b.n === "checked") el[b.n] = b.n === "checked" ? truthy(v) : s;
+        } else if (b.k === "var") {
+          // As the server writes it: `initial` when there's no value, so an ancestor's
+          // var of the same name never shows through, and a CSS-wide keyword on the
+          // property itself, since it can't pass through a var.
+          const css = v === null ? null : typeof v === "number" && b.px ? v + "px" : str(v);
+          const keyword = css !== null && CSS_WIDE.test(css);
+          if (b.p) el.style.removeProperty(b.p);
+          el.style.setProperty(b.n, css === null || keyword ? "initial" : css);
+          if (keyword && b.p) el.style.setProperty(b.p, css.trim());
+          // Under a condition, the keyword picks the rule compiled for it: a token in data-i-kw.
+          if (!b.p) {
+            const id = b.n.replace(/^--i-/, ""), kw = (el.getAttribute("data-i-kw") ?? "").split(" ").filter((t) => t && !t.startsWith(id + "="));
+            if (keyword) kw.push(`${id}=${css.trim().toLowerCase()}`);
+            if (kw.length) el.setAttribute("data-i-kw", kw.join(" "));
+            else el.removeAttribute("data-i-kw");
+          }
+        } else if (b.k === "opts") {
+          // A select's options, from state: rebuilt when the array changes.
+          if (v === b.prev) continue;
+          b.prev = v;
+          const keep = el.value;
+          for (const o of [...el.options]) if (!o.hasAttribute("data-i-ph")) o.remove();
+          for (const o of Array.isArray(v) ? v : []) {
+            const obj = o !== null && typeof o === "object";
+            const opt = document.createElement("option");
+            opt.value = str(obj ? o.value : o);
+            opt.textContent = str(obj ? (o.label ?? o.value) : o);
+            opt.disabled = obj && truthy(o.disabled);
+            el.append(opt);
+          }
+          el.value = keep;
+        } else if (b.k === "class") {
+          const prev = (b.prev ?? b.i).split(/\s+/).filter(Boolean);
+          const next = str(v).split(/\s+/).filter(Boolean);
+          el.classList.remove(...prev);
+          el.classList.add(...next);
+          b.prev = next.join(" ");
+        }
+      }
+    }
+
     const set = (key, value) => {
       state = { ...state, [key]: value };
       update();
       root.dispatchEvent(new CustomEvent("irender:state", { bubbles: true, detail: { key, value, state } }));
     };
+    // Sets a field inside a key's value (`set_state` with a path, a `bind` to one): the
+    // objects and lists on the way are copied with it changed, and made when missing (a
+    // list for a number segment, otherwise an object).
+    const setIn = (key, path, value) => {
+      const put = (cur, i) => {
+        if (i === path.length) return value;
+        const seg = path[i];
+        const idx = typeof seg === "number" && Number.isInteger(seg) && seg >= 0;
+        if (!idx && typeof seg !== "string") return cur;
+        if (seg === "__proto__" || seg === "constructor" || seg === "prototype") return cur;
+        const base = Array.isArray(cur) ? [...cur] : cur !== null && typeof cur === "object" ? { ...cur } : idx ? [] : {};
+        if (Array.isArray(base) && !idx) return cur;
+        if (Array.isArray(base) && seg > base.length + 1000) return cur;
+        base[seg] = put(base[seg] === undefined ? null : base[seg], i + 1);
+        if (Array.isArray(base)) for (let j = 0; j < base.length; j++) if (base[j] === undefined) base[j] = null;
+        return base;
+      };
+      set(key, put(state[key] ?? null, 0));
+    };
     const emit = (el, name, detail) => el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
 
-    // `event` is null for `mount` actions.
-    async function run(actions, event, el) {
-      const val = (t) => tv(t, env(el));
+    // `event` is null for `mount` actions. `extra`: names in scope for these actions only,
+    // such as `response` in a submit's `on_success`.
+    async function run(actions, event, el, extra) {
+      const val = (t) => tv(t, extra ? { ...env(el), ...extra } : env(el));
       const values = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, val(v)]));
       for (const a of actions) {
-        if (a.a === "set") {
+        if (a.w && !truthy(val(a.w))) {
+          // Skipped, but the browser still mustn't submit the form or follow the link itself.
+          if (a.a === "submit" || a.a === "nav") event?.preventDefault();
+          continue;
+        }
+        if (a.a === "set" && a.kp) {
+          setIn(a.k, a.kp.map(val), val(a.v));
+        } else if (a.a === "set") {
           set(a.k, val(a.v));
         } else if (a.a === "nav") {
           event?.preventDefault();
@@ -510,6 +712,7 @@
           const body = values(a.b);
           let url = str(val(a.e));
           const init = { method: a.m, headers: { accept: "application/json" } };
+          for (const [k, v] of Object.entries(a.h ? values(a.h) : {})) if (v !== null && v !== undefined) init.headers[k.toLowerCase()] = str(v);
           if (a.m === "GET") {
             const q = String(new URLSearchParams(Object.entries(body).map(([k, v]) => [k, str(v)])));
             if (q) url += (url.includes("?") ? "&" : "?") + q;
@@ -529,11 +732,18 @@
               }
             }
             emit(el, "irender:submitted", { ok: res.ok, status: res.status, data });
+            const then = res.ok ? a.ok : a.err;
+            if (then) await run(then, null, el, { ...extra, response: { ok: res.ok, status: res.status, data, error: null } });
           } catch (error) {
             emit(el, "irender:error", { error: String(error) });
+            if (a.err) await run(a.err, null, el, { ...extra, response: { ok: false, status: 0, data: null, error: String(error) } });
           }
         } else if (a.a === "call") {
-          emit(el, "irender:call", { name: a.n, args: values(a.args), state });
+          // A kit's own calls (`flow.fit`, `map.center`: a namespace a kit registered) go to
+          // the kit as `irender:kit-call`, so the host's `irender:call` sees only its own.
+          const ns = a.n.includes(".") ? a.n.slice(0, a.n.indexOf(".")) : null;
+          const kit = ns !== null && (window.__irenderKitCalls ||= new Set()).has(ns);
+          emit(el, kit ? "irender:kit-call" : "irender:call", { name: a.n, args: values(a.args), state });
         } else if (a.a === "wait") {
           await new Promise((resolve) => setTimeout(resolve, a.ms));
         }
@@ -553,6 +763,16 @@
     measure("state", t0);
     wire(root);
     measure("wire", wiring);
+
+    // What reads the clock (`now()`, `relative(d)`, a date in a zone) follows it: once a
+    // second, while the page is shown, those elements' bindings are worked out again.
+    if (all("[data-i-clock]").length || root.querySelector("template")?.content) {
+      const tick = setInterval(() => {
+        if (!root.isConnected) return clearInterval(tick);
+        if (document.visibilityState === "hidden") return;
+        for (const el of all("[data-i-clock]")) bindings(el);
+      }, 1000);
+    }
 
     // Host apps can read and write state: root.__irender.set("qty", 3)
     root.__irender = { get state() { return state; }, set };

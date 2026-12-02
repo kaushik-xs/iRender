@@ -13,7 +13,17 @@ fn cases() -> Vec<(&'static str, Json, Json)> {
         "n": 3, "neg": -2, "f": 0.1, "s": "abc", "empty": "", "t": true, "no": false, "nil": null,
         "list": [1, "two", { "three": 3 }], "obj": { "a": { "b": [10, 20] }, "k-ey": "dash" }, "emoji": "a😀",
         "num_str": " 42 ", "big": 9007199254740991_i64, "ws": "\u{feff}\u{85}x\u{3000}\n", "day": "2026-03-04",
-        "when": "2026-03-04T09:05:07.123+05:30", "ms": 1_772_615_107_000_i64, "huge": 1e20, "key": "a", "i": 1, "names": { "region": "Region", "a": { "short": "A" } }
+        "when": "2026-03-04T09:05:07.123+05:30", "ms": 1_772_615_107_000_i64, "huge": 1e20, "key": "a", "i": 1, "names": { "region": "Region", "a": { "short": "A" } },
+        "runs": [
+            { "id": 1, "status": "running", "cost": 2.5, "port": { "code": "SOH" }, "tags": ["a", "b"], "name": "Zed" },
+            { "id": 2, "status": "done", "cost": "4", "port": { "code": "SLL" }, "tags": [], "name": "alpha" },
+            { "id": 3, "status": "running", "cost": null, "port": { "code": "SOH" }, "tags": ["b"], "name": "Émile" },
+            { "id": 4, "status": "failed", "cost": "x", "port": null, "name": "beta" }
+        ],
+        "mixed": [3, "b", null, [1], true, "a", 1.5, { "x": 1 }, "😀", "\u{ffff}", -0.0, 0, "10", "9"],
+        "dupes": [1, 1.0, "1", null, null, true, [1], [1], { "a": 1 }, { "a": 1 }, "x", "x"],
+        "nested": [[1, 2], 3, [[4]], []],
+        "json_text": "{\"a\": [1, 2.5, \"x\"], \"b\": null}"
     });
     let data = json!({ "price": 1499, "name": "Mug", "rows": [{ "id": 7 }], "dim": "region" });
     let exprs = [
@@ -61,6 +71,40 @@ fn cases() -> Vec<(&'static str, Json, Json)> {
         "{{ date('2026-03-04T09:05:x') }}", "{{ date('2026-03-04T9:05') }}", "{{ date('0099-01-01', 'YYYY YY') }}", "{{ date(day, nil) }}",
         "{{ date(-62198755200000) }}", "{{ date(253402300800000) }}", "{{ date('2026-03-04T24:00') }}",
         "INV-{{ date(day, 'YYYY') }}-{{ pad(n, 4) }}",
+        // list functions
+        "{{ map(runs, 'id') }}", "{{ map(runs, 'port.code') }}", "{{ map(runs, '') }}", "{{ map(nil, 'id') }}", "{{ map(list, 'three') }}",
+        "{{ filter(runs, 'status', 'running') }}", "{{ map(filter(runs, 'tags.length'), 'id') }}", "{{ count(runs, 'status', 'running') }}",
+        "{{ count(runs) }}", "{{ count(nil) }}", "{{ count(runs, 'port') }}", "{{ map(filter(runs, 'status', 'done', '!='), 'id') }}",
+        "{{ map(filter(runs, 'cost', 3, '<'), 'id') }}", "{{ map(filter(runs, 'cost', 3, '>='), 'id') }}", "{{ map(filter(runs, 'id', 2, '<='), 'id') }}",
+        "{{ map(filter(runs, 'id', 2, '>'), 'id') }}", "{{ map(filter(runs, 'status', ['done', 'failed'], 'in'), 'id') }}",
+        "{{ map(filter(runs, 'tags', 'b', 'contains'), 'id') }}", "{{ map(filter(runs, 'name', 'E', 'contains'), 'id') }}",
+        "{{ map(filter(runs, 'name', 'x', 'nope'), 'id') }}", "{{ map(filter(mixed, '', 'a', '<'), '') }}", "{{ filter(s, 'x') }}",
+        "{{ find(runs, 'id', 3).name }}", "{{ find(runs, 'id', 9) }}", "{{ find(runs, 'port.code', 'SLL').id }}",
+        "{{ sum(runs, 'cost') }}", "{{ sum(list) }}", "{{ sum(nil) }}", "{{ sum(range(5)) }}", "{{ min(runs, 'cost') }}", "{{ max(runs, 'id') }}",
+        "{{ min(nil) }}", "{{ max(mixed) }}", "{{ min(mixed) }}",
+        "{{ sort(mixed) }}", "{{ sort(mixed, '', 'desc') }}", "{{ map(sort(runs, 'name'), 'id') }}", "{{ map(sort(runs, 'cost'), 'id') }}",
+        "{{ map(sort(runs, 'status', 'DESC'), 'id') }}", "{{ map(sort(runs, 'port.code'), 'id') }}", "{{ sort(nil) }}",
+        "{{ unique(dupes) }}", "{{ unique(runs, 'status') }}", "{{ unique(map(runs, 'port.code')) }}", "{{ unique(mixed) }}",
+        "{{ flat(nested) }}", "{{ flat(map(runs, 'tags')) }}", "{{ flat(s) }}",
+        "{{ keys(obj) }}", "{{ values(obj.a) }}", "{{ keys(list) }}", "{{ values(nil) }}", "{{ count(keys(names)) }}",
+        "{{ join(map(runs, 'name')) }}", "{{ join(range(3), '-') }}", "{{ join(list, ' / ') }}", "{{ join(nil) }}",
+        "{{ json(obj) }}", "{{ json(s) }}", "{{ json(nil) }}", "{{ json(list) }}", "{{ json(f) }}",
+        "{{ parse(json_text) }}", "{{ parse(json_text).a[1] }}", "{{ parse('nope') }}", "{{ parse(n) }}", "{{ parse('12') }}",
+        "{{ parse(json(runs)) == runs }}", "{{ parse('\"x\"') }}",
+        "{{ count(runs, 'status', 'running') > 0 ? count(runs, 'status', 'running') + ' running' : '' }}",
+        // zones, relative times and differences (named zones are the browser's: see `zones_and_relative_times`)
+        "{{ date(when, 'YYYY-MM-DD HH:mm:ss', 'UTC') }}", "{{ date(when, 'HH:mm', '+04:00') }}", "{{ date(when, 'HH:mm', '-0800') }}",
+        "{{ date(when, 'HH:mm', '+04') }}", "{{ date(day, 'D HH:mm', '-03:30') }}", "{{ date(ms, 'YYYY-MM-DD HH:mm', 'Z') }}",
+        "{{ date('2026-03-04T23:30Z', 'DD HH:mm', '+01:00') }}", "{{ date('2026-03-04T23:30:00.999-02:00', 'DD HH:mm:ss', 'utc') }}",
+        "{{ date(when, nil, '+05:30') }}", "{{ date(when, 'HH', '+0:530') }}", "{{ date(when, 'HH', '+15:00') }}", "{{ date(when, 'HH', 'X') }}",
+        "{{ date('2026-03-04T09:05+5', 'HH', 'UTC') }}", "{{ date(s, 'HH', 'UTC') }}", "{{ date('0050-06-01T12:00Z', 'YYYY-MM-DD HH', '+02:00') }}",
+        "{{ diff(day, '2026-03-11') }}", "{{ diff(day, '2026-03-11', 'weeks') }}", "{{ diff('2026-03-11', day) }}",
+        "{{ diff(when, '2026-03-04T09:05:07Z', 'hours') }}", "{{ diff(when, '2026-03-04T09:05:07Z', 'minutes') }}", "{{ diff(ms, ms + 90061000, 'seconds') }}",
+        "{{ diff(day, '2026-03-05T12:00', 'days') }}", "{{ diff(day, s) }}", "{{ diff(day, day, 'fortnights') }}",
+        "{{ relative(day, day) }}", "{{ relative('2026-03-04T00:00:44Z', day) }}", "{{ relative('2026-03-04T00:00:45Z', day) }}",
+        "{{ relative('2026-03-03T23:59:00Z', day) }}", "{{ relative('2026-03-04T00:30:00Z', day) }}", "{{ relative('2026-03-04T05:30:00Z', day) }}",
+        "{{ relative('2026-03-03T01:00:00Z', day) }}", "{{ relative('2026-03-02', day) }}", "{{ relative('2026-04-20', day) }}",
+        "{{ relative('2025-01-04', day) }}", "{{ relative('2030-03-04', day) }}", "{{ relative(ms, ms - 7200000) }}", "{{ relative(nil, day) }}",
         // computed keys
         "{{ obj[key] }}", "{{ obj[key].b[i] }}", "{{ obj[key]['b'][0] }}", "{{ list[i] }}", "{{ list[i + 1].three }}",
         "{{ names[dim] }}", "{{ names[key].short }}", "{{ names[missing] }}", "{{ list[f] }}", "{{ list[neg] }}",
@@ -149,23 +193,78 @@ fn clock_is_the_viewers() {
         globalThis.window = {};
         globalThis.document = { readyState: "complete", querySelectorAll: () => [] };
         eval(fs.readFileSync(process.argv[1], "utf8"));
-        const [now, today] = JSON.parse(process.argv[2]);
-        process.stdout.write(JSON.stringify([window.__irender.evaluate(now, {}), window.__irender.evaluate(today, {})]));
+        const [now, today, since] = JSON.parse(process.argv[2]);
+        const iso = new Date().toISOString().slice(0, 19) + "Z";
+        process.stdout.write(JSON.stringify([window.__irender.evaluate(now, {}), window.__irender.evaluate(today, {}), window.__irender.evaluate(since, { iso })]));
     "#;
     let runtime = concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime.js");
     let before = ahead();
     let out = Command::new(&node)
         .env("TZ", "Etc/GMT-14")
-        .args(["-e", script, runtime, &json!([template("{{ now() }}"), template("{{ today() }}")]).to_string()])
+        .args(["-e", script, runtime, &json!([template("{{ now() }}"), template("{{ today() }}"), template("{{ diff(iso, now(), 'minutes') }}")]).to_string()])
         .output()
         .unwrap();
     let after = ahead();
     assert!(out.status.success(), "node failed:\n{}", String::from_utf8_lossy(&out.stderr));
-    let got: Vec<String> = serde_json::from_slice(&out.stdout).unwrap();
-    let (now, today) = (&got[0], &got[1]);
-    assert_eq!(now.len(), 19, "{now}");
+    let got: Vec<Json> = serde_json::from_slice(&out.stdout).unwrap();
+    let (now, today) = (got[0].as_str().unwrap(), got[1].as_str().unwrap());
+    assert!(now.len() == 25 && now.ends_with("+14:00"), "the viewer's time and its offset: {now}");
+    // `now()` is that moment, whatever the zone: no time between it and the UTC time now.
+    assert_eq!(got[2], json!(0), "diff(iso, now()) in minutes");
     assert!([&before, &after].iter().any(|t| now.starts_with(t.as_str())), "now {now}, expected {before} or {after}");
-    assert!(now.starts_with(today.as_str()), "today {today}, now {now}");
+    assert!(now.starts_with(today), "today {today}, now {now}");
+}
+
+/// Named zones (and `local`) and `relative` from now are worked out by the browser: the
+/// server has no zone database or the viewer's clock.
+#[test]
+fn zones_and_relative_times() {
+    let node = std::env::var("NODE").unwrap_or_else(|_| "node".into());
+    if Command::new(&node).arg("--version").output().is_err() {
+        eprintln!("skipping zone test: `{node}` not found (set NODE=/path/to/node)");
+        return;
+    }
+    let srcs = [
+        "{{ date('2026-03-04T09:05:07Z', 'YYYY-MM-DD HH:mm', 'Asia/Muscat') }}",
+        "{{ date('2026-07-04T09:05:07Z', 'HH:mm', 'America/New_York') }}",
+        "{{ date('2026-01-04T09:05:07Z', 'HH:mm', 'America/New_York') }}",
+        "{{ date(1772615107000, 'DD HH:mm', 'Asia/Kolkata') }}",
+        "{{ date('2026-03-04T23:30:00Z', 'DD HH:mm', 'local') }}",
+        "{{ date('2026-03-04T09:05Z', 'HH:mm', 'Mars/Olympus') }}",
+        "{{ relative(now_ms - 3 * 3600000) }}",
+        "{{ relative(now_ms + 2 * 86400000 + 60000) }}",
+    ];
+    for src in &srcs[..6] {
+        assert!(Template::parse(src).unwrap().reads_clock(), "{src} is the browser's");
+        // The server leaves named zones to the browser.
+        assert_eq!(Template::parse(src).unwrap().eval(&|_| Json::Null), Json::Null, "{src}");
+    }
+    let templates: Vec<Json> = srcs.iter().map(|s| Template::parse(s).unwrap().fold(&|r| r == "now_ms", &|_| Json::Null).to_js()).collect();
+    let script = r#"
+        const fs = require("fs");
+        globalThis.window = {};
+        globalThis.document = { readyState: "complete", querySelectorAll: () => [] };
+        eval(fs.readFileSync(process.argv[1], "utf8"));
+        const ts = JSON.parse(process.argv[2]);
+        process.stdout.write(JSON.stringify(ts.map((t) => window.__irender.evaluate(t, { now_ms: Date.now() }))));
+    "#;
+    let runtime = concat!(env!("CARGO_MANIFEST_DIR"), "/src/runtime.js");
+    let out = Command::new(&node).env("TZ", "Etc/GMT-14").args(["-e", script, runtime, &Json::from(templates).to_string()]).output().unwrap();
+    assert!(out.status.success(), "node failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    let got: Vec<Json> = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        got,
+        [
+            json!("2026-03-04 13:05"),
+            json!("05:05"),
+            json!("04:05"),
+            json!("04 14:35"),
+            json!("05 13:30"),
+            Json::Null,
+            json!("3 hours ago"),
+            json!("in 2 days"),
+        ]
+    );
 }
 
 /// A `set_state` value (and a `call`'s argument) written as an object or list with

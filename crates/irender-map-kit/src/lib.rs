@@ -103,7 +103,8 @@ struct MapView {
 
 const PROPS: &[PropDef] = &[
     PropDef::new("provider", PropKind::Enum(&["osm", "google"]), "`osm` (default): OpenStreetMap, no key needed. `google`: Google Maps, which needs an API key"),
-    PropDef::new("markers", PropKind::Any, "Places, as rows: `{ id, lat, lng, title, description, label, tone, color, alarm, effect, href, draggable }`, usually from data or state. `label` is a letter, number or emoji in the pin"),
+    PropDef::new("markers", PropKind::Any, "Places, as rows: `{ id, lat, lng, title, description, label, tone, color, alarm, effect, href, draggable, symbol, heading, size }`, usually from data or state. `label` is a letter, number or emoji in the pin. `symbol` draws a `ship`, `plane` or `dot` on the place instead of a pin, turned to `heading` (degrees from north) and `size` px across"),
+    PropDef::new("symbol", PropKind::Any, "What every marker is drawn as, unless its row says: `pin` (default), `ship`, `plane` or `dot`"),
     PropDef::new("latField", PropKind::String, "The rows' latitude field (default `lat`, else `latitude`)"),
     PropDef::new("lngField", PropKind::String, "The rows' longitude field (default `lng`, else `lon`, `long` or `longitude`)"),
     PropDef::new("titleField", PropKind::String, "The rows' title field (default `title`, else `name`)"),
@@ -155,7 +156,7 @@ const PROPS: &[PropDef] = &[
 ];
 
 /// Props the browser resolves against state; the rest are read once on the server.
-const LIVE: &[&str] = &["markers", "shapes", "geojson", "center", "zoom", "fit", "cluster", "spread", "toneBy", "draggable", "filter", "alarmBy", "effectBy", "overlays"];
+const LIVE: &[&str] = &["markers", "shapes", "geojson", "center", "zoom", "fit", "cluster", "spread", "toneBy", "draggable", "filter", "alarmBy", "effectBy", "overlays", "symbol"];
 const FIXED: &[&str] = &["latField", "lngField", "titleField", "minZoom", "maxZoom", "locate", "mapType", "draw"];
 const BINDINGS: &[&str] =
     &["bind", "bindMarker", "bindShape", "bindView", "bindVisible", "bindAlarms", "bindPoint", "bindMarkers", "bindLocation", "bindShapes"];
@@ -494,6 +495,18 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
             ]),
         )
         .nest("& [data-map-pin][data-selected]", pairs(&[("transform", "translate(-50%, -100%) scale(1.2)")]))
+        // A symbol (`symbol: ship | plane | dot`) sits on its place, turned to its heading.
+        .nest(
+            "& [data-map-pin][data-symbol]",
+            pairs(&[("width", "var(--size, 26px)"), ("height", "var(--size, 26px)"), ("transform", "translate(-50%, -50%)"), ("transform-origin", "50% 50%")]),
+        )
+        .nest("& [data-map-pin][data-symbol] svg", pairs(&[("transform", "rotate(var(--heading, 0deg))")]))
+        .nest("& [data-map-pin][data-symbol] rect", pairs(&[("fill", SURFACE)]))
+        .nest("& [data-map-pin][data-symbol][data-selected]", pairs(&[("transform", "translate(-50%, -50%) scale(1.25)")]))
+        .nest(
+            "& [data-map-pin][data-symbol] > span",
+            pairs(&[("left", "50%"), ("top", "50%"), ("width", "62%"), ("height", "62%"), ("transform", "translate(-50%, -50%)"), ("font-size", "10px")]),
+        )
         .nest("& [data-map-pin][data-draggable]", pairs(&[("cursor", "grab"), ("touch-action", "none")]))
         // Markers fanned out from one spot hang on a thin line to it.
         .nest("& [data-map-leg]", pairs(&[("position", "absolute"), ("left", "0"), ("top", "0"), ("width", "1px"), ("height", "1px"), ("overflow", "visible"), ("pointer-events", "none")]))

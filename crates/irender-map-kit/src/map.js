@@ -12,6 +12,14 @@
   const TONES = ["neutral", "info", "success", "warning", "danger", "primary"];
   const CLOSE = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
   const PIN = '<svg viewBox="0 0 30 38" aria-hidden="true"><path d="M15 37C9 29 1.5 23 1.5 15a13.5 13.5 0 0 1 27 0c0 8-7.500 14-13.500 22z"/><circle cx="15" cy="15" r="5.500"/></svg>';
+  // Symbols drawn on the place itself, nose up (north) so `heading` turns them: a ship
+  // seen from above, an aircraft, and a plain dot (a port, sized by `size`).
+  const SYMBOLS = {
+    ship: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c3.2 3.3 4.8 6.6 4.8 10.4v8.4L12 22.5l-4.8-2.2v-8.4C7.2 8.1 8.8 4.8 12 1.5z"/><rect x="9.6" y="12.5" width="4.8" height="3.6" rx=".8"/></svg>',
+    plane: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.9 0 1.6.8 1.6 1.8v6l8 4.6v2.2l-8-2.4v4.6l2.4 1.8v1.8L12 21l-4 .9v-1.8l2.4-1.8v-4.6l-8 2.4v-2.2l8-4.6v-6c0-1 .7-1.8 1.6-1.8z"/></svg>',
+    dot: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18z"/></svg>',
+  };
+  const SYMBOL_NAMES = { ship: "ship", vessel: "ship", boat: "ship", plane: "plane", flight: "plane", aircraft: "plane", airplane: "plane", dot: "dot", circle: "dot" };
 
   // ------------------------------------------------------------------ places
   // `[lat, lng]`, `{ lat, lng }` and the other usual names, as `{ lat, lng }`, or null.
@@ -434,7 +442,7 @@
     };
     const props = {}, fixed = cfg.props;
     const read = () => {
-      for (const k of ["markers", "shapes", "geojson", "center", "zoom", "fit", "cluster", "spread", "toneBy", "draggable", "filter", "alarmBy", "effectBy", "overlays"]) props[k] = k in fixed ? resolve(fixed[k]) : undefined;
+      for (const k of ["markers", "shapes", "geojson", "center", "zoom", "fit", "cluster", "spread", "toneBy", "draggable", "filter", "alarmBy", "effectBy", "overlays", "symbol"]) props[k] = k in fixed ? resolve(fixed[k]) : undefined;
     };
     read();
     const set = (key, value) => cfg[key] && !same(api.state[cfg[key]], value) && api.set(cfg[key], value);
@@ -657,8 +665,19 @@
       pin.style.removeProperty("--tone");
       if (r.color && CSS.supports("color", r.color)) pin.style.setProperty("--tone", r.color);
       pin.toggleAttribute("data-draggable", movable(r));
-      pin.innerHTML = PIN;
-      const label = str(m.label) || (r.alarm ? "!" : "");
+      // A symbol in place of the pin: turned to `heading` (degrees from north, clockwise),
+      // `size` px across.
+      const sym = SYMBOL_NAMES[str(m.symbol ?? props.symbol).toLowerCase()];
+      if (sym) pin.setAttribute("data-symbol", sym);
+      else pin.removeAttribute("data-symbol");
+      const heading = num(m.heading ?? m.course), size = num(m.size);
+      pin.style.removeProperty("--heading");
+      pin.style.removeProperty("--size");
+      if (sym && Number.isFinite(heading) && sym !== "dot") pin.style.setProperty("--heading", `${heading}deg`);
+      if (sym && Number.isFinite(size) && size > 0) pin.style.setProperty("--size", `${Math.min(96, Math.max(8, size))}px`);
+      pin.innerHTML = sym ? SYMBOLS[sym] : PIN;
+      // A ship or an aircraft carries no label (it would turn with it); a dot and a pin do.
+      const label = sym === "ship" || sym === "plane" ? (r.alarm ? "!" : "") : str(m.label) || (r.alarm ? "!" : "");
       if (label) pin.append(make("span", { "aria-hidden": "true" }, [...label].slice(0, 3).join("")));
     }
     const movable = (r) => !!cfg.bindMarkers && (r.row.draggable ?? props.draggable) === true;
@@ -1228,6 +1247,7 @@
       else if (name === "map.zoomout") map.zoomBy(-1);
       else if (name === "map.locate") locate();
     }
+    (window.__irenderKitCalls ||= new Set()).add("map");
     const calls = (e) => (typeof e.detail?.name === "string" && e.detail.name.startsWith("map.") ? e.detail : null);
     const onCall = (e) => {
       const d = calls(e);
@@ -1236,6 +1256,9 @@
       const mine = named ? el.id !== "" && str(d.args.map) === el.id : el.contains(e.target) || document.querySelectorAll('[data-i-x="ui-map"]').length === 1;
       if (mine) command(d.name, d.args || {});
     };
+    // `irender:kit-call` from `call` actions; `irender:call` still works for a host that
+    // dispatches one itself.
+    document.addEventListener("irender:kit-call", onCall);
     document.addEventListener("irender:call", onCall);
     el.querySelector("[data-map-controls]")?.addEventListener("click", (e) => {
       const a = e.target.closest("[data-map-action]")?.getAttribute("data-map-action");
@@ -1349,7 +1372,7 @@
         if (cfg.reactive) read();
         if (!map) return;
         const changed = (k) => !same(last[k], props[k]);
-        const places = ["markers", "geojson", "toneBy", "shapes", "filter", "alarmBy", "effectBy"].some(changed);
+        const places = ["markers", "geojson", "toneBy", "shapes", "filter", "alarmBy", "effectBy", "symbol"].some(changed);
         const moves = changed("center") || changed("zoom"), redraw = places || changed("cluster") || changed("spread") || changed("draggable");
         const relaid = changed("overlays"), before = last;
         last = { ...props };
