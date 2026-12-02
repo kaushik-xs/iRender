@@ -30,6 +30,17 @@ state:
     - { id: w2, lat: 48.86, lng: 2.32, title: Glow, tone: warning, effect: glow }
     - { id: w3, lat: 48.86, lng: 2.35, title: Bounce, tone: info, effect: bounce }
     - { id: w4, lat: 48.86, lng: 2.38, title: Blink, tone: primary, effect: blink }
+  # Ships and flights
+  traffic: all
+  vessels:
+    - { id: V-1, symbol: ship, lat: 25.6, lng: 55.0, heading: 40, title: Gulf Pearl, description: "Container ship, 14 kn", tone: primary }
+    - { id: V-2, symbol: ship, lat: 24.2, lng: 57.6, heading: 120, title: Sea Lark, description: "Tanker, 11 kn", tone: info }
+    - { id: V-3, symbol: ship, lat: 23.1, lng: 59.4, heading: 300, title: Coral Way, description: "Held: waiting for a berth", tone: warning, effect: pulse }
+    - { id: F-1, symbol: plane, lat: 24.9, lng: 56.6, heading: 75, title: Flight 412, description: "Cargo, 32,000 ft", tone: success }
+    - { id: F-2, symbol: plane, lat: 23.7, lng: 58.4, heading: 250, title: Flight 77, description: "Cargo, 28,000 ft", tone: success }
+    - { id: P-1, symbol: dot, lat: 25.01, lng: 55.06, size: 30, title: Jebel Ali, description: "Port, 41 calls this week", tone: neutral }
+    - { id: P-2, symbol: dot, lat: 24.51, lng: 56.62, size: 18, title: Sohar, description: "Port, 12 calls this week", tone: neutral }
+    - { id: P-3, symbol: dot, lat: 23.63, lng: 58.57, size: 14, title: Muscat, description: "Port, 7 calls this week", tone: neutral }
   # Overlays
   planOpacity: 0.9
   plan: true
@@ -127,6 +138,20 @@ root:
             - type: ui-map
               attrs: { id: effects }
               props: { markers: "{{ watched }}", title: The effects, height: 380 }
+
+    - type: ui-card
+      props: { title: Ships and flights, description: "Rows whose symbol is ship, plane or dot are drawn as that, not as pins: a ship or a plane turned to its heading, a dot sized by its size (here, how busy each port is). Tones and effects work as on pins. The slider is bound to the first ship's heading, a path into the list in state." }
+      children:
+        - type: element
+          style: { display: flex, flex-wrap: wrap, align-items: center, gap: 16, margin-bottom: 12 }
+          children:
+            - type: ui-toggle-group
+              props: { bind: traffic, variant: outline, size: sm, options: [{ value: all, label: All }, { value: ship, label: Ships }, { value: plane, label: Flights }, { value: dot, label: Ports }] }
+            - { type: ui-slider, props: { bind: "vessels[0].heading", min: 0, max: 359, step: 1 }, attrs: { aria-label: Gulf Pearl's heading }, style: { width: 200 } }
+            - { type: ui-text, props: { variant: muted, text: "Gulf Pearl heading {{ vessels[0].heading }}° · {{ count(vessels, 'symbol', 'ship') }} ships, {{ count(vessels, 'symbol', 'plane') }} flights, {{ count(vessels, 'symbol', 'dot') }} ports" } }
+        - type: ui-map
+          attrs: { id: traffic }
+          props: { markers: "{{ vessels }}", filter: { symbol: "{{ traffic == 'all' ? null : traffic }}" }, title: Ships and flights, height: 400 }
 
     - type: ui-card
       props: { title: "Overlay: a floor plan", description: "A picture stretched over its corners, with markers on it. How strong it is comes from state, so the streets show through as you slide." }

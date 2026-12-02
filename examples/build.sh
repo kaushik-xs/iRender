@@ -60,7 +60,10 @@ $irender render examples/twin/index.yaml --ui-kit --twin-kit --title "Digital tw
 for page in world machine-data colour-by-value paths popups formats live-data editing big-world; do
   $irender render "examples/twin/$page.yaml" --ui-kit --twin-kit --title "$page" -o "$out/twin/$page.html"
 done
-# The sites are on a map. --ui-kit --chart-kit --icon-kit --map-kit --title "map-01" -o "$out/blocks/map-01.html"
+# The sites, and the fleet, are on maps.
+for block in map-01 fleet-01; do
+  $irender render "examples/blocks/$block.yaml" --ui-kit --chart-kit --icon-kit --map-kit --title "$block" -o "$out/blocks/$block.html"
+done
 # Installable apps: each in a folder of its own, with its manifest and service worker.
 for app in field-01 keep-01; do
   mkdir -p "$out/blocks/$app"

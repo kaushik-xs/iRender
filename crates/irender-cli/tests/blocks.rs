@@ -114,3 +114,30 @@ fn blocks_link_every_kit_script() {
         assert!(!html.contains(":root {"), "{block} still carries the theme");
     }
 }
+
+#[test]
+fn map_blocks_and_gallery_render() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+    let docs = [("blocks/map-01.yaml", None), ("blocks/fleet-01.yaml", None), ("maps/gallery.yaml", Some("maps/gallery.data.json"))];
+    for (doc, data) in docs {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_irender"));
+        cmd.args(["render", &format!("{root}/{doc}"), "--ui-kit", "--chart-kit", "--icon-kit", "--map-kit"]);
+        if let Some(d) = data {
+            cmd.args(["--data", &format!("{root}/{d}")]);
+        }
+        let out = cmd.output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success() && stderr.trim().is_empty(), "{doc}:\n{stderr}");
+        let html = String::from_utf8_lossy(&out.stdout);
+        assert!(html.contains("data-i-root"), "{doc}");
+        if doc.ends_with("fleet-01.yaml") {
+            // Ships and planes on the map, each with its heading.
+            assert!(html.contains(r#""symbol":"plane""#) && html.contains(r#""heading":290"#), "fleet-01's map rows");
+        }
+    }
+    let index = Command::new(env!("CARGO_BIN_EXE_irender")).args(["render", &format!("{root}/blocks/index.yaml"), "--ui-kit", "--chart-kit"]).output().unwrap();
+    let index = String::from_utf8_lossy(&index.stdout);
+    for block in ["map-01", "fleet-01"] {
+        assert!(index.contains(&format!(r#"src="{block}.html""#)), "{block} is missing from the index");
+    }
+}

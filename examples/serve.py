@@ -672,6 +672,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.upload_done()
         if path.endswith("/api/records"):
             return self.record()
+        if path.endswith("/api/shipments"):
+            return self.shipment()
         if path.endswith("/api/patients/batch"):
             return self.patients()
         if "/api/people/" in path and path.endswith("/verify"):
@@ -769,6 +771,21 @@ class Handler(SimpleHTTPRequestHandler):
         if queued not in RECORDS:
             RECORDS[queued or f"r{len(RECORDS)}"] = f"R-{1001 + len(RECORDS)}"
         self.send_json({"id": RECORDS.get(queued) or list(RECORDS.values())[-1], "size": len(body)})
+
+    def shipment(self):
+        """The fleet block's saves: only from its own pages (the x-requested-with header),
+        a reference needed, and the saved shipment sent back with its new version."""
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.headers.get("x-requested-with") != "fleet":
+            return self.send_json({"error": "Sign in again to save"}, 401)
+        try:
+            shipment = json.loads(body or b"{}")
+        except ValueError:
+            return self.send_json({"error": "That wasn't JSON"}, 400)
+        if not isinstance(shipment, dict) or not str(shipment.get("ref") or "").strip():
+            return self.send_json({"error": "A shipment needs a reference"}, 422)
+        shipment["version"] = int(shipment.get("version") or 0) + 1
+        return self.send_json(shipment)
 
     def upload(self, path):
         from email.parser import BytesParser
