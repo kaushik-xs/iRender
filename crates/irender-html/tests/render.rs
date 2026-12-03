@@ -59,6 +59,33 @@ fn reactive_values_bind_and_server_data_is_folded() {
 }
 
 #[test]
+fn attrs_class_joins_the_one_class_attribute() {
+    let page = render(
+        &Engine::new(),
+        json!({ "version": 1, "state": { "on": true, "c": "#123456" }, "root": { "type": "element",
+            "children": [
+                { "type": "element", "attrs": { "class": "box" }, "class": ["extra"],
+                  "style": { "background": "{{ c }}" } },
+                { "type": "element", "attrs": { "class": "{{ on ? 'pick on' : 'pick' }}" },
+                  "style": { "color": "red" } }
+            ] } }),
+        json!({}),
+    );
+    let tags: Vec<&str> = page.body.split('<').filter(|t| t.contains("class=")).collect();
+    assert!(!tags.is_empty(), "{}", page.body);
+    for t in &tags {
+        let head = t.split('>').next().unwrap();
+        assert_eq!(head.matches(" class=").count(), 1, "one class attribute: <{head}");
+    }
+    assert!(page.body.contains(" extra box\""), "{}", page.body);
+    assert!(page.body.contains(" pick on\""), "{}", page.body);
+    // A reactive one is a class binding (swapped in the class list), not an attribute
+    // the browser would set over the style's class.
+    assert!(page.body.contains("&quot;k&quot;:&quot;class&quot;,&quot;i&quot;:&quot;pick on&quot;"), "{}", page.body);
+    assert!(!page.body.contains("&quot;k&quot;:&quot;attr&quot;,&quot;n&quot;:&quot;class&quot;"), "{}", page.body);
+}
+
+#[test]
 fn list_scopes_shadow_state() {
     let page = render(
         &Engine::new(),

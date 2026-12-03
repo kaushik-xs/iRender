@@ -570,7 +570,16 @@ impl<'a> RenderCx<'a> {
                 }
             }
         }
-        for c in el.node_classes.iter().chain(&el.classes) {
+        // A `class` in `attrs` joins the same attribute: written on its own it would be a
+        // second `class`, which the browser ignores, losing the classes before it.
+        let attr_classes = el
+            .node_attrs
+            .into_iter()
+            .flatten()
+            .chain(el.attrs.iter().map(|(n, v)| (n, v)))
+            .filter(|(n, _)| *n == "class")
+            .map(|(_, v)| v);
+        for c in el.node_classes.iter().chain(&el.classes).chain(attr_classes) {
             let current = stringify(&self.eval(c));
             if self.is_reactive(c) {
                 clock |= val_reads_clock(c);
@@ -613,7 +622,7 @@ impl<'a> RenderCx<'a> {
             self.out.push('"');
         }
         for (name, v) in attrs {
-            if name == "style" && !inline.is_empty() {
+            if name == "class" || (name == "style" && !inline.is_empty()) {
                 continue;
             }
             if self.is_reactive(v) {
