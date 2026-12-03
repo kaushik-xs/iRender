@@ -709,12 +709,13 @@
           if (safeUrl(url)) location.assign(url);
         } else if (a.a === "submit") {
           event?.preventDefault();
-          const body = values(a.b);
+          // `bw`: one value sent as it is (a bare list, say); `b`: an object field by field.
+          const body = "bw" in a ? val(a.bw) : values(a.b);
           let url = str(val(a.e));
           const init = { method: a.m, headers: { accept: "application/json" } };
           for (const [k, v] of Object.entries(a.h ? values(a.h) : {})) if (v !== null && v !== undefined) init.headers[k.toLowerCase()] = str(v);
           if (a.m === "GET") {
-            const q = String(new URLSearchParams(Object.entries(body).map(([k, v]) => [k, str(v)])));
+            const q = String(new URLSearchParams(Object.entries(body && typeof body === "object" && !Array.isArray(body) ? body : {}).map(([k, v]) => [k, str(v)])));
             if (q) url += (url.includes("?") ? "&" : "?") + q;
           } else {
             init.headers["content-type"] = "application/json";

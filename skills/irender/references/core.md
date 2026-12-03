@@ -216,6 +216,15 @@ on:
     - { action: set_state, key: code, value: "{{ next.number ? upper(region) + '-' + pad(next.number, 5) : '' }}" }
 ```
 
+An API that wants something other than an object, such as a bulk update that takes a bare list, gets `body` as one expression, sent as it is:
+
+```yaml
+on:
+  click: { action: submit, endpoint: /api/items/bulk, method: PATCH, body: "{{ rows }}" }
+```
+
+`body: { rows: "{{ rows }}" }` would send `{ "rows": [...] }` instead. A list written out works too, its `{{ }}` filled in: `body: [{ id: "{{ item.id }}", quantity: 1 }]`.
+
 A failed request still stores its answer in `next`, so test for the field you need, as above. A number that must be unique (an invoice number) is only a preview in the browser: two people can open the form at once. Have the server take or confirm the number when the form is saved, and show what it answers. Where the format itself is the server's business, have it answer the finished value (`{{ next.code }}`).
 
 Rows imported from a spreadsheet get theirs with `value` on a `ui-import` field, worked out for each row from its other fields and `_index` (its place in the file), and `default` for an empty cell: `{ field: code, value: "{{ upper(region) + '-' + pad(_index + 1, 4) }}" }`. See the UI kit's Import.

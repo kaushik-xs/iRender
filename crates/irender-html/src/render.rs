@@ -1153,8 +1153,17 @@ impl<'a> RenderCx<'a> {
                 val(out, endpoint);
                 out.push_str(",\"m\":");
                 let _ = write_json_str(out, method);
-                out.push_str(",\"b\":");
-                map(out, body);
+                match body {
+                    irender_core::Body::Fields(fields) => {
+                        out.push_str(",\"b\":");
+                        map(out, fields);
+                    }
+                    // One value, sent as it is: `bw`.
+                    irender_core::Body::Whole(v) => {
+                        out.push_str(",\"bw\":");
+                        val(out, v);
+                    }
+                }
                 out.push_str(",\"into\":");
                 match into {
                     Some(k) => {

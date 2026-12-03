@@ -59,7 +59,7 @@ pub enum Action {
     Submit {
         endpoint: Val,
         method: String,
-        body: IndexMap<String, Val>,
+        body: Body,
         into: Option<String>,
         invalidates: IndexMap<String, Val>,
         headers: IndexMap<String, Val>,
@@ -70,6 +70,15 @@ pub enum Action {
     Wait { ms: u64 },
     /// `action`, run only when `when` is true.
     When { when: Val, action: Box<Action> },
+}
+
+/// What a `submit` sends.
+#[derive(Debug, Clone)]
+pub enum Body {
+    /// An object written out field by field, each field filled in when it runs.
+    Fields(IndexMap<String, Val>),
+    /// One value sent as it is: an expression (`"{{ rows }}"`) or a list.
+    Whole(Val),
 }
 
 /// The name `on_success` and `on_error` actions read the answer under.

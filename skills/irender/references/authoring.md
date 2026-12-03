@@ -72,13 +72,13 @@ Any string may contain `{{ … }}`.
 |---|---|
 | `set_state` | `key`, `value` (usually an expression) |
 | `navigate` | `url` |
-| `submit` | `endpoint`, `method` (default POST), `body` (object; a query string for GET), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
+| `submit` | `endpoint`, `method` (default POST), `body` (an object sent field by field, or one value sent as it is: `body: "{{ rows }}"` sends a list kept in state as a bare JSON array; a GET's is its query string, an object), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
 | `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only) |
 | `wait` | `ms` (at most 60000) |
 
 There is no other action and no inline JavaScript. Anything custom goes through `call`.
 
-- **What gets evaluated:** in actions, every `{{ }}` is, however deep: a `set_state` value, each field of `submit`'s `body` (`body: { customer: "{{ customer }}" }`) and `call`'s `args`, objects and lists in them included. In component props, the component decides (a column's `{{ row.x }}` is filled per row).
+- **What gets evaluated:** in actions, every `{{ }}` is, however deep: a `set_state` value, each field of `submit`'s `body` (`body: { customer: "{{ customer }}" }`), or the whole of it (`body: "{{ rows }}"`) and `call`'s `args`, objects and lists in them included. In component props, the component decides (a column's `{{ row.x }}` is filled per row).
 - **`submit` outcomes:** `on_success` runs for a 2xx answer and `on_error` for anything else, including no answer (`response.status` 0, `response.error` says why); use `when` inside them to tell cases apart (`when: "{{ response.status == 401 }}"`). A non-2xx response is still stored in `into`. Failures don't stop the chain: the actions after the `submit` run either way, after its `on_success` / `on_error`. The DOM also gets `irender:submitted` (`{ ok, status, data }`) or, with no answer, `irender:error`.
 - **Forms:** `on.submit` on an `element` with `tag: form` whose actions include `submit` prevents the browser's own navigation.
 

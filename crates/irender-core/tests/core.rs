@@ -368,6 +368,38 @@ fn actions() {
     assert!(matches!(&actions[1], irender_core::Action::SetState { key, value: Val::Tpl(_) } if key == "n"));
 }
 
+/// `body` is an object sent field by field, or one value sent as it is.
+#[test]
+fn submit_body_is_fields_or_one_value() {
+    let ir = check(doc(json!({ "type": "leaf", "on": { "click": [
+        { "action": "submit", "endpoint": "/a", "body": { "n": "{{ n }}" } },
+        { "action": "submit", "endpoint": "/a", "method": "PATCH", "body": "{{ n }}" },
+        { "action": "submit", "endpoint": "/a", "body": [{ "id": 1, "n": "{{ n }}" }] },
+        { "action": "submit", "endpoint": "/a" }
+    ] } })))
+    .unwrap();
+    let body = |i: usize| match &ir.root.on["click"][i] {
+        irender_core::Action::Submit { body, .. } => body.clone(),
+        a => panic!("{a:?}"),
+    };
+    assert!(matches!(body(0), irender_core::Body::Fields(f) if f.keys().collect::<Vec<_>>() == ["n"]));
+    assert!(matches!(body(1), irender_core::Body::Whole(Val::Tpl(_))));
+    assert!(matches!(body(2), irender_core::Body::Whole(Val::Tpl(_))));
+    assert!(matches!(body(3), irender_core::Body::Fields(f) if f.is_empty()));
+
+    let errs = errors(doc(json!({ "type": "leaf", "on": { "click": [
+        { "action": "submit", "endpoint": "/a", "method": "GET", "body": [1, 2] },
+        { "action": "submit", "endpoint": "/a", "body": "{{ n + }}" }
+    ] } })));
+    assert_eq!(
+        errs,
+        [
+            "root.on.click[0].body: a GET's `body` is its query string: an object, or an expression that gives one",
+            "root.on.click[1].body: invalid expression: unexpected end of expression (at offset 7)",
+        ]
+    );
+}
+
 #[test]
 fn actions_take_when_headers_callbacks_and_state_paths() {
     let ir = check(doc(json!({ "type": "leaf", "on": { "click": [

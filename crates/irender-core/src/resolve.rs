@@ -1,7 +1,7 @@
 //! Document → IR: validation, expression parsing and token resolution.
 
 use crate::{
-    Action, Catalog, ComponentInfo, Diagnostics, Document, Fragments, Ir, Labels, NoFragments, Node, PartStyle,
+    Action, Body, Catalog, ComponentInfo, Diagnostics, Document, Fragments, Ir, Labels, NoFragments, Node, PartStyle,
     Policy, PropDef, PropKind, Severity, StyleBlock, StyleValue, Template, Theme, Val,
     expr::{BinOp, Expr, Part, UnOp},
     params::{self, Params},
@@ -644,7 +644,19 @@ impl Resolver<'_> {
                 if let Some(k) = into {
                     self.state_key(k, &format!("{path}.into"));
                 }
-                let body = self.val_map(body, &format!("{path}.body"));
+                let body = match body {
+                    Json::Object(fields) => {
+                        let fields: IndexMap<String, Json> = fields.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                        Body::Fields(self.val_map(&fields, &format!("{path}.body")))
+                    }
+                    Json::Null => Body::Fields(IndexMap::new()),
+                    whole => {
+                        if method == "GET" && !whole.is_string() {
+                            self.diags.push(format!("{path}.body"), "a GET's `body` is its query string: an object, or an expression that gives one".to_string());
+                        }
+                        Body::Whole(self.action_val(whole, &format!("{path}.body")).unwrap_or(Val::Lit(Json::Null)))
+                    }
+                };
                 for name in headers.keys() {
                     if !header_name_ok(name) {
                         self.diags.push(

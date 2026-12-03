@@ -79,13 +79,13 @@ Any string may contain `{{ … }}`.
 |---|---|
 | `set_state` | `key`, `value` (usually an expression) |
 | `navigate` | `url` |
-| `submit` | `endpoint`, `method` (default POST), `body` (object; a query string for GET), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
+| `submit` | `endpoint`, `method` (default POST), `body` (an object sent field by field, or one value sent as it is: `body: "{{ rows }}"` sends a list kept in state as a bare JSON array; a GET's is its query string, an object), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
 | `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only) |
 | `wait` | `ms` (at most 60000) |
 
 There is no other action and no inline JavaScript. Anything custom goes through `call`.
 
-- **What gets evaluated:** in actions, every `{{ }}` is, however deep: a `set_state` value, each field of `submit`'s `body` (`body: { customer: "{{ customer }}" }`) and `call`'s `args`, objects and lists in them included. In component props, the component decides (a column's `{{ row.x }}` is filled per row).
+- **What gets evaluated:** in actions, every `{{ }}` is, however deep: a `set_state` value, each field of `submit`'s `body` (`body: { customer: "{{ customer }}" }`), or the whole of it (`body: "{{ rows }}"`) and `call`'s `args`, objects and lists in them included. In component props, the component decides (a column's `{{ row.x }}` is filled per row).
 - **`submit` outcomes:** `on_success` runs for a 2xx answer and `on_error` for anything else, including no answer (`response.status` 0, `response.error` says why); use `when` inside them to tell cases apart (`when: "{{ response.status == 401 }}"`). A non-2xx response is still stored in `into`. Failures don't stop the chain: the actions after the `submit` run either way, after its `on_success` / `on_error`. The DOM also gets `irender:submitted` (`{ ok, status, data }`) or, with no answer, `irender:error`.
 - **Forms:** `on.submit` on an `element` with `tag: form` whose actions include `submit` prevents the browser's own navigation.
 
@@ -3005,6 +3005,15 @@ on:
     - { action: submit, endpoint: /api/next-number, method: GET, body: { region: "{{ region }}" }, into: next }
     - { action: set_state, key: code, value: "{{ next.number ? upper(region) + '-' + pad(next.number, 5) : '' }}" }
 ```
+
+An API that wants something other than an object, such as a bulk update that takes a bare list, gets `body` as one expression, sent as it is:
+
+```yaml
+on:
+  click: { action: submit, endpoint: /api/items/bulk, method: PATCH, body: "{{ rows }}" }
+```
+
+`body: { rows: "{{ rows }}" }` would send `{ "rows": [...] }` instead. A list written out works too, its `{{ }}` filled in: `body: [{ id: "{{ item.id }}", quantity: 1 }]`.
 
 A failed request still stores its answer in `next`, so test for the field you need, as above. A number that must be unique (an invoice number) is only a preview in the browser: two people can open the form at once. Have the server take or confirm the number when the form is saved, and show what it answers. Where the format itself is the server's business, have it answer the finished value (`{{ next.code }}`).
 

@@ -133,8 +133,11 @@ pub enum ActionSpec {
         endpoint: String,
         #[serde(default = "default_method")]
         method: String,
-        #[serde(default)]
-        body: IndexMap<String, Json>,
+        /// An object, sent field by field (`{ qty: "{{ qty }}" }`), or any other value
+        /// sent as it is: one expression (`"{{ rows }}"`, a list kept in state goes out
+        /// as a bare JSON array) or a list. GET takes an object only.
+        #[serde(default = "default_body")]
+        body: Json,
         /// Request headers, e.g. `{ x-requested-with: app }`. Values may use `{{ }}`.
         #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
         headers: IndexMap<String, Json>,
@@ -187,6 +190,10 @@ impl ActionSpec {
 
 fn default_method() -> String {
     "POST".into()
+}
+
+fn default_body() -> Json {
+    Json::Object(Default::default())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -594,6 +594,50 @@ fn dynamic_styles_never_inherit_a_parents_var_in_chrome() {
     );
 }
 
+/// A submit's `body` as one value: a list kept in state goes out as a bare JSON array,
+/// a list written out has its templates filled, and a GET reads an object's fields.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn submit_sends_one_value_as_its_body_in_chrome() {
+    let doc = r##"{ "version": 1,
+      "state": { "rows": [{ "id": "a1", "quantity": 5, "critical": true }, { "id": "a2", "quantity": 8, "critical": false }], "q": { "region": "west" } },
+      "root": { "type": "element", "children": [
+        { "type": "button", "attrs": { "id": "bulk" }, "props": { "label": "bulk" }, "on": { "click": {
+          "action": "submit", "endpoint": "/bulk", "method": "PATCH", "body": "{{ rows }}" } } },
+        { "type": "button", "attrs": { "id": "list" }, "props": { "label": "list" }, "on": { "click": {
+          "action": "submit", "endpoint": "/list", "body": [{ "id": "{{ rows[0].id }}", "quantity": 1 }] } } },
+        { "type": "button", "attrs": { "id": "get" }, "props": { "label": "get" }, "on": { "click": {
+          "action": "submit", "endpoint": "/get", "method": "GET", "body": "{{ q }}" } } },
+        { "type": "button", "attrs": { "id": "fields" }, "props": { "label": "fields" }, "on": { "click": {
+          "action": "submit", "endpoint": "/fields", "body": { "rows": "{{ rows }}" } } } } ] } }"##;
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [], $ = (s) => document.querySelector(s);
+      window.fetch = async (url, init) => {
+        out.push(init.method + " " + url + " " + (init.body ?? "-"));
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      };
+      const tick = () => new Promise((r) => setTimeout(r, 20));
+      for (const id of ["bulk", "list", "get", "fields"]) { $("#" + id).click(); await tick(); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let engine = Engine::new();
+    let ir = engine.load(doc, Format::Json).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("submit-body", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            r#"PATCH /bulk [{"id":"a1","quantity":5,"critical":true},{"id":"a2","quantity":8,"critical":false}]"#,
+            r#"POST /list [{"id":"a1","quantity":1}]"#,
+            "GET /get?region=west -",
+            r#"POST /fields {"rows":[{"id":"a1","quantity":5,"critical":true},{"id":"a2","quantity":8,"critical":false}]}"#,
+        ],
+        "\n{result}"
+    );
+}
+
 /// `when` on actions, a submit's `headers`, `on_success` / `on_error` with `response`,
 /// `set_state` into a field, and controls bound to fields, also inside a rebuilt list.
 #[test]

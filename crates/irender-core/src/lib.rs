@@ -33,7 +33,7 @@ pub use catalog::{Catalog, ComponentInfo, PropDef, PropKind};
 pub use diag::{Diagnostic, Diagnostics, Severity};
 pub use expr::{Expr, Part, Template};
 pub use fragment::{FragmentDir, Fragments, NoFragments};
-pub use ir::{Action, Ir, Node, PartStyle};
+pub use ir::{Action, Body, Ir, Node, PartStyle};
 pub use app::AppSpec;
 pub use labels::Labels;
 pub use policy::Policy;
