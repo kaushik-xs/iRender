@@ -26,6 +26,16 @@ const PROPS: &[PropDef] = &[
         "The cards, in order: `{ id, column, title, description, tags, assignee, due, priority }`, usually from state, e.g. `{{ tasks }}`",
     )
     .required(),
+    PropDef::new(
+        "columnFields",
+        PropKind::Any,
+        "The columns' own field names (or dotted paths) for those above, e.g. `{ id: stage_id, title: name }`. May use state",
+    ),
+    PropDef::new(
+        "cardFields",
+        PropKind::Any,
+        "The cards' own field names (or dotted paths) for those above, e.g. `{ id: deal_id, column: stage, title: subject, assignee: owner }`; moves and new cards write these. May use state",
+    ),
     PropDef::new("bindCards", PropKind::StateKey, "State key the cards are in: moves and new cards are written back to it"),
     PropDef::new("bindCard", PropKind::StateKey, "State key that gets the card clicked or opened with Enter"),
     PropDef::new("movable", PropKind::Bool, "Drag cards, or move the focused one with Alt and the arrow keys (default true)"),
@@ -315,6 +325,10 @@ impl Component for Kanban {
         if addable && bind_cards.is_none() {
             return Err(RenderError::new(node, "`addable` needs `bindCards`, to add the new card to"));
         }
+        let keys = Keys {
+            col: names(cx, node, "columnFields", COL_NAMES)?,
+            card: names(cx, node, "cardFields", CARD_NAMES)?,
+        };
         let width = cx.prop(node, "columnWidth").map_or(280.0, |v| expr::to_num(&v));
         let lane_field = cx.prop_string(node, "swimlanes").filter(|f| !f.is_empty());
         let reorderable = flag(cx, "reorderable", false);
@@ -342,6 +356,8 @@ impl Component for Kanban {
         let config = json!({
             "columns": dynamic(cx, node, "columns", node.prop("columns").expect("required"))?,
             "cards": dynamic(cx, node, "cards", node.prop("cards").expect("required"))?,
+            "columnFields": node.prop("columnFields").map(|v| dynamic(cx, node, "columnFields", v)).transpose()?,
+            "cardFields": node.prop("cardFields").map(|v| dynamic(cx, node, "cardFields", v)).transpose()?,
             "bindCards": bind_cards, "bindCard": cx.prop_string(node, "bindCard"),
             "movable": movable, "addable": addable, "collapsible": collapsible, "collapsed": collapsed,
             "addLabel": node.prop("addLabel").map(|v| expr::stringify(&cx.eval(v))),
@@ -377,14 +393,15 @@ impl Component for Kanban {
             collapsible,
             reorderable,
             fields: &fields,
+            keys: &keys,
             template: (!node.children.is_empty()).then_some(node),
         };
         let mut first = true;
-        let column_cards = |id: &str| cards.iter().filter(|c| text(c.get("column")) == id).collect::<Vec<_>>();
+        let column_cards = |id: &str| cards.iter().filter(|c| text(keys.card(c, "column")) == id).collect::<Vec<_>>();
         match &lane_field {
             None => {
                 for col in &columns {
-                    let id = col_id(col);
+                    let id = keys.col_id(col);
                     let mine = column_cards(&id);
                     column_cell(cx, node, &look, col, None, &mine, mine.len(), &collapsed, true, &mut first)?;
                 }
@@ -395,10 +412,10 @@ impl Component for Kanban {
                 heads.attr("data-kb-heads", true);
                 cx.open(&heads, node)?;
                 for col in &columns {
-                    let id = col_id(col);
+                    let id = keys.col_id(col);
                     let mut h = Element::new("div");
                     h.attr("data-kb-colhead", id.clone());
-                    if let Some(t) = col.get("tone").filter(|t| !t.is_null()) {
+                    if let Some(t) = keys.col(col, "tone").filter(|t| !t.is_null()) {
                         h.attr("data-tone", expr::stringify(t));
                     }
                     if collapsed.contains(&id) {
@@ -435,8 +452,8 @@ impl Component for Kanban {
                     cells.attr("data-kb-cells", true);
                     cx.open(&cells, node)?;
                     for col in &columns {
-                        let id = col_id(col);
-                        let here: Vec<&Json> = mine.iter().copied().filter(|c| text(c.get("column")) == id).collect();
+                        let id = keys.col_id(col);
+                        let here: Vec<&Json> = mine.iter().copied().filter(|c| text(keys.card(c, "column")) == id).collect();
                         column_cell(cx, node, &look, col, Some((&key, &name)), &here, column_cards(&id).len(), &collapsed, false, &mut first)?;
                     }
                     cx.close("div");
@@ -449,13 +466,15 @@ impl Component for Kanban {
         // cell and gives that cell's cards, keyed by id.
         if look.template.is_some() {
             let none = Val::Lit(Json::Array(Vec::new()));
-            let key = cx.item_val_js(&expr_val(Expr::Path(vec![CARD.into(), "id".into()])), CARD, CARD_INDEX);
+            // The card's id at its own field (as the server reads `cardFields`).
+            let id_path = || Expr::Path(std::iter::once(CARD.to_string()).chain(keys.card_path("id")).collect());
+            let key = cx.item_val_js(&expr_val(id_path()), CARD, CARD_INDEX);
             let mut proto = Element::new("div");
             proto.attr("data-kb-proto", true).attr("hidden", true).list(ClientList { items: &none, item: CARD.into(), index: CARD_INDEX.into(), key: Some(key) });
             cx.open(&proto, node)?;
             cx.item_template_with(CARD, CARD_INDEX, |cx| {
                 let mut a = Element::new("article");
-                a.attr("data-kb-card", expr_val(Expr::Path(vec![CARD.into(), "id".into()]))).attr("data-kb-own", true).attr("role", "listitem");
+                a.attr("data-kb-card", expr_val(id_path())).attr("data-kb-own", true).attr("role", "listitem");
                 cx.open(&a, node)?;
                 cx.children(node)?;
                 cx.close("article");
@@ -484,21 +503,67 @@ struct Look<'a> {
     collapsible: bool,
     reorderable: bool,
     fields: &'a [Json],
+    /// The columns' and cards' own field names.
+    keys: &'a Keys,
     /// The component, when its children are the cards' content.
     template: Option<&'a Node>,
 }
 
-fn col_id(col: &Json) -> String {
-    match col {
-        Json::Object(m) => text(m.get("id")),
-        other => expr::stringify(other),
+/// The board's names for a column's fields, and for a card's.
+const COL_NAMES: &[&str] = &["id", "title", "tone", "limit"];
+const CARD_NAMES: &[&str] = &["id", "column", "title", "description", "tags", "assignee", "due", "priority"];
+
+/// Where the columns and cards keep each field the board uses: the board's own name, or
+/// the field (or dotted path) `columnFields` and `cardFields` give for it.
+struct Keys {
+    col: Vec<(&'static str, String)>,
+    card: Vec<(&'static str, String)>,
+}
+impl Keys {
+    fn field<'a>(list: &'a [(&'static str, String)], name: &'a str) -> &'a str {
+        list.iter().find(|(n, _)| *n == name).map_or(name, |(_, f)| f)
+    }
+    fn col<'a>(&self, c: &'a Json, name: &str) -> Option<&'a Json> {
+        lookup(c, Self::field(&self.col, name))
+    }
+    fn card<'a>(&self, c: &'a Json, name: &str) -> Option<&'a Json> {
+        lookup(c, Self::field(&self.card, name))
+    }
+    fn card_path(&self, name: &str) -> Vec<String> {
+        Self::field(&self.card, name).split('.').map(String::from).collect()
+    }
+    fn col_id(&self, col: &Json) -> String {
+        match col {
+            Json::Object(_) => text(self.col(col, "id")),
+            other => expr::stringify(other),
+        }
+    }
+    fn col_title(&self, col: &Json) -> String {
+        match col {
+            Json::Object(_) => self.col(col, "title").filter(|t| !t.is_null()).map(expr::stringify).unwrap_or_else(|| self.col_id(col)),
+            other => expr::stringify(other),
+        }
     }
 }
-fn col_title(col: &Json) -> String {
-    match col {
-        Json::Object(m) => m.get("title").map(expr::stringify).unwrap_or_else(|| text(m.get("id"))),
-        other => expr::stringify(other),
+/// `columnFields` or `cardFields`: each of the board's `known` names to a field of the
+/// item's own, the rest as they are.
+fn names(cx: &RenderCx<'_>, node: &Node, prop: &str, known: &'static [&'static str]) -> Result<Vec<(&'static str, String)>, RenderError> {
+    let given = match cx.prop(node, prop) {
+        None | Some(Json::Null) => serde_json::Map::new(),
+        Some(Json::Object(m)) => m,
+        Some(_) => return Err(RenderError::new(node, format!("`{prop}` must be an object of field names, e.g. `{{ id: key }}`"))),
+    };
+    if let Some(k) = given.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(RenderError::new(node, format!("`{prop}` has no `{k}`: it names {}", known.join(", "))));
     }
+    known
+        .iter()
+        .map(|&n| match given.get(n) {
+            None | Some(Json::Null) => Ok((n, n.to_string())),
+            Some(Json::String(f)) if !f.is_empty() => Ok((n, f.clone())),
+            Some(_) => Err(RenderError::new(node, format!("`{prop}.{n}` must be a field name"))),
+        })
+        .collect()
 }
 /// A dotted field of a card.
 fn lookup<'a>(c: &'a Json, field: &str) -> Option<&'a Json> {
@@ -555,8 +620,8 @@ fn lanes_of(cx: &RenderCx<'_>, node: &Node, field: &str, cards: &[Json]) -> Resu
 /// A column's header: its grip (`reorderable`), dot, title, count of every card in it,
 /// and fold button.
 fn column_head(cx: &mut RenderCx<'_>, node: &Node, look: &Look<'_>, col: &Json, count: usize, collapsed: &[String]) -> Result<(), RenderError> {
-    let (id, title) = (col_id(col), col_title(col));
-    let limit = col.get("limit").filter(|l| !l.is_null()).map(expr::to_num);
+    let (id, title) = (look.keys.col_id(col), look.keys.col_title(col));
+    let limit = look.keys.col(col, "limit").filter(|l| !l.is_null()).map(expr::to_num);
     let folded = collapsed.contains(&id);
     let mut head = Element::new("header");
     head.attr("data-kb-head", true);
@@ -616,15 +681,15 @@ fn column_cell(
     with_head: bool,
     first: &mut bool,
 ) -> Result<(), RenderError> {
-    let (id, title) = (col_id(col), col_title(col));
-    let limit = col.get("limit").filter(|l| !l.is_null()).map(expr::to_num);
+    let (id, title) = (look.keys.col_id(col), look.keys.col_title(col));
+    let limit = look.keys.col(col, "limit").filter(|l| !l.is_null()).map(expr::to_num);
     let name = lane.map_or(title.clone(), |(_, n)| format!("{title}, {n}"));
     let mut section = Element::new("section");
     section.attr("data-kb-column", id.clone()).attr("aria-label", format!("{name}, {}", cx.label_count("{n} card", "{n} cards", mine.len() as f64)));
     if let Some((k, _)) = lane {
         section.attr("data-kb-lane", k.clone());
     }
-    if let Some(t) = col.get("tone").filter(|t| !t.is_null()) {
+    if let Some(t) = look.keys.col(col, "tone").filter(|t| !t.is_null()) {
         section.attr("data-tone", expr::stringify(t));
     }
     if limit.is_some_and(|l| in_column as f64 > l) {
@@ -669,11 +734,12 @@ fn column_cell(
 /// One card, as `kanban.js` draws it.
 fn card(cx: &mut RenderCx<'_>, node: &Node, c: &Json, i: usize, look: &Look<'_>, first: bool) -> Result<(), RenderError> {
     let (movable, fields) = (look.movable, look.fields);
-    let title = text(c.get("title"));
-    let who = c.get("assignee").filter(|a| !a.is_null() && *a != &json!(""));
+    let k = look.keys;
+    let title = text(k.card(c, "title"));
+    let who = k.card(c, "assignee").filter(|a| !a.is_null() && *a != &json!(""));
     let who_name = who.map(|w| if w.is_object() { text(w.get("name")) } else { expr::stringify(w) });
-    let priority = c.get("priority").filter(|p| !p.is_null()).map(expr::stringify);
-    let due = c.get("due").filter(|p| !p.is_null()).map(expr::stringify);
+    let priority = k.card(c, "priority").filter(|p| !p.is_null()).map(expr::stringify);
+    let due = k.card(c, "due").filter(|p| !p.is_null()).map(expr::stringify);
     let label: Vec<String> = [
         Some(title.clone()),
         priority.as_ref().map(|p| cx.label_with("{priority} priority", &[("priority", p)])),
@@ -684,7 +750,7 @@ fn card(cx: &mut RenderCx<'_>, node: &Node, c: &Json, i: usize, look: &Look<'_>,
     .flatten()
     .collect();
     let mut a = Element::new("article");
-    a.attr("data-kb-card", text(c.get("id")))
+    a.attr("data-kb-card", text(k.card(c, "id")))
         .attr("tabindex", lit(if first { 0 } else { -1 }))
         .attr("aria-roledescription", cx.label("card"))
         .attr("aria-label", label.join(", "))
@@ -705,7 +771,7 @@ fn card(cx: &mut RenderCx<'_>, node: &Node, c: &Json, i: usize, look: &Look<'_>,
     t.attr("data-kb-title", true).text(lit(title));
     cx.open(&t, node)?;
     cx.close("div");
-    if let Some(d) = c.get("description").filter(|d| !d.is_null() && *d != &json!("")) {
+    if let Some(d) = k.card(c, "description").filter(|d| !d.is_null() && *d != &json!("")) {
         let mut p = Element::new("p");
         p.attr("data-kb-desc", true).text(lit(expr::stringify(d)));
         cx.open(&p, node)?;
@@ -768,7 +834,7 @@ fn card(cx: &mut RenderCx<'_>, node: &Node, c: &Json, i: usize, look: &Look<'_>,
         }
         cx.close("div");
     }
-    if let Some(Json::Array(tags)) = c.get("tags").filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
+    if let Some(Json::Array(tags)) = k.card(c, "tags").filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
         let mut box_ = Element::new("div");
         box_.attr("data-kb-tags", true);
         cx.open(&box_, node)?;

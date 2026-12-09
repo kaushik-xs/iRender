@@ -1607,6 +1607,8 @@ ui-tile: One tile of a `ui-dashboard-grid`: its place (`x`, `y`, `w`, `h` in gri
 ui-kanban: A board of columns with cards to drag between them (or move with Alt and the arrow keys), add to, and open. The new order goes to `bindCards`, with `move`, `add` and `open` events. Children, if any, are each card's content, with the card as `card` (and its place in its cell as `index`).
   columns      any (required)  The columns, in order: `{ id, title, tone, limit }` (or plain names). `limit` marks a column over it
   cards        any (required)  The cards, in order: `{ id, column, title, description, tags, assignee, due, priority }`, usually from state, e.g. `{{ tasks }}`
+  columnFields any  The columns' own field names (or dotted paths) for those above, e.g. `{ id: stage_id, title: name }`. May use state
+  cardFields   any  The cards' own field names (or dotted paths) for those above, e.g. `{ id: deal_id, column: stage, title: subject, assignee: owner }`; moves and new cards write these. May use state
   bindCards    statekey  State key the cards are in: moves and new cards are written back to it
   bindCard     statekey  State key that gets the card clicked or opened with Enter
   movable      bool  Drag cards, or move the focused one with Alt and the arrow keys (default true)

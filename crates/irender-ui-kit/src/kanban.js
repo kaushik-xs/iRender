@@ -6,6 +6,8 @@
 // - the arrow keys alone move focus between cards, Enter opens one (`bindCard`, `open`).
 // A move rewrites `bindCards` (the card's `column`, and the order), and fires `move`.
 // "Add card" puts a name box at the bottom of a column: Enter adds the card.
+// The columns' and cards' own field names may differ from the board's (`columnFields`,
+// `cardFields`): reads go through them, and writes set those fields, keeping the rest.
 //
 // With `swimlanes` (a field), the board is a row of cells per lane, one per column: a
 // card's cell is its column and its lane (the field's value), and moving it to another
@@ -37,7 +39,32 @@
     return s ? { ...api.state, ...s } : api.state;
   };
   const resolve = (v) => (isObj(v) && "$irender" in v && Object.keys(v).length === 1 ? window.__irender.evaluate(v.$irender, env()) : v);
-  const columns = () => (Array.isArray(resolve(cfg.columns)) ? resolve(cfg.columns) : []).map((c) => (isObj(c) ? c : { id: c, title: c }));
+  const at = (r, f) => String(f).split(".").reduce((x, k) => (x !== null && typeof x === "object" ? x[k] : undefined), r);
+  // `r` with dotted field `f` set to `v`, copying the objects on the way (the rest kept).
+  const put = (r, f, v) => {
+    const path = String(f).split(".");
+    const set = (o, i) => (i === path.length - 1 ? { ...o, [path[i]]: v } : { ...o, [path[i]]: set(isObj(o[path[i]]) ? o[path[i]] : {}, i + 1) });
+    return set(isObj(r) ? r : {}, 0);
+  };
+  // The columns' and cards' fields by the board's names: their own through `columnFields`
+  // and `cardFields` (names or dotted paths, which may follow state), read again on each draw.
+  const COL = ["id", "title", "tone", "limit"];
+  const CARD = ["id", "column", "title", "description", "tags", "assignee", "due", "priority"];
+  const named = (names, given) => Object.fromEntries(names.map((n) => [n, isObj(given) && typeof given[n] === "string" && given[n] ? given[n] : n]));
+  let CF, KF;
+  const readFields = () => {
+    CF = named(COL, deep(cfg.columnFields));
+    KF = named(CARD, deep(cfg.cardFields));
+  };
+  // A card's field by the board's name.
+  const K = (c, n) => at(c, KF[n]);
+  // A column as the board uses it: `{ id, title, tone, limit }`, from its own fields (or a plain name).
+  const view = (c) => {
+    if (!isObj(c)) return { id: c, title: c };
+    const id = at(c, CF.id);
+    return { id, title: at(c, CF.title) ?? id, tone: at(c, CF.tone), limit: at(c, CF.limit) };
+  };
+  const columns = () => (Array.isArray(resolve(cfg.columns)) ? resolve(cfg.columns) : []).map(view);
   const allCards = () => (Array.isArray(resolve(cfg.cards)) ? resolve(cfg.cards) : []);
   const key = (v) => (v == null ? "" : String(v));
   const say = (text) => {
@@ -47,7 +74,6 @@
   const collapsed = new Set((cfg.collapsed ?? []).map(key));
   const PRIORITY = { urgent: "danger", critical: "danger", high: "warning", medium: "info", normal: "info", low: "neutral" };
   const initialsOf = (name) => String(name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-  const at = (r, f) => String(f).split(".").reduce((x, k) => (x !== null && typeof x === "object" ? x[k] : undefined), r);
 
   // ---- `filter`: the data table's conditions (`matches` in data_table.js), so one
   // `ui-filters` panel can narrow a board, a table and a chart alike
@@ -88,6 +114,7 @@
     const f = deep(cfg.filter);
     return isObj(f) ? f : null;
   };
+  readFields();
   const passes = (c, f = filter()) => !f || Object.entries(f).every(([field, cond]) => matches(at(c, field), cond, field));
   // The cards shown: every card, or those that pass the filter.
   const cards = () => {
@@ -152,12 +179,13 @@
   }
   // What a card is called: its title, priority, due date and assignee.
   const labelOf = (c) =>
-    [c.title, c.priority && L("{priority} priority", { priority: String(c.priority) }), c.due && L("due {date}", { date: String(c.due) }), assignee(c)?.name && L("assigned to {name}", { name: assignee(c).name })].filter(Boolean).join(", ");
+    [K(c, "title"), K(c, "priority") && L("{priority} priority", { priority: String(K(c, "priority")) }), K(c, "due") && L("due {date}", { date: String(K(c, "due")) }), assignee(c)?.name && L("assigned to {name}", { name: assignee(c).name })].filter(Boolean).join(", ");
   function card(c) {
-    const a = make("article", { "data-kb-card": key(c.id), tabindex: -1, draggable: cfg.movable ? "true" : null, "aria-roledescription": L("card") });
+    const a = make("article", { "data-kb-card": key(K(c, "id")), tabindex: -1, draggable: cfg.movable ? "true" : null, "aria-roledescription": L("card") });
     a.setAttribute("aria-label", labelOf(c));
-    a.append(make("div", { "data-kb-title": "" }, String(c.title ?? "")));
-    if (c.description) a.append(make("p", { "data-kb-desc": "" }, String(c.description)));
+    a.append(make("div", { "data-kb-title": "" }, String(K(c, "title") ?? "")));
+    const desc = K(c, "description");
+    if (desc) a.append(make("p", { "data-kb-desc": "" }, String(desc)));
     const list = resolve(cfg.fields);
     const fields = (Array.isArray(list) ? list : []).map((f) => fieldEl(isObj(f) ? f : { field: f }, c)).filter(Boolean);
     if (fields.length) {
@@ -165,17 +193,18 @@
       box.append(...fields);
       a.append(box);
     }
-    const tags = Array.isArray(c.tags) ? c.tags : [];
+    const tags = Array.isArray(K(c, "tags")) ? K(c, "tags") : [];
     if (tags.length) {
       const t = make("div", { "data-kb-tags": "" });
       for (const tag of tags) t.append(make("span", { "data-tone": isObj(tag) ? tag.tone ?? "neutral" : "neutral" }, String(isObj(tag) ? tag.label ?? tag.text ?? "" : tag)));
       a.append(t);
     }
     const who = assignee(c);
-    if (c.priority || c.due || who) {
+    const priority = K(c, "priority"), due = K(c, "due");
+    if (priority || due || who) {
       const f = make("div", { "data-kb-foot": "" });
-      if (c.priority) f.append(make("span", { "data-kb-priority": "", "data-tone": PRIORITY[String(c.priority).toLowerCase()] ?? "neutral" }, String(c.priority)));
-      if (c.due) f.append(make("span", { "data-kb-due": "" }, String(c.due)));
+      if (priority) f.append(make("span", { "data-kb-priority": "", "data-tone": PRIORITY[String(priority).toLowerCase()] ?? "neutral" }, String(priority)));
+      if (due) f.append(make("span", { "data-kb-due": "" }, String(due)));
       if (who) {
         const av = make("span", { "data-kb-avatar": "", title: who.name ?? "" });
         if (who.avatar) av.append(make("img", { src: who.avatar, alt: "" }));
@@ -186,14 +215,14 @@
     }
     return a;
   }
-  const assignee = (c) => (c.assignee == null || c.assignee === "" ? null : isObj(c.assignee) ? c.assignee : { name: String(c.assignee) });
+  const assignee = (c, a = K(c, "assignee")) => (a == null || a === "" ? null : isObj(a) ? a : { name: String(a) });
   let focusId = null;
   let adding = null; // the cell with a name box open, as "column|lane"
   const cellKey = (col, lane) => `${col}|${lane ?? ""}`;
   // A column's header: its dot, title, count (of every lane), fold button and grip.
   function header(col, mine) {
     // Filtered, "2 of 5"; a limit counts every card in the column.
-    const total = allCards().filter((c) => key(c.column) === key(col.id)).length;
+    const total = allCards().filter((c) => key(K(c, "column")) === key(col.id)).length;
     const id = key(col.id), title = String(col.title ?? id);
     const head = make("header", { "data-kb-head": "" });
     if (cfg.reorderable) {
@@ -213,7 +242,7 @@
   // A column's cards in one lane (or all of them): the list, the empty note and Add card.
   function cell(col, lane, mine, withHead) {
     const id = key(col.id), title = String(col.title ?? id);
-    const all = allCards().filter((c) => key(c.column) === id);
+    const all = allCards().filter((c) => key(K(c, "column")) === id);
     const over = col.limit != null && all.length > Number(col.limit);
     const name = lane?.key == null ? title : `${title}, ${lane.name}`;
     const section = make("section", { "data-kb-column": id, "data-kb-lane": lane?.key ?? null, "data-tone": col.tone ?? null, "data-over": over, "data-collapsed": collapsed.has(id), "aria-label": `${name}, ${L(["{n} card", "{n} cards"], { n: mine.length })}` });
@@ -255,6 +284,7 @@
   }
   function draw() {
     laneField = resolve(cfg.swimlanes) || null;
+    readFields();
     const cols = columns(), all = cards();
     const hadFocus = el.contains(document.activeElement) && document.activeElement.matches("[data-kb-card]");
     const grip = el.contains(document.activeElement) ? document.activeElement.getAttribute("data-kb-grip") : null;
@@ -262,13 +292,13 @@
     board.toggleAttribute("data-kb-lanes", !!laneField);
     supplies = [];
     if (!laneField) {
-      board.replaceChildren(...cols.map((col) => cell(col, null, all.filter((c) => key(c.column) === key(col.id)), true)));
+      board.replaceChildren(...cols.map((col) => cell(col, null, all.filter((c) => key(K(c, "column")) === key(col.id)), true)));
     } else {
       // A row of the columns' headers, then a row of cells per lane under its header.
       const heads = make("div", { "data-kb-heads": "" });
       for (const col of cols) {
         const h = make("div", { "data-kb-colhead": key(col.id), "data-tone": col.tone ?? null, "data-collapsed": collapsed.has(key(col.id)) });
-        h.append(header(col, all.filter((c) => key(c.column) === key(col.id))));
+        h.append(header(col, all.filter((c) => key(K(c, "column")) === key(col.id))));
         heads.append(h);
       }
       const rows = lanes().map((lane) => {
@@ -289,7 +319,7 @@
         row.append(head);
         if (!folded) {
           const cells = make("div", { "data-kb-cells": "" });
-          cells.append(...cols.map((col) => cell(col, lane, mine.filter((c) => key(c.column) === key(col.id)), false)));
+          cells.append(...cols.map((col) => cell(col, lane, mine.filter((c) => key(K(c, "column")) === key(col.id)), false)));
           row.append(cells);
         }
         return row;
@@ -322,30 +352,27 @@
 
   // ---- reading and writing the cards
   const cardEl = (id) => $(`[data-kb-card="${CSS.escape(id)}"]`);
-  const cardOf = (id) => allCards().find((c) => key(c.id) === id);
-  const columnOf = (id) => key(cardOf(id)?.column);
+  const cardOf = (id) => allCards().find((c) => key(K(c, "id")) === id);
+  const columnOf = (id) => key(K(cardOf(id), "column"));
   // The cards in column `col` (and lane `lane`, with lanes).
-  const inCell = (col, lane, all = cards()) => all.filter((c) => key(c.column) === col && (!laneField || laneOf(c) === lane));
+  const inCell = (col, lane, all = cards()) => all.filter((c) => key(K(c, "column")) === col && (!laneField || laneOf(c) === lane));
   const titleOf = (col) => columns().find((c) => key(c.id) === col)?.title ?? col;
   const laneByKey = (k) => lanes().find((l) => l.key === k);
   // Moves card `id` to place `pos` (among the cards in column `to`, and lane `lane`,
   // without it).
   function move(id, to, pos, lane) {
     const all = allCards(), f = filter();
-    const c = all.find((x) => key(x.id) === id);
+    const c = all.find((x) => key(K(x, "id")) === id);
     if (!c) return false;
-    const from = key(c.column), fromLane = laneOf(c);
+    const from = key(K(c, "column")), fromLane = laneOf(c);
     lane = laneField ? (lane === undefined ? fromLane : lane) : null;
-    const before = inCell(from, fromLane, all.filter((x) => passes(x, f))).findIndex((x) => key(x.id) === id);
+    const before = inCell(from, fromLane, all.filter((x) => passes(x, f))).findIndex((x) => key(K(x, "id")) === id);
     if (from === to && lane === fromLane && before === pos) return false;
-    const rest = all.filter((x) => key(x.id) !== id);
-    let moved = { ...c, column: columns().find((x) => key(x.id) === to)?.id ?? to };
+    const rest = all.filter((x) => key(K(x, "id")) !== id);
+    let moved = put(c, KF.column, columns().find((x) => key(x.id) === to)?.id ?? to);
     // Into another lane: the lane's value in the field.
     if (laneField && lane !== fromLane) {
-      const v = laneByKey(lane)?.value;
-      const path = String(laneField).split(".");
-      const set = (o, i) => (i === path.length - 1 ? { ...o, [path[i]]: v ?? null } : { ...o, [path[i]]: set(isObj(o[path[i]]) ? o[path[i]] : {}, i + 1) });
-      moved = set(moved, 0);
+      moved = put(moved, laneField, laneByKey(lane)?.value ?? null);
     }
     // `pos` is among the cards shown; filtered out ones keep their places.
     const target = inCell(to, lane, rest.filter((x) => passes(x, f))), whole = inCell(to, lane, rest);
@@ -355,9 +382,9 @@
     rest.splice(i, 0, moved);
     focusId = id;
     if (cfg.bindCards) api.set(cfg.bindCards, rest);
-    api.emit("move", { id: c.id, from: c.column, to: moved.column, index: pos, ...(laneField ? { fromLane: at(c, laneField) ?? null, toLane: at(moved, laneField) ?? null } : {}) });
+    api.emit("move", { id: K(c, "id"), from: K(c, "column"), to: K(moved, "column"), index: pos, ...(laneField ? { fromLane: at(c, laneField) ?? null, toLane: at(moved, laneField) ?? null } : {}) });
     const where = laneField && lane !== fromLane ? `${titleOf(to)}, ${laneByKey(lane)?.name ?? ""}` : titleOf(to);
-    say(from === to && lane === fromLane ? L("{title} moved to position {n} in {column}", { title: String(c.title), n: pos + 1, column: where }) : L("{title} moved to {column}, position {n}", { title: String(c.title), column: where, n: pos + 1 }));
+    say(from === to && lane === fromLane ? L("{title} moved to position {n} in {column}", { title: String(K(c, "title")), n: pos + 1, column: where }) : L("{title} moved to {column}, position {n}", { title: String(K(c, "title")), column: where, n: pos + 1 }));
     queueMicrotask(() => cardEl(id)?.focus());
     return true;
   }
@@ -373,10 +400,10 @@
     const text = title.trim();
     if (!text || !cfg.bindCards) return draw();
     const id = globalThis.crypto?.randomUUID?.() ?? `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    let c = { id, column: columns().find((x) => key(x.id) === col)?.id ?? col, title: text };
+    let c = put(put(put({}, KF.id, id), KF.column, columns().find((x) => key(x.id) === col)?.id ?? col), KF.title, text);
     if (laneField) {
       const v = laneByKey(lane)?.value;
-      if (v != null && v !== "") c = { ...c, [laneField]: v };
+      if (v != null && v !== "") c = put(c, laneField, v);
     }
     const all = allCards();
     const mine = inCell(col, laneField ? lane : null, all);
@@ -391,14 +418,14 @@
   function moveColumn(id, to) {
     const cols = resolve(cfg.columns);
     if (!Array.isArray(cols)) return;
-    const from = cols.findIndex((c) => key(isObj(c) ? c.id : c) === id);
+    const from = cols.findIndex((c) => key(view(c).id) === id);
     to = Math.max(0, Math.min(cols.length - 1, to));
     if (from < 0 || from === to) return;
     const next = cols.slice();
     const [c] = next.splice(from, 1);
     next.splice(to, 0, c);
     if (cfg.bindColumns) api.set(cfg.bindColumns, next);
-    api.emit("columns", { id: isObj(c) ? c.id : c, from, to, columns: next });
+    api.emit("columns", { id: view(c).id, from, to, columns: next });
     say(L("{name} moved to position {n} of {count}", { name: String(titleOf(id)), n: to + 1, count: next.length }));
   }
 
@@ -486,7 +513,7 @@
     const id = c.getAttribute("data-kb-card"), col = columnOf(id), lane = laneOf(cardOf(id) ?? {});
     const cols = columns().map((x) => key(x.id)).filter((x) => !collapsed.has(x));
     const lanesOpen = lanes().map((l) => l.key).filter((k) => !foldedLanes.has(k));
-    const ci = cols.indexOf(col), li = lanesOpen.indexOf(lane), mine = inCell(col, lane).map((x) => key(x.id)), i = mine.indexOf(id);
+    const ci = cols.indexOf(col), li = lanesOpen.indexOf(lane), mine = inCell(col, lane).map((x) => key(K(x, "id"))), i = mine.indexOf(id);
     if (e.altKey && cfg.movable) {
       const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[side(e.key)];
       if (!step) return;
@@ -512,7 +539,7 @@
     // Up and Down past a cell's ends: the nearest lane with cards in this column.
     const lane_ = (dir) => {
       for (let j = li + dir; j >= 0 && j < lanesOpen.length; j += dir) {
-        const there = inCell(col, lanesOpen[j]).map((x) => key(x.id));
+        const there = inCell(col, lanesOpen[j]).map((x) => key(K(x, "id")));
         if (there.length) return dir > 0 ? there[0] : there.at(-1);
       }
     };
@@ -522,7 +549,7 @@
       // The nearest column with cards that way, at the same height or its last card.
       const dir = side(e.key) === "ArrowLeft" ? -1 : 1;
       for (let j = ci + dir; j >= 0 && j < cols.length; j += dir) {
-        const there = inCell(cols[j], lane).map((x) => key(x.id));
+        const there = inCell(cols[j], lane).map((x) => key(K(x, "id")));
         if (there.length) return focus(there[Math.min(i, there.length - 1)]);
       }
     } else if (e.key === "Home") focus(mine[0]);
@@ -592,7 +619,7 @@
     if (!cfg.movable || !c) return;
     dragId = c.getAttribute("data-kb-card");
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", String(cardOf(dragId)?.title ?? c.textContent.trim()));
+    e.dataTransfer.setData("text/plain", String(K(cardOf(dragId), "title") ?? c.textContent.trim()));
     requestAnimationFrame(() => c.setAttribute("data-dragging", ""));
   });
   // The cell a card would drop into from over `target`, if it takes cards.
@@ -738,15 +765,15 @@
   // `bindCard` follows its card as the cards change (moved, edited), or empties if it goes.
   function syncOpen() {
     const open = cfg.bindCard ? api.state[cfg.bindCard] : null;
-    if (!isObj(open) || open.id == null) return;
-    const now = allCards().find((c) => key(c.id) === key(open.id)) ?? null;
+    if (!isObj(open) || K(open, "id") == null) return;
+    const now = allCards().find((c) => key(K(c, "id")) === key(K(open, "id"))) ?? null;
     if (now !== open) api.set(cfg.bindCard, now);
   }
   let last = null;
   draw();
   return {
     update() {
-      const now = [resolve(cfg.columns), resolve(cfg.cards), resolve(cfg.lanes), resolve(cfg.swimlanes), resolve(cfg.fields), JSON.stringify(filter())];
+      const now = [resolve(cfg.columns), resolve(cfg.cards), resolve(cfg.lanes), resolve(cfg.swimlanes), resolve(cfg.fields), JSON.stringify(filter()), JSON.stringify([deep(cfg.columnFields), deep(cfg.cardFields)])];
       // Template cards the runtime has just drawn.
       if (proto) own();
       if (last && now.every((x, n) => x === last[n])) return;

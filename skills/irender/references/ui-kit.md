@@ -956,6 +956,20 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
 
 **Your own cards.** By default the board draws each card: its title, description, `fields`, tags, priority, due date and assignee. Give `ui-kanban` children and they are each card's content instead, with the card in scope as `card` (and its place in its cell as `index`), so a card can be any of the page's components: an avatar, stars, badges, a list, a button. The server draws them that way too. The board still owns the card itself: it's dragged and moved with Alt and the arrows, named for screen readers from `title`, `priority`, `due` and `assignee`, and opened by a click or Enter, except a click on a link or control inside it, which does its own thing. The block [`kanban-02`](https://github.com/kaushik-xs/iRender/blob/main/examples/blocks/kanban-02.yaml) is a hiring pipeline built this way.
 
+**Your own field names.** Columns and cards straight from an API needn't be renamed first: `columnFields` and `cardFields` say which of their own fields (or dotted paths) hold each one the board uses, and the rest keep their names.
+
+```yaml
+- type: ui-kanban
+  props:
+    columns: "{{ stages }}"     # [{ stage_id: 11, name: Qualified, color: info }]
+    columnFields: { id: stage_id, title: name, tone: color }
+    cards: "{{ deals }}"        # [{ deal_id: 4, stage: 11, subject: Renewal, owner: { name: Asha Rao } }]
+    cardFields: { id: deal_id, column: stage, title: subject, assignee: owner.name }
+    bindCards: deals
+```
+
+`columnFields` names `id`, `title`, `tone` and `limit`; `cardFields` names `id`, `column`, `title`, `description`, `tags`, `assignee`, `due` and `priority`. A move sets the card's own column field (a dotted one inside its object) and keeps every other field it has; Add card writes the new card's own `id`, `column` and `title` fields; the `move` event's `id`, `from` and `to` are the values, whatever their fields are called. A card template keeps the card as it is (`{{ card.subject }}`), keyed by its own id. Either may use state. `swimlanes`, `fields` and `filter` already name the cards' own fields.
+
 **Moving columns.** With `reorderable`, each column's header has a grip: drag it onto another header (its first half puts it before that column, its second after), or focus it and press Left or Right. By touch, hold the grip for a moment first; the header then follows the finger. With `swimlanes`, each lane's header has a grip too (not the lane of cards without a value, which stays last): drag it onto another lane (its top half puts it before, its bottom half after), or focus it and press Up or Down. The lanes' new order goes to `bindLanes`, the state key `lanes` reads, written as `lanes` had them (values, or `{ value, label }`s), with a `lanes` event of `{ lane, from, to, lanes }`. The columns' new order goes to `bindColumns` (the state key `columns` reads), with a `columns` event, and is announced.
 
 **Filtering.** `filter` shows only the cards that pass, `{ field: condition }` in the same format as `ui-data-table`'s and `ui-chart`'s `filter`, so a `ui-filters` panel's `bind` narrows a board too: `filter: "{{ boardFilter }}"`, or `{ assignee: "{{ owner }}" }`. A column's count reads "2 of 6" while some of its cards are hidden; a `limit` still counts all of them. Moving a card places it among the cards shown, and the hidden ones keep their places in `bindCards`. A card added or moved so that it no longer passes drops out of view. The filter is applied in the browser, so the server's first drawing shows every card (block crm-01).

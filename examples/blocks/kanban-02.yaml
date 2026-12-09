@@ -3,7 +3,9 @@
 # panel's score as stars, their skills as badges, and where they're based. Candidates
 # still move by dragging (or Alt and the arrow keys), and the one clicked (or opened with
 # Enter) shows beside the board. The star on a card is its own control: it shortlists
-# the candidate without opening them.
+# the candidate without opening them. The stages and candidates are in an API's own
+# field names (`stage_id`, `label`, `max`; `ref`, `stage`, `name`), which
+# `columnFields` and `cardFields` map to the board's.
 #
 #   cargo run -p irender-cli -- render examples/blocks/kanban-02.yaml --ui-kit --icon-kit -o kanban-02.html
 version: 1
@@ -11,19 +13,19 @@ state:
   candidate: null
   shortlist: [ C-203, C-204, C-206, C-208 ]
   stages:
-    - { id: applied, title: Applied, tone: info }
-    - { id: screen, title: Phone screen, tone: primary }
-    - { id: interview, title: Interviews, tone: warning, limit: 3 }
-    - { id: offer, title: Offer, tone: success }
+    - { stage_id: applied, label: Applied, tone: info }
+    - { stage_id: screen, label: Phone screen, tone: primary }
+    - { stage_id: interview, label: Interviews, tone: warning, max: 3 }
+    - { stage_id: offer, label: Offer, tone: success }
   people:
-    - { id: C-201, column: applied, title: Priya Nair, role: Frontend engineer, initials: PN, score: 0, skills: [ React, CSS ], place: Bengaluru, days: 2 }
-    - { id: C-202, column: applied, title: Tomás Ruiz, role: Product designer, initials: TR, score: 0, skills: [ Figma, Research ], place: Remote, days: 1 }
-    - { id: C-203, column: applied, title: Wei Chen, role: Data engineer, initials: WC, score: 0, skills: [ Rust, SQL, Kafka ], place: Singapore, days: 5 }
-    - { id: C-204, column: screen, title: Amara Okafor, role: Frontend engineer, initials: AO, score: 4, skills: [ TypeScript, Testing ], place: Lagos, days: 3 }
-    - { id: C-205, column: screen, title: Lukas Berg, role: Site reliability, initials: LB, score: 3, skills: [ Kubernetes ], place: Berlin, days: 6 }
-    - { id: C-206, column: interview, title: Sofia Rossi, role: Product designer, initials: SR, score: 4.5, skills: [ Prototyping, Figma ], place: Milan, days: 4 }
-    - { id: C-207, column: interview, title: Arjun Mehta, role: Data engineer, initials: AM, score: 3.5, skills: [ Python, Airflow ], place: Pune, days: 8 }
-    - { id: C-208, column: offer, title: Hana Sato, role: Engineering manager, initials: HS, score: 5, skills: [ Leadership, Go ], place: Tokyo, days: 1 }
+    - { ref: C-201, stage: applied, name: Priya Nair, role: Frontend engineer, initials: PN, score: 0, skills: [ React, CSS ], place: Bengaluru, days: 2 }
+    - { ref: C-202, stage: applied, name: Tomás Ruiz, role: Product designer, initials: TR, score: 0, skills: [ Figma, Research ], place: Remote, days: 1 }
+    - { ref: C-203, stage: applied, name: Wei Chen, role: Data engineer, initials: WC, score: 0, skills: [ Rust, SQL, Kafka ], place: Singapore, days: 5 }
+    - { ref: C-204, stage: screen, name: Amara Okafor, role: Frontend engineer, initials: AO, score: 4, skills: [ TypeScript, Testing ], place: Lagos, days: 3 }
+    - { ref: C-205, stage: screen, name: Lukas Berg, role: Site reliability, initials: LB, score: 3, skills: [ Kubernetes ], place: Berlin, days: 6 }
+    - { ref: C-206, stage: interview, name: Sofia Rossi, role: Product designer, initials: SR, score: 4.5, skills: [ Prototyping, Figma ], place: Milan, days: 4 }
+    - { ref: C-207, stage: interview, name: Arjun Mehta, role: Data engineer, initials: AM, score: 3.5, skills: [ Python, Airflow ], place: Pune, days: 8 }
+    - { ref: C-208, stage: offer, name: Hana Sato, role: Engineering manager, initials: HS, score: 5, skills: [ Leadership, Go ], place: Tokyo, days: 1 }
 root:
   type: element
   style:
@@ -51,7 +53,9 @@ root:
               props:
                 label: Hiring pipeline
                 columns: "{{ stages }}"
+                columnFields: { id: stage_id, title: label, limit: max }
                 cards: "{{ people }}"
+                cardFields: { id: ref, column: stage, title: name }
                 bindCards: people
                 bindCard: candidate
                 columnWidth: 250
@@ -61,11 +65,11 @@ root:
                 - type: element
                   style: { display: flex, align-items: center, gap: 10px }
                   children:
-                    - { type: ui-avatar, props: { fallback: "{{ card.initials }}", alt: "{{ card.title }}", size: 32 } }
+                    - { type: ui-avatar, props: { fallback: "{{ card.initials }}", alt: "{{ card.name }}", size: 32 } }
                     - type: stack
                       style: { gap: 1px, min-width: 0, flex: 1 }
                       children:
-                        - { type: text, props: { value: "{{ card.title }}" }, style: { font-weight: 600, font-size: 14px } }
+                        - { type: text, props: { value: "{{ card.name }}" }, style: { font-weight: 600, font-size: 14px } }
                         - { type: text, props: { value: "{{ card.role }}" }, style: { color: $color.muted, font-size: 12px } }
                 - type: if
                   props: { when: "{{ card.score > 0 }}" }
@@ -83,12 +87,12 @@ root:
                   children:
                     - { type: text, props: { value: "{{ card.place + ' · ' + card.days + 'd in stage' }}" } }
                     - type: ui-button
-                      props: { label: "{{ includes(shortlist, card.id) ? '★' : '☆' }}", variant: ghost, size: sm }
-                      attrs: { aria-label: "{{ 'Shortlist ' + card.title }}", aria-pressed: "{{ includes(shortlist, card.id) }}", title: Shortlist }
+                      props: { label: "{{ includes(shortlist, card.ref) ? '★' : '☆' }}", variant: ghost, size: sm }
+                      attrs: { aria-label: "{{ 'Shortlist ' + card.name }}", aria-pressed: "{{ includes(shortlist, card.ref) }}", title: Shortlist }
                       on:
-                        click: { action: set_state, key: shortlist, value: "{{ toggle(shortlist, card.id) }}" }
+                        click: { action: set_state, key: shortlist, value: "{{ toggle(shortlist, card.ref) }}" }
             - type: ui-card
-              props: { title: "{{ candidate ? candidate.title : 'No candidate open' }}", description: "{{ candidate ? candidate.role + ' · ' + candidate.place : 'Click a candidate, or press Enter on one, to see them here.' }}" }
+              props: { title: "{{ candidate ? candidate.name : 'No candidate open' }}", description: "{{ candidate ? candidate.role + ' · ' + candidate.place : 'Click a candidate, or press Enter on one, to see them here.' }}" }
               children:
                 - type: if
                   props: { when: "{{ candidate }}" }
@@ -104,4 +108,4 @@ root:
                               props: { items: "{{ candidate.skills }}", as: skill }
                               children:
                                 - { type: ui-badge, props: { text: "{{ skill }}", variant: outline } }
-                        - { type: text, props: { value: "{{ includes(shortlist, candidate.id) ? 'On the shortlist' : 'Not shortlisted' }}" }, style: { color: $color.muted } }
+                        - { type: text, props: { value: "{{ includes(shortlist, candidate.ref) ? 'On the shortlist' : 'Not shortlisted' }}" }, style: { color: $color.muted } }

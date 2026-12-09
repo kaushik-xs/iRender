@@ -7802,6 +7802,67 @@ fn kanban_lanes_and_fields_from_state_in_chrome() {
     );
 }
 
+/// A board over an API's own field names (`columnFields`, `cardFields`): moves write the
+/// card's own column field (a dotted one too), Add card writes its own id, column and title,
+/// and a card template is keyed by the card's own id.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn kanban_own_field_names_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": {
+            "stages": [ { "stage_id": 11, "name": "asdf" }, { "stage_id": 12, "name": "Won" } ],
+            "deals": [
+                { "deal_id": 1, "where": { "stage": 11 }, "subject": "Alpha", "extra": "kept" },
+                { "deal_id": 2, "where": { "stage": 11 }, "subject": "Bravo" } ] },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-kanban", "props": { "label": "Plain", "columns": "{{ stages }}", "cards": "{{ deals }}", "bindCards": "deals", "addable": true,
+                "columnFields": { "id": "stage_id", "title": "name" }, "cardFields": { "id": "deal_id", "column": "where.stage", "title": "subject" } } },
+            { "type": "ui-kanban", "props": { "label": "Own", "columns": "{{ stages }}", "cards": "{{ deals }}", "bindCards": "deals",
+                "columnFields": { "id": "stage_id", "title": "name" }, "cardFields": { "id": "deal_id", "column": "where.stage", "title": "subject" } },
+              "children": [ { "type": "text", "props": { "value": "{{ card.subject }}!" } } ] } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = document.querySelector("[data-i-root]"), api = root.__irender;
+      const [P, O] = [...document.querySelectorAll("[data-i-x=ui-kanban]")];
+      const board = (K) => [...K.querySelectorAll("[data-kb-column]")].map((s) => s.querySelector("h3").textContent + ":" + [...s.querySelectorAll("[data-kb-card]")].map((c) => c.getAttribute("data-kb-card") + "=" + c.textContent.trim().split(/\s+/)[0]).join(",")).join(" | ");
+      const deals = () => JSON.stringify(api.state.deals);
+      let moved = null; P.addEventListener("move", (e) => (moved = e.detail));
+      try {
+        log("start", board(P), "/", board(O));
+        P.querySelector('[data-kb-card="1"]').focus();
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true })); await wait(0);
+        log("moved", deals());
+        log("event", JSON.stringify({ id: moved.id, from: moved.from, to: moved.to }));
+        log("boards", board(P), "/", board(O));
+        P.querySelector("[data-kb-column='12'] [data-kb-add]").click(); await wait(0);
+        const box = P.querySelector("[data-kb-name]"); box.value = "Charlie";
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await wait(0);
+        const added = api.state.deals.at(-1);
+        log("added", typeof added.deal_id, JSON.stringify(added.where), added.subject, "id" in added || "column" in added || "title" in added);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("kanban-own-fields", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "start asdf:1=Alpha,2=Bravo | Won: / asdf:1=Alpha!,2=Bravo! | Won:",
+            r#"moved [{"deal_id":2,"where":{"stage":11},"subject":"Bravo"},{"deal_id":1,"where":{"stage":12},"subject":"Alpha","extra":"kept"}]"#,
+            r#"event {"id":1,"from":11,"to":12}"#,
+            "boards asdf:2=Bravo | Won:1=Alpha / asdf:2=Bravo! | Won:1=Alpha!",
+            r#"added string {"stage":12} Charlie false"#,
+        ],
+        "\n{result}"
+    );
+}
+
 /// A board's `filter`: only the cards that pass are shown, counts say "n of total", a
 /// limit still counts every card, and moving among the shown cards keeps the hidden ones.
 #[test]

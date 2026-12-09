@@ -2080,6 +2080,34 @@ fn kanban_draws_the_starting_board() {
 }
 
 #[test]
+fn kanban_reads_the_items_own_field_names() {
+    let body = plain(&render_with(
+        json!({ "type": "ui-kanban", "props": {
+            "columns": [ { "stage_id": 11, "name": "asdf", "color": "info", "wip": 1 }, { "stage_id": 12 } ],
+            "columnFields": { "id": "stage_id", "title": "name", "tone": "color", "limit": "wip" },
+            "cards": "{{ deals }}", "bindCards": "deals",
+            "cardFields": { "id": "deal_id", "column": "stage", "title": "subject", "assignee": "owner.name", "priority": "meta.level" } } }),
+        json!({ "deals": [
+            { "deal_id": 7, "stage": 11, "subject": "Renewal", "owner": { "name": "Asha Rao" }, "meta": { "level": "High" } },
+            { "deal_id": 8, "stage": 11, "subject": "Upsell" } ] }),
+        json!({}),
+    )
+    .unwrap()
+    .body);
+    // The column's id, title, tone and limit from its own fields; one with no title shows its id.
+    assert!(body.contains(r#"<section data-kb-column="11" aria-label="asdf, 2 cards" data-tone="info" data-over>"#) && body.contains("<h3>asdf</h3>") && body.contains("<span data-kb-count>2 / 1</span>"), "{body}");
+    assert!(body.contains(r#"<section data-kb-column="12" aria-label="12, 0 cards">"#), "{body}");
+    // The card's id, title, priority and (dotted) assignee from its own.
+    assert!(body.contains(r#"<article data-kb-card="7" tabindex="0" aria-roledescription="card" aria-label="Renewal, High priority, assigned to Asha Rao""#), "{body}");
+    assert!(body.contains(r#"<span data-kb-avatar title="Asha Rao">AR</span>"#), "{body}");
+
+    let err = |props: Json| render_with(json!({ "type": "ui-kanban", "props": props }), json!({}), json!({})).unwrap_err().to_string();
+    assert!(err(json!({ "columns": [], "cards": [], "cardFields": { "lane": "x" } })).contains("`cardFields` has no `lane`"));
+    assert!(err(json!({ "columns": [], "cards": [], "columnFields": "name" })).contains("`columnFields` must be an object"));
+    assert!(err(json!({ "columns": [], "cards": [], "cardFields": { "id": 3 } })).contains("`cardFields.id` must be a field name"));
+}
+
+#[test]
 fn event_calendar_toolbar_and_mistakes() {
     let body = plain(&render(json!({ "type": "ui-event-calendar", "props": { "events": [], "views": ["week", "list"], "categories": { "A": "info" }, "label": "Shifts" } })));
     assert!(body.contains(r#"role="region" aria-label="Shifts""#), "{body}");
