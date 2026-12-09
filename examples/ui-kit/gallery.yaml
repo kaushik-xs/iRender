@@ -2253,6 +2253,27 @@ root:
                 - type: stack
                   props: { gap: 8 }
                   children:
+                    - { type: ui-label, props: { text: "Grouped by an id, named from its rows: groupLabel names each group, groupCell: shared shows a value every row in it has" } }
+                    - type: ui-data-table
+                      props:
+                        title: Tasks by project
+                        groupBy: projectId
+                        pageSize: 0
+                        columnsMenu: false
+                        rows:
+                          - { id: 1, task: Kick-off meeting, projectId: P-7, project: Warehouse move, code: WH-01, owner: Asha, status: Open }
+                          - { id: 2, task: Floor plan sign-off, projectId: P-7, project: Warehouse move, code: WH-01, owner: Asha, status: Open }
+                          - { id: 3, task: Vendor shortlist, projectId: P-9, project: Website refresh, code: null, owner: Ravi, status: Open }
+                          - { id: 4, task: Content audit, projectId: P-9, project: Website refresh, code: null, owner: Meera, status: Done }
+                        columns:
+                          - { field: task, label: Task }
+                          - { field: projectId, label: Project, hidden: true, groupable: true, groupLabel: "{{ row.project }}{{ row.code ? ' · ' + row.code : '' }}" }
+                          - { field: owner, label: Owner, groupCell: shared }
+                          - { field: status, label: Status, cell: badge, groupCell: shared, tones: { Open: warning, Done: success } }
+
+                - type: stack
+                  props: { gap: 8 }
+                  children:
                     - { type: ui-label, props: { text: "Load more (paging: more; scroll and virtual work the same way)" } }
                     - type: ui-data-table
                       props:

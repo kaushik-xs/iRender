@@ -6660,6 +6660,99 @@ fn data_table_remote_groups_in_chrome() {
     assert_eq!(asked, "groupBy=region&summary=net%3Asum\ngroupBy=region&group=North\nq=d&groupBy=region&summary=net%3Asum\nq=d&groupBy=region&group=North\nq=d&summary=net%3Asum");
 }
 
+/// A group's header named by the grouping column's `groupLabel` (a field, or an
+/// expression over the group's first row), and `groupCell: shared` columns showing the
+/// value all the group's rows have; from an API, the label read off the group row, and
+/// no empty badge where the group row has no value.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_group_labels_in_chrome() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]).to_string();
+            let target = request.split_whitespace().nth(1).unwrap_or("").to_string();
+            let body = if target.contains("group=") {
+                serde_json::json!({ "rows": [ { "id": 1, "name": "Kick off", "projectId": 7, "status": "Open" } ] })
+            } else {
+                serde_json::json!({ "rows": [ { "projectId": 7, "projectName": "Export", "owner": "Sam", "count": 1 }, { "projectId": 9, "count": 2 } ] })
+            };
+            let body = body.to_string();
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let url = format!("http://127.0.0.1:{port}/milestones");
+    let doc = serde_json::json!({ "version": 1, "state": { "g": "projectId", "rows": [
+            { "id": 1, "name": "Kick off", "projectId": 7, "projectName": "Export", "code": "SO-1", "owner": "Sam", "status": "Open" },
+            { "id": 2, "name": "Approval", "projectId": 7, "projectName": "Export", "code": "SO-1", "owner": "Sam", "status": "Open" },
+            { "id": 3, "name": "Survey", "projectId": 9, "projectName": "Hangar", "code": null, "owner": "Ira", "status": "Open" },
+            { "id": 4, "name": "Design", "projectId": 9, "projectName": "Hangar", "code": null, "owner": "Lu", "status": "Done" } ] },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-data-table", "attrs": { "id": "local" }, "props": { "rows": "{{ rows }}", "bindGroupBy": "g", "pageSize": 0 },
+              "children": [
+                { "type": "ui-data-table-column", "props": { "field": "name", "label": "Milestone" } },
+                { "type": "ui-data-table-column", "props": { "field": "projectId", "label": "Project", "groupable": true, "hidden": true,
+                    "groupLabel": "{{ row.projectName }}{{ row.code ? ' · ' + row.code : '' }}" } },
+                { "type": "ui-data-table-column", "props": { "field": "owner", "label": "Owner", "groupable": true, "groupLabel": "projectName", "groupCell": "shared" } },
+                { "type": "ui-data-table-column", "props": { "field": "status", "label": "Status", "cell": "badge", "groupCell": "shared", "tones": { "Done": "success" } } } ] },
+            { "type": "ui-data-table", "attrs": { "id": "remote" }, "props": { "url": url, "paging": "none", "groupBy": "projectId",
+              "columns": [
+                { "field": "name", "label": "Milestone" },
+                { "field": "projectId", "label": "Project", "hidden": true, "groupLabel": "projectName" },
+                { "field": "owner", "label": "Owner" },
+                { "field": "status", "label": "Status", "cell": "badge" } ] } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await wait(20); };
+      const root = document.querySelector("[data-i-root]");
+      const L = document.getElementById("local"), R = document.getElementById("remote");
+      const cell = (c) => c.textContent.trim() + (c.querySelector("[data-dt-badge]") ? "(" + c.querySelector("[data-dt-badge]").getAttribute("data-dt-badge") + ")" : "");
+      const lines = () => [...L.querySelectorAll("[data-dt-body] > tr:not([hidden])")].map((tr) => tr.hasAttribute("data-dt-group")
+        ? `[${[...tr.cells].map(cell).join(" / ")}]` : tr.cells[0].textContent.trim()).join(" ");
+      try {
+        await wait(0);
+        log("by project", lines());
+        log("colspan", L.querySelector("[data-dt-group] > td").colSpan);
+        root.__irender.set("g", "owner"); await wait(0);
+        log("by owner", lines());
+        await until(() => R.querySelectorAll("[data-dt-group-row]").length === 2);
+        const groups = [...R.querySelectorAll("[data-dt-group-row]")];
+        log("remote", groups.map((tr) => tr.querySelector("[data-dt-group-label]").textContent + "|" + [...tr.cells].slice(-2).map((c) => c.textContent.trim()).join("|")).join(" "));
+        const badge = groups[0].querySelector("[data-dt-badge]");
+        log("empty badge", badge ? getComputedStyle(badge).display : "none");
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("group-labels", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            // Grouped by a hidden id, named by an expression; Owner and Status shown where shared.
+            "by project [Export · SO-12 / Sam / Open(secondary)] Kick off Approval [Hangar2 /  / ] Survey Design",
+            "colspan 1",
+            // Grouped by Owner, named by a field (`projectName`) of the group's first row.
+            "by owner [Hangar1 / Ira / Open(secondary)] Survey [Hangar1 / Lu / Done(success)] Design [Export2 / Sam / Open(secondary)] Kick off Approval",
+            // From the API: the label from the group row, else its value.
+            "remote Export|Sam| 9||",
+            "empty badge none",
+        ],
+        "\n{result}"
+    );
+}
+
 /// Quarter presets on a financial year starting in April: the filters panel's (named by
 /// the script, ranges from `today`) and a data table date filter's calendar.
 #[test]

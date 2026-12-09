@@ -34,6 +34,7 @@ const FILTERS: &[&str] = &["text", "select", "range", "date"];
 const FORMATS: &[&str] = &["number", "currency", "percent", "date", "datetime"];
 const SUMMARIES: &[&str] = &["sum", "avg", "min", "max", "count"];
 const CELLS: &[&str] = &["text", "badge", "progress", "sparkline"];
+const GROUP_CELLS: &[&str] = &["shared"];
 const EDITS: &[&str] = &["text", "multiline", "number", "date", "select", "checkbox"];
 const PAGING: &[&str] = &["pages", "more", "scroll", "none"];
 const TONES: &[&str] = &["default", "secondary", "outline", "success", "warning", "destructive", "info"];
@@ -180,6 +181,12 @@ const COLUMN_PROPS: &[PropDef] = &[
     PropDef::new("hidden", PropKind::Bool, "Starts hidden"),
     PropDef::new("group", PropKind::Any, "A header over this column and the ones next to it with the same `group`"),
     PropDef::new("groupable", PropKind::Bool, "Offered in the View menu's Group by"),
+    PropDef::new(
+        "groupLabel",
+        PropKind::Any,
+        "Grouped by this column: what a group's header says, a field (`projectName`) or an expression over `row`, the group's first row (or the API's group row), e.g. `{{ row.name }} · {{ row.code }}`",
+    ),
+    PropDef::new("groupCell", PropKind::Enum(GROUP_CELLS), "`shared`: a group's header row shows this column's value when every row in the group has the same one"),
     PropDef::new("resizable", PropKind::Bool, "With the table's `resizable`, false keeps this column's width"),
     PropDef::new("edit", PropKind::Enum(EDITS), "Its cells can be edited in place; `select` picks from `options` (default: the column's values)"),
     PropDef::new("required", PropKind::Bool, "With `edit`: an empty cell is marked wrong"),
@@ -574,6 +581,8 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("white-space", "nowrap"),
             ]),
         )
+        // No value, no badge (a group's row from an API, say).
+        .nest("& [data-dt-badge]:empty", pairs(&[("display", "none")]))
         .nest("& [data-dt-badge=default]", pairs(&[("background", PRIMARY_FILL), ("color", "var(--color-on-primary)")]))
         .nest("& [data-dt-badge=secondary]", pairs(&[("background", SUBTLE)]))
         .nest("& [data-dt-badge=outline]", pairs(&[("border-color", BORDER)]))
@@ -837,6 +846,9 @@ struct Column<'n> {
     tree: bool,
     group: Option<String>,
     groupable: bool,
+    /// What a group's header says when grouped by this column, as written.
+    group_label: Option<Val>,
+    group_cell: Option<String>,
     resizable: bool,
     /// What an editable cell takes and how it's checked, as cells.js reads it.
     edit: Option<Json>,
@@ -849,6 +861,7 @@ fn column<'n>(
     i: usize,
     get: &dyn Fn(&str) -> Option<Json>,
     label: Option<Val>,
+    group_label: Option<Val>,
     template: Option<&'n Node>,
 ) -> Result<Column<'n>, RenderError> {
     let string = |name: &str| get(name).filter(|v| !v.is_null()).map(|v| expr::stringify(&v));
@@ -878,6 +891,10 @@ fn column<'n>(
     let filter = one_of("filter", FILTERS)?;
     let cell = one_of("cell", CELLS)?;
     let summary = one_of("summary", SUMMARIES)?;
+    let group_cell = one_of("groupCell", GROUP_CELLS)?;
+    if field.is_none() && group_cell.is_some() {
+        return Err(RenderError::new(at, "a column with `groupCell` needs a `field`"));
+    }
     if field.is_none() && (filter.is_some() || summary.is_some() || cell.is_some()) {
         return Err(RenderError::new(at, "a column with `filter`, `summary` or `cell` needs a `field`"));
     }
@@ -938,6 +955,8 @@ fn column<'n>(
         tree: flag("tree", false),
         group: string("group").filter(|g| !g.is_empty()),
         groupable: flag("groupable", false),
+        group_label: group_label.filter(|v| !matches!(v, Val::Lit(Json::Null))),
+        group_cell,
         resizable: flag("resizable", true),
         edit,
         template,
@@ -1147,12 +1166,13 @@ impl Component for DataTable {
         let mut columns = Vec::new();
         for (i, c) in parts.columns.iter().enumerate() {
             let get = |name: &str| cx.prop(c, name);
-            columns.push(column(c, i, &get, c.prop("label").cloned(), (!c.children.is_empty()).then_some(*c))?);
+            columns.push(column(c, i, &get, c.prop("label").cloned(), c.prop("groupLabel").cloned(), (!c.children.is_empty()).then_some(*c))?);
         }
         for (i, c) in server_array(cx, node, "columns")?.into_iter().enumerate() {
             let Json::Object(m) = c else { return Err(RenderError::new(node, "each of `columns` must be an object")) };
             let get = |name: &str| m.get(name).cloned();
-            columns.push(column(node, columns.len() + i, &get, None, None)?);
+            let group_label = m.get("groupLabel").cloned().map(Val::Lit);
+            columns.push(column(node, columns.len() + i, &get, None, group_label, None)?);
         }
         if columns.is_empty() {
             return Err(RenderError::new(node, "a data table needs columns: `ui-data-table-column` children or `columns`"));
@@ -1247,6 +1267,22 @@ impl Component for DataTable {
                 "records": cx.prop_string(node, "records"),
             })),
         };
+        // A group's header text: a field of its first row, or an expression over it as `row`.
+        let mut group_labels = Vec::with_capacity(columns.len());
+        for c in &columns {
+            group_labels.push(match &c.group_label {
+                None => Json::Null,
+                Some(Val::Lit(Json::String(f))) if !irender_core::Template::is_template(f) => {
+                    if f.is_empty() { Json::Null } else { json!({ "field": f }) }
+                }
+                Some(Val::Lit(Json::String(t))) => {
+                    let t = irender_core::Template::parse(t).map_err(|e| RenderError::new(node, format!("`groupLabel`: {e}")))?;
+                    json!({ "expr": cx.item_val_js(&Val::Tpl(t), ROW, ROW_INDEX) })
+                }
+                Some(v @ Val::Tpl(_)) => json!({ "expr": cx.item_val_js(v, ROW, ROW_INDEX) }),
+                Some(_) => return Err(RenderError::new(node, format!("column `{}`: `groupLabel` must be a field or an expression over `row`", c.key))),
+            });
+        }
         let selectable = flag(cx, "selectable", false) || !parts.bulk.is_empty() || deletable;
         let row_key = cx.prop_string(node, "rowKey").unwrap_or_else(|| "id".into());
         let bind = |name: &str| cx.prop_string(node, name);
@@ -1361,10 +1397,11 @@ impl Component for DataTable {
             })),
             "groupRemote": group_remote,
             "selectChildren": flag(cx, "selectChildren", true),
-            "columns": columns.iter().map(|c| json!({
+            "columns": columns.iter().enumerate().map(|(i, c)| json!({
                 "key": c.key, "field": c.field, "sortField": c.sort_field, "label": c.label_text, "sortable": c.sortable, "filter": c.filter,
                 "options": c.options, "format": c.format, "currency": c.currency, "decimals": c.decimals,
                 "summary": c.summary, "hidden": c.hidden, "group": c.group, "groupable": c.groupable, "pin": c.pin, "align": c.align, "edit": c.edit,
+                "groupLabel": group_labels[i], "groupCell": c.group_cell, "cell": c.cell, "tones": c.tones,
             })).collect::<Vec<_>>(),
             "groupBy": node.prop("groupBy").map(|g| dynamic(cx, node, "groupBy", g)).transpose()?,
             "resizable": resizable,

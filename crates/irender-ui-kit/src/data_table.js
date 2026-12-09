@@ -1180,7 +1180,8 @@
       node.querySelector("[data-dt-twisty]").after(label);
     }
     if (label) {
-      const value = blank(r.__value) ? L("(none)") : fmt(byKey.get(groupKeyOf()) ?? {}, r.__value);
+      const gc = byKey.get(groupKeyOf()), named = groupLabelOf(gc, r);
+      const value = named ?? (blank(r.__value) ? L("(none)") : fmt(gc ?? {}, r.__value));
       label.textContent = value;
       const n = Number(r.count);
       let count = label.nextElementSibling?.hasAttribute("data-dt-group-count") ? label.nextElementSibling : null;
@@ -1232,6 +1233,29 @@
 
   // The key of the column the rows are grouped by, if one shows that field.
   const groupKeyOf = () => cols.find((c) => c.field === groupField())?.key;
+  // What a group's header says by the grouping column's `groupLabel`, read off a row of
+  // the group (its first, or the API's group row); null without one, or when it's blank.
+  function groupLabelOf(c, row) {
+    const g = c?.groupLabel;
+    if (!g || !isObj(row)) return null;
+    let v;
+    try {
+      v = g.field != null ? at(joined(row), g.field) : window.__irender.evaluate(g.expr, { ...env(), row: joined(row) });
+    } catch {
+      return null;
+    }
+    return blank(v) ? null : text(v);
+  }
+  // A `groupCell: shared` column's value for a group: the one all its rows have, else none.
+  function sharedValue(c, rowsIn) {
+    let v, k;
+    for (const i of rowsIn) {
+      const x = at(joined(data[i]), c.field), xk = keyOf(blank(x) ? null : x);
+      if (k === undefined) (v = x), (k = xk);
+      else if (xk !== k) return null;
+    }
+    return blank(v) ? null : v;
+  }
 
   // ---- grouped rows: a header row per group, with its count and subtotals
   const folded = new Set();
@@ -1257,11 +1281,13 @@
   function drawGroup(tr, x) {
     const gf = groupField(), c = byKey.get(gf) ?? cols.find((k) => k.field === gf);
     const shownCols = colOrder.map((k) => byKey.get(k)).filter((k) => k && !hidden.has(k.key));
-    let firstSum = shownCols.findIndex((k) => k.summary);
+    let firstSum = shownCols.findIndex((k) => k.summary || k.groupCell);
     if (firstSum < 0) firstSum = shownCols.length;
     const open = !folded.has(x.key);
+    const named = groupLabelOf(c, data[x.rows[0]]);
     const value = blank(x.value) ? L("(none)") : c ? fmtDay(c, x.value) : text(x.value);
-    const sig = JSON.stringify([open, value, x.rows.length, colOrder, [...hidden], firstSum, shownCols.slice(firstSum).map((k) => k.summary ? subtotal(k, x.rows) : "")]);
+    const after = shownCols.slice(firstSum).map((k) => k.summary ? subtotal(k, x.rows) : k.groupCell ? sharedValue(k, x.rows) : null);
+    const sig = JSON.stringify([open, named, value, x.rows.length, colOrder, [...hidden], firstSum, after]);
     if (tr.__sig === sig) return;
     tr.__sig = sig;
     const td = document.createElement("td");
@@ -1271,20 +1297,29 @@
     b.setAttribute("data-dt-fold", "");
     b.setAttribute("aria-expanded", String(open));
     b.innerHTML = CHEVRON;
-    const label = Object.assign(document.createElement("span"), { textContent: `${c?.label || gf}: ${value}` });
+    const label = Object.assign(document.createElement("span"), { textContent: named ?? `${c?.label || gf}: ${value}` });
     const count = Object.assign(document.createElement("span"), { textContent: String(x.rows.length) });
     count.setAttribute("data-dt-group-count", "");
     count.setAttribute("aria-label", L(["{n} row", "{n} rows"], { n: x.rows.length }));
     b.append(label, count);
     td.append(b);
     const cells = [td];
-    for (const k of shownCols.slice(firstSum)) {
+    shownCols.slice(firstSum).forEach((k, n) => {
       const cell = document.createElement("td");
       if (k.align) cell.setAttribute("data-align", k.align);
-      if (k.summary) cell.textContent = subtotal(k, x.rows);
+      if (k.summary) cell.textContent = after[n];
+      else if (after[n] != null) cell.append(sharedCell(k, after[n]));
       cells.push(cell);
-    }
+    });
     tr.replaceChildren(...cells);
+  }
+  // A value in a group's header row, drawn as the column draws it: a badge, or text.
+  function sharedCell(c, v) {
+    const shown = fmt(c, v);
+    if (c.cell !== "badge") return document.createTextNode(shown);
+    const s = Object.assign(document.createElement("span"), { textContent: shown });
+    s.setAttribute("data-dt-badge", c.tones?.[text(v)] ?? "secondary");
+    return s;
   }
   function subtotal(c, rowsIn) {
     if (c.summary === "count") return String(rowsIn.length);

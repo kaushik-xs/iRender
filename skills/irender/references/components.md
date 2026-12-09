@@ -2317,6 +2317,8 @@ ui-data-table-column: A column of the `ui-data-table` it is in. Children, if any
   hidden       bool  Starts hidden
   group        any  A header over this column and the ones next to it with the same `group`
   groupable    bool  Offered in the View menu's Group by
+  groupLabel   any  Grouped by this column: what a group's header says, a field (`projectName`) or an expression over `row`, the group's first row (or the API's group row), e.g. `{{ row.name }} · {{ row.code }}`
+  groupCell    one of: shared  `shared`: a group's header row shows this column's value when every row in the group has the same one
   resizable    bool  With the table's `resizable`, false keeps this column's width
   edit         one of: text, multiline, number, date, select, checkbox  Its cells can be edited in place; `select` picks from `options` (default: the column's values)
   required     bool  With `edit`: an empty cell is marked wrong

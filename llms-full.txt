@@ -2489,6 +2489,8 @@ ui-data-table-column: A column of the `ui-data-table` it is in. Children, if any
   hidden       bool  Starts hidden
   group        any  A header over this column and the ones next to it with the same `group`
   groupable    bool  Offered in the View menu's Group by
+  groupLabel   any  Grouped by this column: what a group's header says, a field (`projectName`) or an expression over `row`, the group's first row (or the API's group row), e.g. `{{ row.name }} · {{ row.code }}`
+  groupCell    one of: shared  `shared`: a group's header row shows this column's value when every row in the group has the same one
   resizable    bool  With the table's `resizable`, false keeps this column's width
   edit         one of: text, multiline, number, date, select, checkbox  Its cells can be edited in place; `select` picks from `options` (default: the column's values)
   required     bool  With `edit`: an empty cell is marked wrong
@@ -3922,6 +3924,8 @@ Text that isn't a value, or is outside `min`, `max` or the disabled days, stays 
 | `tree` | The column that shows nesting, indented with the arrow that opens a row (default: the first column, in a table with nested rows). |
 | `group` | A header over this column and its neighbours with the same `group`. |
 | `groupable` | Offered in the View menu's Group by. |
+| `groupLabel` | Grouped by this column: what a group's header says. A field (`projectName`) or an expression over `row`, the group's first row; see [Grouping](#grouping-column-layout-and-export). |
+| `groupCell` | `shared`: a group's header row shows this column's value when all the group's rows have the same one. |
 | `resizable` | `false` keeps this column's width when the table is `resizable`. |
 | `hideable`, `hidden` | Listed in the View menu (default true), and hidden to start with. |
 | `id` | The column's key when it has no field. |
@@ -3968,7 +3972,17 @@ The [`data-table-07`](https://github.com/kaushik-xs/iRender/blob/main/examples/b
 
 **Grouped rows.** `groupBy: region` (a field; it may read state) puts the rows under a header row per value, in the value's order (descending when the table is sorted by that field descending; rows without a value last, as "(none)"). The header shows the value, how many rows it has, and a subtotal under each column with a `summary`; its button folds and unfolds the group. Within a group the rows keep the table's sort. A `date` or `datetime` column groups by day: the day each time falls on, on the viewer's clock or the table's `timeZone`. Columns with `groupable: true` are offered in the View menu's Group by (with None), which writes `bindGroupBy`. Paging counts the header rows as lines. Grouping doesn't work with `virtual` or nested rows.
 
-**Grouped rows from an API.** With `url`, grouping asks the API for the groups: `GET <url>?groupBy=region&…` (with the sort, search, filters and `params`, and `offset` and `limit` when paging) answers a row per group, `{ region: North, count: 12, net: 1250 }`: the value in the field, a `count`, and subtotals in the columns' own fields. Each shows as a row with its value and count, and opening it (a click, Enter, or Right) loads its rows from `<url>?groupBy=region&group=North&…`, the same query for that group, answering `{ rows }` or a list. Groups start closed; open ones load their rows again when the query changes. Group rows aren't selected, written to `bindView` or exported, and the footer's summaries add up their subtotals.
+**Naming groups, and values in their headers.** The header says "Region: North" unless the grouping column has a `groupLabel`. Then it says that, read off the group's first row: a field (`groupLabel: projectName`) or an expression over `row` (`groupLabel: "{{ row.projectName }} · {{ row.code }}"`). A blank result falls back to the value. This groups rows by an id but names the groups by name. The id's column can be `hidden: true` and still be `groupable`. A column with `groupCell: shared` shows its value in the header row when every row in the group has the same one, drawn as its cells are (a badge stays a badge). When the rows differ, the cell is left empty. The header's label spans the columns up to the first one with a `summary` or a `groupCell`.
+
+```yaml
+columns:
+  - { field: task, label: Task }
+  - { field: projectId, label: Project, hidden: true, groupable: true, groupLabel: "{{ row.project }} · {{ row.code }}" }
+  - { field: owner, label: Owner, groupCell: shared }
+  - { field: status, label: Status, cell: badge, groupCell: shared }
+```
+
+**Grouped rows from an API.** With `url`, grouping asks the API for the groups: `GET <url>?groupBy=region&…` (with the sort, search, filters and `params`, and `offset` and `limit` when paging) answers a row per group, `{ region: North, count: 12, net: 1250 }`: the value in the field, a `count`, and subtotals in the columns' own fields. Each shows as a row with its value and count, or with the grouping column's `groupLabel` read off the group row (so the API sends the fields it uses: `{ projectId: 7, projectName: Export, count: 18 }`). The group row's other fields show in their columns; a badge with no value isn't drawn. Opening a group (a click, Enter, or Right) loads its rows from `<url>?groupBy=region&group=North&…`, the same query for that group, answering `{ rows }` or a list. Groups start closed; open ones load their rows again when the query changes. Group rows aren't selected, written to `bindView` or exported, and the footer's summaries add up their subtotals.
 
 A group's rows come a batch at a time, `pageSize` rows each (with `offset` and `limit`): the first when it's opened, and the next from a "Load 20 more of 812" row after them, clicked or with Enter, until all have loaded. How many the group has comes from the answer's `total`, else the group's `count`; without either, the row shows until a batch comes back short. A batch that fails can be tried again from the same row. Loaded rows stay while the group is closed and opened again, and go when the query changes. With `paging: none` a group's rows come in one request.
 
