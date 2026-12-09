@@ -2147,6 +2147,30 @@ fn notifications_bell_and_panel() {
     assert!(err.contains("`tab` must be `unread` or `all`"), "{err}");
 }
 
+/// The server's `count` over the items', its cap, the items' own field names, Load older,
+/// and the mistakes in `fields` and `countCap`.
+#[test]
+fn notifications_count_fields_and_more() {
+    let items = json!([{ "id": 1, "title": "A", "state": { "seen": true } }, { "id": 2, "title": "B" }]);
+    let body = plain(&render(json!({ "type": "ui-notifications", "props": { "items": items, "count": 140, "countCap": 99, "fields": { "read": "state.seen" } } })));
+    assert!(body.contains(r#"aria-label="Notifications, 99+ unread""#), "{body}");
+    assert!(body.contains(r#"<span data-nt-count aria-hidden="true">99+</span>"#) && body.contains("Unread (99+)"), "{body}");
+    assert!(body.contains(r#"<div data-nt-more hidden><button type="button">Load older</button></div>"#), "{body}");
+    // Without `count`, the items' own `read` field (a path) is read.
+    let body = plain(&render(json!({ "type": "ui-notifications", "props": { "items": items, "fields": { "read": "state.seen" } } })));
+    assert!(body.contains(r#"<span data-nt-count aria-hidden="true">1</span>"#), "{body}");
+    // A count of 0 with unread items loaded leaves Mark all as read on.
+    let body = plain(&render(json!({ "type": "ui-notifications", "props": { "items": items, "count": 0 } })));
+    assert!(body.contains(r#"<span data-nt-count aria-hidden="true" hidden>0</span>"#) && !body.contains("data-nt-mark-all disabled"), "{body}");
+    let err = |props: Json| render_with(json!({ "type": "ui-notifications", "props": props }), json!({}), json!({})).unwrap_err().to_string();
+    let e = err(json!({ "items": [], "fields": { "link": "url" } }));
+    assert!(e.contains("`fields` has no `link`"), "{e}");
+    let e = err(json!({ "items": [], "fields": { "href": "" } }));
+    assert!(e.contains("`fields.href` must be a field name or a path"), "{e}");
+    let e = err(json!({ "items": [], "countCap": 0 }));
+    assert!(e.contains("`countCap` must be a whole number above 0"), "{e}");
+}
+
 #[test]
 fn rail_layout_structure_and_mistakes() {
     let root = |children: Json| json!({ "type": "ui-rail-layout", "props": { "bind": "s", "bindOpen": "o", "items": [

@@ -1,10 +1,13 @@
 // irender-ui-kit: the `ui-notifications` behaviour. Draws the notifications from `items`
-// ({ id, title, body, who, when, read, archived, tone }), in the Unread or All tab; a
-// click opens one (`bindItem`, `open`) and marks it read; each has a read toggle and an
-// archive button; "Mark all as read" does them all. Changes go to `bindItems`, with
-// `read` and `archive` events. The bell's count follows.
+// ({ id, title, body, who, when, read, archived, tone, href, format }, or the API's own
+// names through `fields`), in the Unread or All tab; a click opens one (`bindItem`, `open`),
+// marks it read and follows its `href`; each has a read toggle and an archive button;
+// "Mark all as read" does them all; "Load older" asks the page for more (`more`). Changes
+// go to `bindItems` and fire events that `on` actions read as `$event`: `read`, `unread`,
+// `read-all`, `archive`, `open`, `seen` (the panel opened), `tab` and `more`. The bell's
+// count follows the items, or the server's `count`.
 (window.__irenderBehaviors ||= {})["ui-notifications"] = (el, api) => {
-  const cfg = api.config;
+  const cfg = api.config, K = window.__irenderKit;
   const $ = (s, from = el) => from.querySelector(s);
   const $$ = (s, from = el) => [...from.querySelectorAll(s)];
   const list = $("[data-nt-list]");
@@ -12,62 +15,118 @@
   // Interface text in the document's words (its `labels`), by the English.
   const L = (text, vars) => window.__irender.label(text, vars);
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-  const resolve = (v) => (isObj(v) && "$irender" in v && Object.keys(v).length === 1 ? window.__irender.evaluate(v.$irender, api.state) : v);
-  const items = () => (Array.isArray(resolve(cfg.items)) ? resolve(cfg.items) : []);
-  const key = (n, i) => String(n.id ?? i);
+  const lang = document.documentElement.lang || undefined;
+  // The item's fields by the component's names: the API's own through `fields`, which may
+  // be paths (`state.read`).
+  const F = { id: "id", title: "title", body: "body", who: "who", when: "when", read: "read", archived: "archived", tone: "tone", href: "href", format: "format", ...(isObj(cfg.fields) ? cfg.fields : {}) };
+  const path = (k) => String(F[k]).split(".");
+  const get = (n, k) => path(k).reduce((v, s) => (isObj(v) ? v[s] : undefined), n);
+  const put = (n, k, value) => {
+    const p = path(k);
+    const at = (v, i) => (i === p.length ? value : { ...(isObj(v) ? v : {}), [p[i]]: at(isObj(v) ? v[p[i]] : undefined, i + 1) });
+    return at(n, 0);
+  };
+  const raw = () => (Array.isArray(K.value(api, cfg.items)) ? K.value(api, cfg.items) : []);
+  const key = (n, i) => String(get(n, "id") ?? i);
+  const read = (n) => !!get(n, "read"), archived = (n) => !!get(n, "archived");
+  // Each id once (the first), so pages fetched with some overlap don't repeat.
+  const items = () => {
+    const seen = new Set();
+    return raw().map((n, i) => [n, i]).filter(([n, i]) => isObj(n) && !seen.has(key(n, i)) && seen.add(key(n, i)));
+  };
   const say = (text) => {
     live.textContent = "";
     setTimeout(() => (live.textContent = text), 30);
   };
+  const cap = Number.isFinite(Number(cfg.countCap)) && Number(cfg.countCap) > 0 ? Math.floor(Number(cfg.countCap)) : 99;
+  const shown = (n) => (n > cap ? `${cap}+` : String(n));
   let tab = cfg.tab ?? "unread";
-  const initialsOf = (name) => String(name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-  const who = (n) => (n.who == null || n.who === "" ? null : isObj(n.who) ? n.who : { name: String(n.who) });
+  if (Number(cfg.lines) > 0) el.style.setProperty("--nt-lines", String(Math.floor(Number(cfg.lines))));
+  const who = (n) => {
+    const w = get(n, "who");
+    return w == null || w === "" ? null : isObj(w) ? w : { name: String(w) };
+  };
   const make = (tag, attrs = {}, text) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? "" : v);
     if (text !== undefined) e.textContent = text;
     return e;
   };
+  // The body as plain text: HTML read by an inert parser (nothing loads or runs) and
+  // markdown with its marks taken out. Never put in the page as markup.
+  function plain(body, format) {
+    const s = String(body ?? "");
+    if (format === "html") {
+      const body = new DOMParser().parseFromString(s, "text/html").body;
+      for (const x of body.querySelectorAll("script, style, template, noscript")) x.remove();
+      return (body.textContent ?? "").replace(/\s+/g, " ").trim();
+    }
+    if (format === "markdown") {
+      return s
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
+        .replace(/(\*\*|__|~~|`+)/g, "")
+        .replace(/(^|[\s(])[*_](?=\S)/g, "$1")
+        .replace(/(\S)[*_](?=$|[\s).,;:!?])/gm, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+    return s;
+  }
+  const time = (v) => {
+    if (v == null || v === "") return null;
+    const t = typeof v === "number" ? v : Date.parse(v);
+    if (!cfg.relative || !Number.isFinite(t)) return make("time", {}, String(v));
+    return make("time", { datetime: new Date(t).toISOString(), title: new Intl.DateTimeFormat(lang, { dateStyle: "full", timeStyle: "short" }).format(t) }, K.ago(t, lang));
+  };
   const svg = {
     archive: '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v6.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6M6.5 9h3"/></svg>',
   };
 
+  // Unread: the server's `count` when there is one, else the items'.
+  function unreadNow(all) {
+    const count = K.value(api, cfg.count);
+    const n = count === null || count === undefined || count === "" || !Number.isFinite(Number(count)) ? null : Math.max(0, Math.floor(Number(count)));
+    return n ?? all.filter(([n]) => !read(n) && !archived(n)).length;
+  }
+
   function draw() {
-    const all = items(), shown = all.map((n, i) => [n, i]).filter(([n]) => !n.archived && (tab === "all" || !n.read));
-    const unread = all.filter((n) => !n.read && !n.archived).length;
+    const all = items(), rows = all.filter(([n]) => !archived(n) && (tab === "all" || !read(n)));
+    const unread = unreadNow(all), loadedUnread = all.some(([n]) => !read(n) && !archived(n));
     // The bell and the header follow the count.
     const count = $("[data-nt-count]");
     if (count) {
       count.hidden = !unread;
-      count.textContent = unread > 99 ? "99+" : unread;
+      count.textContent = shown(unread);
     }
     const bell = $("[data-nt-bell]");
-    if (bell) bell.setAttribute("aria-label", unread ? L("{label}, {n} unread", { label: cfg.label ?? L("Notifications"), n: unread }) : cfg.label ?? L("Notifications"));
-    $("[data-nt-mark-all]").disabled = !unread;
+    if (bell) bell.setAttribute("aria-label", unread ? L("{label}, {n} unread", { label: cfg.label ?? L("Notifications"), n: shown(unread) }) : cfg.label ?? L("Notifications"));
+    $("[data-nt-mark-all]").disabled = !unread && !loadedUnread;
     for (const b of $$("[data-nt-tab]")) {
       b.setAttribute("aria-pressed", b.getAttribute("data-nt-tab") === tab ? "true" : "false");
-      if (b.getAttribute("data-nt-tab") === "unread") b.textContent = unread ? L("Unread ({n})", { n: unread }) : L("Unread");
+      if (b.getAttribute("data-nt-tab") === "unread") b.textContent = unread ? L("Unread ({n})", { n: shown(unread) }) : L("Unread");
     }
     const focused = document.activeElement?.closest?.("[data-nt-item]")?.getAttribute("data-nt-item");
     list.replaceChildren(
-      ...shown.map(([n, i]) => {
-        const id = key(n, i), w = who(n);
-        const li = make("li", { "data-nt-item": id, "data-unread": !n.read, "data-tone": n.tone ?? null });
-        const open = make("button", { type: "button", "data-nt-open": "", "aria-label": [n.read ? null : L("Unread"), n.title, n.body, n.when].filter(Boolean).join(". ") });
+      ...rows.map(([n, i]) => {
+        const id = key(n, i), w = who(n), title = String(get(n, "title") ?? ""), body = plain(get(n, "body"), get(n, "format")), when = time(get(n, "when"));
+        const li = make("li", { "data-nt-item": id, "data-unread": !read(n), "data-tone": get(n, "tone") ?? null });
+        const open = make("button", { type: "button", "data-nt-open": "", "data-href": get(n, "href") ? "" : null, "aria-label": [read(n) ? null : L("Unread"), title, body, when?.textContent].filter(Boolean).join(". ") });
         const mark = make("span", { "data-nt-mark": "", "aria-hidden": "true" });
         if (w?.avatar) mark.append(make("img", { src: w.avatar, alt: "" }));
-        else if (w) mark.textContent = w.initials || initialsOf(w.name);
+        else if (w) mark.textContent = w.initials || K.initials(w.name);
         else mark.setAttribute("data-dot", "");
         const text = make("span", { "data-nt-text": "" });
-        text.append(make("span", { "data-nt-title": "" }, String(n.title ?? "")));
-        if (n.body) text.append(make("span", { "data-nt-body": "" }, String(n.body)));
-        if (n.when) text.append(make("time", {}, String(n.when)));
+        text.append(make("span", { "data-nt-title": "" }, title));
+        if (body) text.append(make("span", { "data-nt-body": "" }, body));
+        if (when) text.append(when);
         open.append(mark, text);
         li.append(open);
         const actions = make("span", { "data-nt-actions": "" });
-        const toggle = make("button", { type: "button", "data-nt-toggle": "", "aria-label": n.read ? L("Mark {name} as unread", { name: n.title }) : L("Mark {name} as read", { name: n.title }), title: n.read ? L("Mark as unread") : L("Mark as read") });
+        const toggle = make("button", { type: "button", "data-nt-toggle": "", "aria-label": read(n) ? L("Mark {name} as unread", { name: title }) : L("Mark {name} as read", { name: title }), title: read(n) ? L("Mark as unread") : L("Mark as read") });
         toggle.append(make("span", { "aria-hidden": "true" }));
-        const arch = make("button", { type: "button", "data-nt-archive": "", "aria-label": L("Archive {name}", { name: n.title }), title: L("Archive") });
+        const arch = make("button", { type: "button", "data-nt-archive": "", "aria-label": L("Archive {name}", { name: title }), title: L("Archive") });
         arch.innerHTML = svg.archive;
         actions.append(toggle, arch);
         li.append(actions);
@@ -75,62 +134,113 @@
       }),
     );
     const empty = $("[data-nt-empty]");
-    empty.hidden = !!shown.length;
-    empty.textContent = tab === "unread" && all.some((n) => !n.archived) ? (cfg.caughtUp ?? L("You're all caught up.")) : (cfg.emptyText ?? L("No notifications."));
+    empty.hidden = !!rows.length;
+    empty.textContent = tab === "unread" && all.some(([n]) => !archived(n)) ? (cfg.caughtUp ?? L("You're all caught up.")) : (cfg.emptyText ?? L("No notifications."));
+    // Load older: while the server has more; Loading… while the page fetches them.
+    const more = $("[data-nt-more]");
+    if (more) {
+      const has = !!K.value(api, cfg.hasMore), busy = has && !!K.value(api, cfg.loading), b = $("button", more);
+      more.hidden = !has;
+      b.textContent = busy ? L("Loading…") : L("Load older");
+      b.disabled = busy;
+      b.setAttribute("aria-busy", String(busy));
+    }
     if (focused) ($(`[data-nt-item="${CSS.escape(focused)}"] [data-nt-open]`) ?? $("[data-nt-open]"))?.focus();
   }
 
-  // Rewrites `bindItems` with `change` applied to the items `ids` (all when null).
+  // Writes `bindItems` with `change` made to the items `ids`; what each event says:
+  // the items as changed, the first one's place, and the items before (for an `on_error`
+  // to put back).
   function update(ids, change) {
-    const all = items();
-    const next = all.map((n, i) => (ids === null || ids.includes(key(n, i)) ? { ...n, ...change } : n));
+    const before = raw();
+    const next = before.map((n, i) => (isObj(n) && ids.includes(key(n, i)) ? Object.entries(change).reduce((m, [k, v]) => put(m, k, v), n) : n));
     if (cfg.bindItems) api.set(cfg.bindItems, next);
-    return all.filter((n, i) => ids === null || ids.includes(key(n, i)));
+    const index = before.findIndex((n, i) => isObj(n) && ids.includes(key(n, i)));
+    // Each id once, though every copy in state changed.
+    const once = new Set();
+    return { items: next.filter((n, i) => isObj(n) && ids.includes(key(n, i)) && !once.has(key(n, i)) && once.add(key(n, i))), index, before };
   }
-  const find = (id) => items().find((n, i) => key(n, i) === id);
+  const find = (id) => items().find(([n, i]) => key(n, i) === id);
 
+  // A link: this site's in this tab, once what the click changed has been sent (at most
+  // 3 s); another site's in a new tab. Only http(s) and paths (and files, from a page
+  // opened as a file).
+  function follow(href, sent, newTab) {
+    let url;
+    try {
+      url = new URL(String(href), location.href);
+    } catch {
+      return;
+    }
+    const web = url.protocol === "http:" || url.protocol === "https:", file = url.protocol === "file:" && location.protocol === "file:";
+    if (!web && !file) return;
+    const here = file || url.origin === location.origin;
+    if (newTab || !here) return void window.open(url.href, "_blank", "noopener,noreferrer");
+    Promise.race([sent, new Promise((r) => setTimeout(r, 3000))]).then(() => location.assign(url.href));
+  }
+
+  let before = 0;
   el.addEventListener("click", (e) => {
     const t = e.target;
     const tabBtn = t.closest("[data-nt-tab]");
     if (tabBtn) {
+      const was = tab;
       tab = tabBtn.getAttribute("data-nt-tab");
       draw();
+      if (tab !== was) api.emit("tab", { tab });
       return;
     }
     if (t.closest("[data-nt-mark-all]")) {
-      // The unread ones still shown; archived ones are left as they were.
-      const ids = items().map((n, i) => [n, key(n, i)]).filter(([n]) => !n.read && !n.archived).map(([, id]) => id);
-      const changed = update(ids, { read: true });
-      if (changed.length) api.emit("read", { items: changed, read: true });
+      // The unread ones; archived ones are left as they were.
+      const ids = items().filter(([n]) => !read(n) && !archived(n)).map(([n, i]) => key(n, i));
+      const { items: changed, before } = update(ids, { read: true });
+      api.emit("read-all", { items: changed, before });
       say(L("All marked as read"));
+      return;
+    }
+    const moreBtn = t.closest("[data-nt-more] button");
+    if (moreBtn) {
+      // The page adds them; focus goes to the first new one when they come.
+      const all = items();
+      before = $$("[data-nt-item]").length;
+      api.emit("more", { count: all.length, last: all.at(-1)?.[0] ?? null });
       return;
     }
     const li = t.closest("[data-nt-item]");
     if (!li) return;
-    const id = li.getAttribute("data-nt-item"), n = find(id);
-    if (!n) return;
+    const id = li.getAttribute("data-nt-item"), found = find(id);
+    if (!found) return;
+    const [n] = found;
     // Focus moves to the next item when this one leaves the list.
     const next = () => {
       const rows = $$("[data-nt-item]").map((x) => x.getAttribute("data-nt-item")), at = rows.indexOf(id);
       return rows[at + 1] ?? rows[at - 1] ?? null;
     };
     if (t.closest("[data-nt-toggle]")) {
-      const after = next();
-      update([id], { read: !n.read });
-      api.emit("read", { items: [n], read: !n.read });
-      say(n.read ? L("Marked as unread") : L("Marked as read"));
+      const after = next(), now = !read(n);
+      const { items: changed, index, before } = update([id], { read: now });
+      api.emit(now ? "read" : "unread", { item: changed[0], items: changed, index, read: now, before });
+      say(now ? L("Marked as read") : L("Marked as unread"));
       queueMicrotask(() => ($(`[data-nt-item="${CSS.escape(id)}"] [data-nt-toggle]`) ?? (after && $(`[data-nt-item="${CSS.escape(after)}"] [data-nt-open]`)) ?? $("[data-nt-mark-all]"))?.focus());
     } else if (t.closest("[data-nt-archive]")) {
       const after = next();
-      update([id], { archived: true });
-      api.emit("archive", { item: n });
-      say(L("{name} archived", { name: n.title }));
+      const { items: changed, index, before } = update([id], { archived: true });
+      api.emit("archive", { item: changed[0], items: changed, index, before });
+      say(L("{name} archived", { name: get(n, "title") }));
       queueMicrotask(() => ((after && $(`[data-nt-item="${CSS.escape(after)}"] [data-nt-open]`)) ?? $("[data-nt-mark-all]"))?.focus());
     } else if (t.closest("[data-nt-open]")) {
-      if (!n.read) update([id], { read: true });
-      if (cfg.bindItem) api.set(cfg.bindItem, { ...n, read: true });
-      api.emit("open", { item: n });
+      // Opening one marks it read (`read`, sent like the toggle's), then `open`.
+      let item = n, sent = [];
+      if (!read(n)) {
+        const { items: changed, index, before } = update([id], { read: true });
+        item = changed[0];
+        sent.push(api.emit("read", { item, items: changed, index, read: true, before }));
+      }
+      const href = get(n, "href") || null;
+      if (cfg.bindItem) api.set(cfg.bindItem, item);
+      sent.push(api.emit("open", { item, index: raw().findIndex((x, i) => isObj(x) && key(x, i) === id), href }));
       if (cfg.closeOnOpen !== false) $("[data-nt-panel][popover]")?.hidePopover?.();
+      if (href) follow(href, Promise.all(sent), e.metaKey || e.ctrlKey);
     }
   });
   // Up and Down move between notifications; Home and End to the ends.
@@ -142,23 +252,40 @@
     e.preventDefault();
     rows[to].focus();
   });
-  // Opening the panel: focus goes to the first notification, or Mark all as read.
+  // Opening the panel: `seen`, and focus goes to the first notification, or Mark all as read.
   const panel = $("[data-nt-panel][popover]");
   panel?.addEventListener("toggle", (e) => {
     if (e.newState === "open") {
       draw();
       ($("[data-nt-open]") ?? $("[data-nt-tab][aria-pressed=true]"))?.focus();
+      api.emit("seen", { unread: unreadNow(items()) });
     }
   });
+  // Times ago keep up, a minute at a time: the times only, in place, so focus and what a
+  // screen reader is on stay put.
+  if (cfg.relative) {
+    const timer = setInterval(() => {
+      if (!el.isConnected) return clearInterval(timer);
+      for (const t of $$("[data-nt-text] time[datetime]")) t.textContent = K.ago(Date.parse(t.getAttribute("datetime")), lang);
+    }, 60000);
+  }
 
   let last = null;
   draw();
   return {
     update() {
-      const now = resolve(cfg.items);
-      if (now === last) return;
+      // Drawn again only when what it shows changed.
+      const now = [cfg.items, cfg.count, cfg.hasMore, cfg.loading].map((v) => K.value(api, v));
+      if (last && now.every((v, i) => v === last[i])) return;
       last = now;
       draw();
+      // After Load older: focus to the first new one.
+      const rows = $$("[data-nt-item]");
+      if (before && rows.length > before) {
+        const first = rows[before];
+        before = 0;
+        first.querySelector("[data-nt-open]")?.focus();
+      }
     },
   };
 };

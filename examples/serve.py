@@ -75,6 +75,14 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
   api/upload-sign  POST { name, size, type }: where to PUT the file, as storage would sign it:
                 { url: api/storage/<id>?sig=…, id, fileUrl }. PUT there, with the signature.
   api/upload-done  POST { url, name, … }: a tus upload recorded, answered { id, url }.
+  api/inbox     JSON: an in-app inbox (block inbox-01), shaped as message-flow's client API:
+                `?cursor=&limit=20&unread_only=true` answers { items, next_cursor,
+                unread_count }, newest first, items as { id, title, body, body_format
+                (text, html or markdown), action_url, icon_url, category, data, seen, read,
+                created_at }. POST api/inbox/<id>/read, /unread and /archive answer
+                { message, unread_count }; POST api/inbox/read-all ({ category }) answers
+                { updated, unread_count }, api/inbox/seen { updated }. Kept for this run;
+                the count stops at 100. `?fail=archive` makes archiving fail (500).
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
 """
 
@@ -138,6 +146,61 @@ TUS = {}
 MAX_TUS = 200 * 1024 * 1024
 # Signed storage addresses: id -> (signature, name, type).
 SIGNED = {}
+
+
+def make_inbox(n=46):
+    """The inbox of block inbox-01, newest first; dates spread over the last weeks."""
+    rng = random.Random(7)
+    now = time.time()
+    kinds = [
+        ("billing", "Invoice {n} was paid", "<p>Payment of <b>{amount}</b> received by card.</p>", "html", "#invoices/{n}"),
+        ("mentions", "Asha mentioned you", "**Asha** mentioned you in [the Q{q} plan](#plans/{q}): _can you check the numbers?_", "markdown", "#plans/{q}"),
+        ("system", "Export ready", "Your export of {count} records is ready to download.", "text", "https://example.com/exports/{n}"),
+        ("security", "New sign-in", "A new sign-in from {place}. If this wasn't you, change your password.", "text", "#security"),
+        ("tasks", "Task assigned to you", "Review the onboarding checklist by {day}.", "text", "#tasks/{n}"),
+    ]
+    places = ["Chrome on macOS", "Safari on iPhone", "Firefox on Windows"]
+    days = ["Monday", "Tuesday", "Friday"]
+    items = []
+    t = now - 4 * 60
+    for i in range(n):
+        category, title, body, fmt, url = kinds[i % len(kinds)]
+        v = {"n": 1040 - i, "q": 1 + i % 4, "amount": f"${rng.randint(120, 4800):,}", "count": rng.randint(200, 9000), "place": places[i % 3], "day": days[i % 3]}
+        read = i >= 5 and rng.random() < 0.7
+        items.append({
+            "id": f"msg-{1000 - i}", "title": title.format(**v), "body": body.format(**v), "body_format": fmt,
+            "action_url": url.format(**v), "icon_url": None, "category": category, "data": {},
+            "seen": read, "read": read, "archived": False,
+            "created_at": datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z"),
+        })
+        t -= rng.randint(20 * 60, 14 * 3600)
+    return items
+
+
+INBOX = make_inbox()
+
+
+def inbox_unread():
+    return min(100, sum(1 for m in INBOX if not m["read"] and not m["archived"]))
+
+
+def inbox_view(m):
+    return {k: v for k, v in m.items() if k != "archived"}
+
+
+def inbox_feed(query):
+    """A page of the inbox after `cursor` (the last id of the page before)."""
+    limit = max(1, min(100, int(query.get("limit") or 20)))
+    rows = [m for m in INBOX if not m["archived"] and (query.get("unread_only") != "true" or not m["read"])]
+    if query.get("category"):
+        rows = [m for m in rows if m["category"] == query["category"]]
+    start = 0
+    if query.get("cursor"):
+        ids = [m["id"] for m in rows]
+        start = ids.index(query["cursor"]) + 1 if query["cursor"] in ids else len(rows)
+    page = rows[start:start + limit]
+    more = start + limit < len(rows)
+    return {"items": [inbox_view(m) for m in page], "next_cursor": page[-1]["id"] if more and page else None, "unread_count": inbox_unread()}
 
 
 def make_shipments(n=5000):
@@ -584,6 +647,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.patient_changes()
         if path.endswith("/api/live/stream"):
             return self.stream()
+        if path.endswith("/api/inbox"):
+            from urllib.parse import parse_qsl
+            return self.send_json(inbox_feed(dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))))
         if path.endswith("/api/budget"):
             from urllib.parse import parse_qsl
             query = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
@@ -660,6 +726,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path.endswith("/api/chat"):
             return self.chat()
+        if "/api/inbox/" in path:
+            return self.inbox(path)
         if path.endswith("/api/render"):
             return self.render()
         if path.endswith("/api/upload"):
@@ -974,6 +1042,33 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(b"data: [DONE]\n\n")
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def inbox(self, path):
+        """The inbox's changes, as message-flow answers them (block inbox-01)."""
+        length = int(self.headers.get("Content-Length") or 0)
+        sent = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        action = path.rsplit("/", 1)[-1]
+        if action == "seen":
+            fresh = [m for m in INBOX if not m["seen"]]
+            for m in fresh:
+                m["seen"] = True
+            return self.send_json({"updated": len(fresh)})
+        if action == "read-all":
+            fresh = [m for m in INBOX if not m["read"] and not m["archived"] and (not sent.get("category") or m["category"] == sent["category"])]
+            for m in fresh:
+                m["read"] = m["seen"] = True
+            return self.send_json({"updated": len(fresh), "unread_count": inbox_unread()})
+        m = next((x for x in INBOX if x["id"] == path.split("/")[-2]), None)
+        if not m or action not in ("read", "unread", "archive"):
+            return self.send_json({"error": "not found"}, 404)
+        if action == "archive" and "fail=archive" in self.path:
+            return self.send_json({"error": "archiving is switched off"}, 500)
+        if action == "archive":
+            m["archived"] = True
+        else:
+            m["read"] = action == "read"
+            m["seen"] = m["seen"] or m["read"]
+        return self.send_json({"message": inbox_view(m), "unread_count": inbox_unread()})
 
     def send_json(self, value, status=200):
         body = json.dumps(value).encode()

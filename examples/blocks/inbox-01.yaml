@@ -1,0 +1,120 @@
+# Block: an in-app inbox against a notification service's API (examples/serve.py's
+# api/inbox, shaped as message-flow's client API). The bell and the page share the
+# items; their events bubble up to one set of `on` actions, which send each change to
+# the API with `$event` (what changed) and keep the count it answers. Archiving can be
+# made to fail, and `on_error` puts the item back. Load older pages by cursor.
+#
+#   python3 examples/serve.py   # then open /blocks/inbox-01.html
+version: 1
+state:
+  inbox: []
+  unread: null
+  cursor: null
+  busy: false
+  opened: null
+  failArchive: false
+  notice: ""
+root:
+  type: element
+  style: { min-height: 100vh, background: var(--color-surface) }
+  on:
+    # The first page, when the page starts.
+    mount:
+      action: submit
+      method: GET
+      endpoint: api/inbox
+      body: { limit: 15 }
+      on_success:
+        - { action: set_state, key: inbox, value: "{{ response.data.items }}" }
+        - { action: set_state, key: cursor, value: "{{ response.data.next_cursor }}" }
+        - { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
+    # Each change, as the API wants it; the answer's count is the badge's.
+    read:
+      action: submit
+      endpoint: "api/inbox/{{ $event.item.id }}/read"
+      on_success: { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
+      on_error: { action: set_state, key: inbox, value: "{{ $event.before }}" }
+    unread:
+      action: submit
+      endpoint: "api/inbox/{{ $event.item.id }}/unread"
+      on_success: { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
+      on_error: { action: set_state, key: inbox, value: "{{ $event.before }}" }
+    read-all:
+      action: submit
+      endpoint: api/inbox/read-all
+      on_success: { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
+      on_error: { action: set_state, key: inbox, value: "{{ $event.before }}" }
+    archive:
+      action: submit
+      endpoint: "api/inbox/{{ $event.item.id }}/archive{{ failArchive ? '?fail=archive' : '' }}"
+      on_success:
+        - { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
+        - { action: set_state, key: notice, value: "" }
+      on_error:
+        - { action: set_state, key: inbox, value: "{{ $event.before }}" }
+        - { action: set_state, key: notice, value: "Couldn't archive “{{ $event.item.title }}”: {{ response.data.error }}. It's back in the list." }
+    seen: { action: submit, endpoint: api/inbox/seen }
+    open: { action: set_state, key: opened, value: "{{ $event.item }}" }
+    # Older ones, after the last cursor; an id already here is shown once.
+    more:
+      - { action: set_state, key: busy, value: true }
+      - action: submit
+        method: GET
+        endpoint: api/inbox
+        body: { cursor: "{{ cursor }}", limit: 15 }
+        on_success:
+          - { action: set_state, key: inbox, value: "{{ flat([inbox, response.data.items]) }}" }
+          - { action: set_state, key: cursor, value: "{{ response.data.next_cursor }}" }
+      - { action: set_state, key: busy, value: false }
+  children:
+    - type: element
+      props: { tag: header }
+      style: { display: flex, align-items: center, gap: 12, padding: 12px 24px, border-bottom: 1px solid var(--color-border) }
+      children:
+        - { type: text, props: { value: Acme }, style: { font-weight: 700, margin-right: auto } }
+        - type: ui-notifications
+          props:
+            items: "{{ inbox }}"
+            bindItems: inbox
+            count: "{{ unread }}"
+            hasMore: "{{ cursor != null }}"
+            loading: "{{ busy }}"
+            relative: true
+            fields: { href: action_url, when: created_at, format: body_format }
+            allHref: "#all"
+    - type: element
+      props: { tag: main }
+      style: { display: flex, flex-direction: column, gap: 16, max-width: 640px, margin: 0 auto, padding: 32px 24px }
+      children:
+        - { type: ui-heading, props: { level: 2, text: Notifications } }
+        - type: ui-text
+          props: { variant: muted, text: "{{ unread == null ? 'Loading…' : unread == 0 ? 'You are all caught up.' : unread + ' unread' }}" }
+        - type: element
+          style: { display: flex, align-items: center, gap: 8 }
+          children:
+            - { type: ui-switch, props: { bind: failArchive, label: "Make archiving fail (the item comes back)" } }
+        - type: if
+          props: { when: "{{ notice != '' }}" }
+          children: [ { type: ui-alert, props: { variant: destructive, title: Not archived, description: "{{ notice }}" } } ]
+        - type: element
+          attrs: { id: all }
+          children:
+            - type: ui-notifications
+              props:
+                items: "{{ inbox }}"
+                bindItems: inbox
+                inline: true
+                tab: all
+                count: "{{ unread }}"
+                hasMore: "{{ cursor != null }}"
+                loading: "{{ busy }}"
+                relative: true
+                lines: 3
+                fields: { href: action_url, when: created_at, format: body_format }
+        - type: if
+          props: { when: "{{ opened != null }}" }
+          children:
+            - type: ui-card
+              children:
+                - { type: ui-text, props: { variant: muted, text: Last opened }, style: { font-size: 13px } }
+                - { type: text, props: { value: "{{ opened.title }} → {{ opened.action_url }}" } }

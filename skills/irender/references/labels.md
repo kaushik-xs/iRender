@@ -1681,9 +1681,11 @@ root: …
 "Archive": "Archive"
 "You're all caught up.": "You're all caught up."
 "No notifications.": "No notifications."
+"Loading…": "Loading…"
+"Load older": "Load older"
 "All marked as read": "All marked as read"
-"Marked as unread": "Marked as unread"
 "Marked as read": "Marked as read"
+"Marked as unread": "Marked as unread"
 "{name} archived": "{name} archived"
 ```
 
@@ -1697,6 +1699,7 @@ root: …
 "Unread ({n})": "Unread ({n})"
 "Unread": "Unread"
 "All": "All"
+"Load older": "Load older"
 "See all notifications": "See all notifications"
 ```
 

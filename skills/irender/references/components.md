@@ -1670,8 +1670,15 @@ ui-number-input: A number or an amount, grouped as it's typed (`1,25,000`), with
   id           any  The input's id (default: derived from the document)
   parts: input
   children: no
-ui-notifications: A bell with an unread count that opens a panel of notifications, with Unread and All, mark read or unread, archive and Mark all as read. Changes go to `bindItems`; a click opens one into `bindItem`.
-  items        any (required)  The notifications, newest first: `{ id, title, body, who, when, read, archived, tone }`, with `who` a name or `{ name, initials, avatar }`
+ui-notifications: A bell with an unread count that opens a panel of notifications, with Unread and All, mark read or unread, archive Mark all as read and Load older. Changes go to `bindItems` and fire events for `on` actions (`$event`): `read`, `unread`, `read-all`, `archive`, `open`, `seen`, `tab`, `more`. A click opens one into `bindItem` and follows its `href`.
+  items        any (required)  The notifications, newest first: `{ id, title, body, who, when, read, archived, tone, href, format }`, with `who` a name or `{ name, initials, avatar }`, `href` where a click goes, `format` the body's (`text`, `html` or `markdown`, shown as plain text). Each `id` is shown once
+  fields       any  The items' own field names (or paths) for those above, e.g. `{ href: action_url, when: created_at, format: body_format }`
+  count        any  How many are unread, from the server (the items loaded may be only some); default: the unread items
+  countCap     any  Above this the count shows as e.g. `99+` (default 99)
+  hasMore      any  The server has older ones: a Load older button fires `more` (`{ count, last }`) for the page to add them
+  loading      any  Older ones are being fetched: Load older shows Loading…
+  relative     bool  `when` is a date, shown as how long ago (`5 minutes ago`) and kept up
+  lines        any  Lines of the body shown (default 2)
   bindItems    statekey  State key the items are in: read and archived are written back to it
   bindItem     statekey  State key that gets the notification clicked
   inline       bool  The panel in the page, with no bell (for a notifications page)

@@ -1,7 +1,9 @@
 //! `ui-notifications`: a bell with an unread count that opens a panel of notifications
 //! (or the panel on its own, `inline`), with Unread and All, mark read or unread,
-//! archive, and Mark all as read. The server draws the bell and the frame;
-//! `notifications.js` draws the list from `items` as they change.
+//! archive, Mark all as read and Load older. The server draws the bell and the frame;
+//! `notifications.js` draws the list from `items` as they change and fires the events a
+//! page sends to its API (`read`, `unread`, `read-all`, `archive`, `open`, `seen`, `tab`,
+//! `more`; `on` actions read them as `$event`).
 
 use crate::data_table::dynamic;
 use crate::overlay::popover_base;
@@ -20,9 +22,16 @@ const PROPS: &[PropDef] = &[
     PropDef::new(
         "items",
         PropKind::Any,
-        "The notifications, newest first: `{ id, title, body, who, when, read, archived, tone }`, with `who` a name or `{ name, initials, avatar }`",
+        "The notifications, newest first: `{ id, title, body, who, when, read, archived, tone, href, format }`, with `who` a name or `{ name, initials, avatar }`, `href` where a click goes, `format` the body's (`text`, `html` or `markdown`, shown as plain text). Each `id` is shown once",
     )
     .required(),
+    PropDef::new("fields", PropKind::Any, "The items' own field names (or paths) for those above, e.g. `{ href: action_url, when: created_at, format: body_format }`"),
+    PropDef::new("count", PropKind::Any, "How many are unread, from the server (the items loaded may be only some); default: the unread items"),
+    PropDef::new("countCap", PropKind::Any, "Above this the count shows as e.g. `99+` (default 99)"),
+    PropDef::new("hasMore", PropKind::Any, "The server has older ones: a Load older button fires `more` (`{ count, last }`) for the page to add them"),
+    PropDef::new("loading", PropKind::Any, "Older ones are being fetched: Load older shows Loading…"),
+    PropDef::new("relative", PropKind::Bool, "`when` is a date, shown as how long ago (`5 minutes ago`) and kept up"),
+    PropDef::new("lines", PropKind::Any, "Lines of the body shown (default 2)"),
     PropDef::new("bindItems", PropKind::StateKey, "State key the items are in: read and archived are written back to it"),
     PropDef::new("bindItem", PropKind::StateKey, "State key that gets the notification clicked"),
     PropDef::new("inline", PropKind::Bool, "The panel in the page, with no bell (for a notifications page)"),
@@ -144,8 +153,17 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-unread] [data-nt-title]", pairs(&[("font-weight", "var(--font-weight-semibold, 600)")]))
         .nest(
             "& [data-nt-body]",
-            pairs(&[("color", MUTED), ("font-size", fs!(13)), ("line-height", "1.4"), ("display", "-webkit-box"), ("-webkit-line-clamp", "2"), ("-webkit-box-orient", "vertical"), ("overflow", "hidden")]),
+            pairs(&[("color", MUTED), ("font-size", fs!(13)), ("line-height", "1.4"), ("display", "-webkit-box"), ("-webkit-line-clamp", "var(--nt-lines, 2)"), ("-webkit-box-orient", "vertical"), ("overflow", "hidden")]),
         )
+        .nest("& [data-nt-more]", pairs(&[("padding", pad!(4, 8, 8)), ("text-align", "center")]))
+        .nest("& [data-nt-more][hidden]", pairs(&[("display", "none")]))
+        .nest(
+            "& [data-nt-more] button",
+            pairs(&[("padding", pad!(6, 12)), ("border", "var(--border-width, 1px) solid var(--color-border)"), ("border-radius", "var(--radius-control, var(--radius-md))"), ("background", "transparent"), ("color", TEXT), ("font", "inherit"), ("font-size", fs!(13)), ("cursor", "pointer")]),
+        )
+        .nest("& [data-nt-more] button:hover:not(:disabled)", pairs(&[("background", ACCENT)]))
+        .nest("& [data-nt-more] button:disabled", pairs(&[("color", MUTED), ("cursor", "default")]))
+        .nest("& [data-nt-more] button:focus-visible", forms::focus_ring())
         .nest("& [data-nt-text] time", pairs(&[("color", MUTED), ("font-size", fs!(12))]))
         .nest("& [data-nt-actions]", pairs(&[("position", "absolute"), ("top", pad!(8)), ("inset-inline-end", pad!(6)), ("display", "flex"), ("gap", "2px")]))
         .nest(
@@ -184,7 +202,8 @@ impl Component for Notifications {
     fn info(&self) -> ComponentInfo {
         ComponentInfo {
             doc: "A bell with an unread count that opens a panel of notifications, with Unread and All, mark read or unread, archive \
-                  and Mark all as read. Changes go to `bindItems`; a click opens one into `bindItem`.",
+                  Mark all as read and Load older. Changes go to `bindItems` and fire events for `on` actions (`$event`): \
+                  `read`, `unread`, `read-all`, `archive`, `open`, `seen`, `tab`, `more`. A click opens one into `bindItem` and follows its `href`.",
             props: PROPS,
             parts: &["bell", "panel"],
             children: false,
@@ -204,12 +223,38 @@ impl Component for Notifications {
             None | Some(Json::Null) => Vec::new(),
             Some(_) => return Err(RenderError::new(node, "`items` must be a list of notifications")),
         };
-        let unread = items.iter().filter(|n| !n.get("read").is_some_and(expr::truthy) && !n.get("archived").is_some_and(expr::truthy)).count();
+        let fields = fields(cx, node)?;
+        let field = |n: &Json, name: &str| -> bool {
+            let path = fields.get(name).and_then(Json::as_str).unwrap_or(name);
+            path.split('.').try_fold(n, |v, seg| v.get(seg)).is_some_and(expr::truthy)
+        };
+        let loaded = items.iter().filter(|n| !field(n, "read") && !field(n, "archived")).count();
+        let unread = match cx.prop(node, "count").filter(|v| !v.is_null()) {
+            Some(v) => v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).filter(|n| n.is_finite()).map_or(0, |n| n.max(0.0) as usize),
+            None => loaded,
+        };
+        let cap = match cx.prop(node, "countCap").filter(|v| !v.is_null()) {
+            Some(v) => match v.as_u64().filter(|n| *n > 0) {
+                Some(n) => n as usize,
+                None => return Err(RenderError::new(node, "`countCap` must be a whole number above 0")),
+            },
+            None => 99,
+        };
+        let shown = if unread > cap { format!("{cap}+") } else { unread.to_string() };
         let text = |cx: &RenderCx<'_>, name: &str| node.prop(name).map(|v| expr::stringify(&cx.eval(v)));
         let label = text(cx, "label").unwrap_or_else(|| cx.label("Notifications"));
+        crate::widget::kit(cx);
         cx.global_js("ui-notifications", SCRIPT);
+        let live = |cx: &RenderCx<'_>, name: &str| node.prop(name).map(|v| dynamic(cx, node, name, v)).transpose();
         let config = json!({
             "items": dynamic(cx, node, "items", node.prop("items").expect("required"))?,
+            "fields": fields,
+            "count": live(cx, "count")?,
+            "countCap": cap,
+            "hasMore": live(cx, "hasMore")?,
+            "loading": live(cx, "loading")?,
+            "relative": cx.prop(node, "relative").is_some_and(|v| expr::truthy(&v)),
+            "lines": cx.prop(node, "lines").filter(|v| !v.is_null()),
             "bindItems": cx.prop_string(node, "bindItems"),
             "bindItem": cx.prop_string(node, "bindItem"),
             "tab": tab,
@@ -232,12 +277,12 @@ impl Component for Notifications {
                 .attr("data-nt-bell", true)
                 .attr("popovertarget", id.clone())
                 .attr("aria-haspopup", "dialog")
-                .attr("aria-label", if unread > 0 { cx.label_with("{label}, {n} unread", &[("label", &label), ("n", &unread.to_string())]) } else { label.clone() })
+                .attr("aria-label", if unread > 0 { cx.label_with("{label}, {n} unread", &[("label", &label), ("n", &shown)]) } else { label.clone() })
                 .base_style(StyleBlock::new().set("anchor-name", anchor.clone()));
             cx.open(&bell, node)?;
             cx.markup(BELL);
             let mut count = Element::new("span");
-            count.attr("data-nt-count", true).attr("aria-hidden", "true").text(lit(if unread > 99 { "99+".to_string() } else { unread.to_string() }));
+            count.attr("data-nt-count", true).attr("aria-hidden", "true").text(lit(shown.clone()));
             if unread == 0 {
                 count.attr("hidden", true);
             }
@@ -260,7 +305,7 @@ impl Component for Notifications {
         cx.close("h3");
         let mut all = Element::new("button");
         all.attr("type", "button").attr("data-nt-mark-all", true).text(lit(cx.label("Mark all as read")));
-        if unread == 0 {
+        if unread == 0 && loaded == 0 {
             all.attr("disabled", true);
         }
         cx.open(&all, node)?;
@@ -269,7 +314,7 @@ impl Component for Notifications {
         let mut tabs = Element::new("div");
         tabs.attr("data-nt-tabs", true).attr("role", "group").attr("aria-label", cx.label("Show"));
         cx.open(&tabs, node)?;
-        let unread_text = if unread > 0 { cx.label_with("Unread ({n})", &[("n", &unread.to_string())]) } else { cx.label("Unread") };
+        let unread_text = if unread > 0 { cx.label_with("Unread ({n})", &[("n", &shown)]) } else { cx.label("Unread") };
         for (value, text) in [("unread", unread_text), ("all", cx.label("All"))] {
             let mut b = Element::new("button");
             b.attr("type", "button").attr("data-nt-tab", value).attr("aria-pressed", if tab == value { "true" } else { "false" }).text(lit(text));
@@ -281,6 +326,14 @@ impl Component for Notifications {
         list.attr("data-nt-list", true).attr("aria-label", label);
         cx.open(&list, node)?;
         cx.close("ul");
+        let mut more = Element::new("div");
+        more.attr("data-nt-more", true).attr("hidden", true);
+        cx.open(&more, node)?;
+        let mut b = Element::new("button");
+        b.attr("type", "button").text(lit(cx.label("Load older")));
+        cx.open(&b, node)?;
+        cx.close("button");
+        cx.close("div");
         let mut empty = Element::new("p");
         empty.attr("data-nt-empty", true).attr("hidden", true);
         cx.open(&empty, node)?;
@@ -303,4 +356,21 @@ impl Component for Notifications {
         cx.close("div");
         Ok(())
     }
+}
+
+/// The names in `fields`: the component's own (`href`) to the items' (`action_url`).
+const FIELDS: &[&str] = &["id", "title", "body", "who", "when", "read", "archived", "tone", "href", "format"];
+
+fn fields(cx: &RenderCx<'_>, node: &Node) -> Result<serde_json::Map<String, Json>, RenderError> {
+    let Some(v) = cx.prop(node, "fields").filter(|v| !v.is_null()) else { return Ok(Default::default()) };
+    let Json::Object(map) = v else { return Err(RenderError::new(node, "`fields` must map names to the items' fields, e.g. `{ href: action_url }`")) };
+    for (k, v) in &map {
+        if !FIELDS.contains(&k.as_str()) {
+            return Err(RenderError::new(node, format!("`fields` has no `{k}` (it maps {})", FIELDS.join(", "))));
+        }
+        if !v.as_str().is_some_and(|s| !s.is_empty() && s.split('.').all(|seg| !seg.is_empty())) {
+            return Err(RenderError::new(node, format!("`fields.{k}` must be a field name or a path, e.g. `action_url`")));
+        }
+    }
+    Ok(map)
 }

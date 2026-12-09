@@ -5167,7 +5167,7 @@ fn notifications_in_chrome() {
       const row = (t) => $$("[data-nt-item]").find((li) => li.querySelector("[data-nt-title]").textContent === t);
       const focused = () => document.activeElement.closest?.("[data-nt-item]")?.querySelector("[data-nt-title]").textContent ?? document.activeElement.textContent;
       const events = [];
-      for (const n of ["open", "read", "archive"]) N.addEventListener(n, (e) => events.push(n + " " + JSON.stringify(e.detail.items?.map((x) => x.title) ?? e.detail.item?.title) + (e.detail.read === undefined ? "" : " " + e.detail.read)));
+      for (const n of ["open", "read", "unread", "read-all", "archive"]) N.addEventListener(n, (e) => events.push(n + " " + JSON.stringify(e.detail.items?.map((x) => x.title) ?? e.detail.item?.title) + (e.detail.read === undefined ? "" : " " + e.detail.read)));
       try {
         const bell = $("[data-nt-bell]");
         log("bell", bell.getAttribute("aria-label"), $("[data-nt-count]").textContent, bell.getAttribute("aria-haspopup"));
@@ -5184,7 +5184,7 @@ fn notifications_in_chrome() {
         row("Comment").querySelector("[data-nt-toggle]").click(); await wait(0);
         log("read", rows(), $("[data-nt-count]").textContent, bell.getAttribute("aria-label"), events.at(-1));
         row("Comment").querySelector("[data-nt-toggle]").click(); await wait(0);
-        log("unread", rows(), $("[data-nt-count]").textContent, row("Comment").querySelector("[data-nt-toggle]").getAttribute("aria-label"));
+        log("unread", rows(), $("[data-nt-count]").textContent, row("Comment").querySelector("[data-nt-toggle]").getAttribute("aria-label"), events.at(-1));
         // Archive: gone from both tabs, focus to the next.
         row("Build failed").querySelector("[data-nt-archive]").click(); await wait(0);
         log("archived", rows(), JSON.stringify(S().notes.find((n) => n.id === 2).archived), events.at(-1), "| focus", focused());
@@ -5221,10 +5221,11 @@ fn notifications_in_chrome() {
             "all Comment*,Build failed*,Paid",
             // The read toggle, both ways; the count and the bell's label follow.
             "read Comment,Build failed*,Paid 1 Notifications, 1 unread read [\"Comment\"] true",
-            "unread Comment*,Build failed*,Paid 2 Mark Comment as read",
+            "unread Comment*,Build failed*,Paid 2 Mark Comment as read unread [\"Comment\"] false",
             // Archived: gone from both tabs; focus moves to the next.
-            "archived Comment*,Paid true archive \"Build failed\" | focus Paid",
-            "all read true true read [\"Comment\"] true",
+            "archived Comment*,Paid true archive [\"Build failed\"] | focus Paid",
+            // Mark all as read is `read-all`, the toggle `read` or `unread`.
+            "all read true true read-all [\"Comment\"]",
             "caught up - You're all caught up. Unread",
             "new New* 1 AR",
             "opened New true true false open \"New\"",
@@ -5269,6 +5270,141 @@ fn kit_events_reach_on_actions_in_chrome() {
     let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
     let Some(result) = drive("kit-events", &html) else { return };
     assert_eq!(result.lines().collect::<Vec<_>>(), ["POST /inbox/b2/archive", "1", "Comment"], "\n{result}");
+}
+
+/// Notifications against an inbox API shaped as message-flow's: its own field names
+/// (`fields`), HTML and markdown bodies as plain text, times ago, the server's count with
+/// a cap, an id repeated once, each change sent with `$event` (opening one sends `read`
+/// before following its link), `seen` and `tab`, an `on_error` putting the items back,
+/// and Load older by cursor.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn notifications_with_an_api_in_chrome() {
+    let doc = serde_json::json!({ "version": 1,
+        "state": { "inbox": [], "unread": 12, "cursor": "c1", "busy": false, "lastTab": null },
+        "root": { "type": "ui-notifications",
+            "props": { "items": "{{ inbox }}", "bindItems": "inbox", "count": "{{ unread }}", "countCap": 9, "hasMore": "{{ cursor != null }}", "loading": "{{ busy }}",
+                "relative": true, "lines": 3, "fields": { "href": "action_url", "when": "created_at", "format": "body_format" } },
+            "on": {
+                "read": { "action": "submit", "endpoint": "/inbox/{{ $event.item.id }}/read",
+                    "on_success": { "action": "set_state", "key": "unread", "value": "{{ response.data.unread_count }}" } },
+                "unread": { "action": "submit", "endpoint": "/inbox/{{ $event.item.id }}/unread" },
+                "read-all": { "action": "submit", "endpoint": "/inbox/read-all" },
+                "archive": { "action": "submit", "endpoint": "/inbox/{{ $event.item.id }}/archive",
+                    "on_error": { "action": "set_state", "key": "inbox", "value": "{{ $event.before }}" } },
+                "seen": { "action": "submit", "endpoint": "/inbox/seen" },
+                "tab": { "action": "set_state", "key": "lastTab", "value": "{{ $event.tab }}" },
+                "more": [
+                    { "action": "set_state", "key": "busy", "value": true },
+                    { "action": "submit", "method": "GET", "endpoint": "/inbox", "body": { "cursor": "{{ cursor }}" },
+                      "on_success": [
+                        { "action": "set_state", "key": "inbox", "value": "{{ flat([inbox, response.data.items]) }}" },
+                        { "action": "set_state", "key": "cursor", "value": "{{ response.data.next_cursor }}" } ] },
+                    { "action": "set_state", "key": "busy", "value": false } ] } } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
+      const N = document.querySelector("[data-i-x=ui-notifications]");
+      const $ = (s) => N.querySelector(s), $$ = (s) => [...N.querySelectorAll(s)];
+      const rows = () => $$("[data-nt-item]").map((li) => li.querySelector("[data-nt-title]").textContent + (li.hasAttribute("data-unread") ? "*" : "")).join(",");
+      const row = (t) => $$("[data-nt-item]").find((li) => li.querySelector("[data-nt-title]").textContent === t);
+      const sent = [], opened = [];
+      window.open = (url, target, features) => (opened.push(url.replace(/^.*\/\/other/, "//other") + " " + target + " " + features), null);
+      window.fetch = async (url, init) => {
+        sent.push(init.method + " " + url);
+        await wait(40);
+        const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+        if (url.includes("/archive")) return json({ error: "nope" }, 500);
+        if (url.startsWith("/inbox?")) return json({ items: [{ id: "m3", title: "Again" }, { id: "m4", title: "Older", read: true }], next_cursor: null, unread_count: 3 });
+        return json({ unread_count: 3 });
+      };
+      addEventListener("hashchange", () => sent.push("followed " + location.hash));
+      try {
+        const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+        root.__irender.set("inbox", [
+          { id: "m1", title: "Paid", body: "<p>Your <b>invoice</b> was paid<script>bad()<\/script><img src=x onerror=bad()></p>", body_format: "html", action_url: "#paid", created_at: ago(5), read: false },
+          { id: "m2", title: "Mention", body: "**Asha** mentioned you in [the plan](https://x.test/p) and `code`", body_format: "markdown", action_url: "https://other.test/doc", created_at: ago(120), read: false },
+          { id: "m3", title: "Paid twice", body: "plain", created_at: ago(60 * 24 * 10), read: true },
+          { id: "m1", title: "Duplicate", read: false } ]);
+        await wait(0);
+        log("count", $("[data-nt-count]").textContent, $("[data-nt-bell]").getAttribute("aria-label"));
+        $("[data-nt-bell]").click(); await wait(60);
+        log("seen", sent.join(","));
+        log("rows", rows());
+        log("bodies", $$("[data-nt-body]").map((b) => b.textContent).join(" | "), "| clamp", getComputedStyle($("[data-nt-body]")).webkitLineClamp);
+        log("times", $$("[data-nt-text] time").map((t) => t.textContent).join(" | "), "|", !!$("[data-nt-text] time").getAttribute("datetime"), !!$("[data-nt-text] time").title);
+        $('[data-nt-tab="all"]').click(); await wait(0);
+        log("tab", S().lastTab, rows());
+        // Load older: Loading… while it's fetched, then the new ones at the end, m3 once.
+        const more = $("[data-nt-more]");
+        log("more", more.hidden, more.querySelector("button").textContent);
+        more.querySelector("button").click(); await wait(5);
+        log("loading", more.querySelector("button").textContent, more.querySelector("button").disabled);
+        await wait(80);
+        log("loaded", rows(), more.hidden, sent.at(-1), document.activeElement.closest("[data-nt-item]")?.querySelector("[data-nt-title]").textContent);
+        // The toggle: `unread` for one that's read.
+        row("Paid twice").querySelector("[data-nt-toggle]").click(); await wait(60);
+        log("toggle", sent.at(-1), JSON.stringify(S().inbox[2].read));
+        // Archive fails: on_error puts the items back.
+        row("Older").querySelector("[data-nt-archive]").click(); await wait(0);
+        log("archive", rows().includes("Older"));
+        await wait(80);
+        log("put back", sent.at(-1), rows().includes("Older"));
+        // Another site's link: a new tab, and `read` is sent.
+        row("Mention").querySelector("[data-nt-open]").click(); await wait(60);
+        log("other site", opened.join(","), sent.at(-1), S().unread, $("[data-nt-count]").textContent);
+        // This site's: followed once `read` has been answered.
+        $("[data-nt-bell]").click(); await wait(0);
+        sent.length = 0;
+        row("Paid").querySelector("[data-nt-open]").click(); await wait(10);
+        log("before", sent.join(","));
+        await wait(80);
+        log("after", sent.join(","));
+        // Mark all as read: `read-all`.
+        $("[data-nt-bell]").click(); await wait(0);
+        root.__irender.set("inbox", S().inbox.map((n) => ({ ...n, read: false }))); await wait(0);
+        let ids = null;
+        N.addEventListener("read-all", (e) => (ids = e.detail.items.map((n) => n.id).join(",")), { once: true });
+        $("[data-nt-mark-all]").click(); await wait(60);
+        log("all", sent.at(-1), S().inbox.every((n) => n.read), ids);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("notifications-api", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            // The server's count, capped.
+            "count 9+ Notifications, 9+ unread",
+            "seen POST /inbox/seen",
+            // m1 once (the first), read ones in All only.
+            "rows Paid*,Mention*",
+            "bodies Your invoice was paid | Asha mentioned you in the plan and code | clamp 3",
+            "times 5 minutes ago | 2 hours ago | true true",
+            "tab all Paid*,Mention*,Paid twice",
+            "more false Load older",
+            "loading Loading… true",
+            // m3 again from the next page is left out; focus to the first new one.
+            "loaded Paid*,Mention*,Paid twice,Older true GET /inbox?cursor=c1 Older",
+            "toggle POST /inbox/m3/unread false",
+            "archive false",
+            "put back POST /inbox/m4/archive true",
+            "other site //other.test/doc _blank noopener,noreferrer POST /inbox/m2/read 3 3",
+            "before POST /inbox/m1/read",
+            "after POST /inbox/m1/read,followed #paid",
+            // m3 is in state twice (from two pages), once in the event.
+            "all POST /inbox/read-all true m1,m2,m3,m4",
+        ],
+        "\n{result}"
+    );
 }
 
 /// The filter panel's date fields use the kit's calendar (a range for Between, one day

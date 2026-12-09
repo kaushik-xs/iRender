@@ -243,6 +243,13 @@ state:
     - { id: 2, title: Payment failed for INV007, body: "Card declined. We'll retry tomorrow.", when: 1 h ago, tone: danger }
     - { id: 3, title: Ravi assigned you a review, body: Q3 report, who: Ravi Kumar, when: 3 h ago }
     - { id: 4, title: INV001 was paid, body: "₹2,500 by card.", when: Yesterday, tone: success, read: true }
+  # An API's own names (as a notification service sends them), and its count of all unread.
+  inboxNotes:
+    - { id: msg-7, title: Invoice 1040 was paid, body: "<p>Payment of <b>$1,250</b> received by card.</p>", body_format: html, action_url: "#notifications", created_at: "2026-12-09T08:40:00Z", read: false }
+    - { id: msg-6, title: Asha mentioned you, body: "**Asha** mentioned you in [the Q1 plan](#notifications): _can you check the numbers?_", body_format: markdown, action_url: "https://example.com/plans/1", created_at: "2026-12-08T16:05:00Z", read: false }
+    - { id: msg-5, title: Export ready, body: Your export of 4,210 records is ready to download., body_format: text, created_at: "2026-12-07T09:30:00Z", read: true }
+  inboxUnread: 128
+  inboxLog: ""
   calDay: null
   calEvents:
     - { id: 1, title: Sprint planning, start: "2026-11-02T10:00", end: "2026-11-02T11:30", category: Meetings }
@@ -3286,6 +3293,22 @@ root:
                 - type: element
                   style: { max-width: 520 }
                   children: [ { type: ui-notifications, props: { items: "{{ notes }}", bindItems: notes, inline: true, tab: all } } ]
+                - { type: ui-heading, props: { level: 4, text: "From an API: its own field names, its count, and an event per change" }, style: { margin-top: 8 } }
+                - type: ui-text
+                  props: { variant: muted, text: "The items keep the API's names (fields maps them), HTML and markdown bodies show as plain text, and the count is the server's, capped at 99+. Each change fires an event whose on actions read it as $event: here they only say what they'd send." }
+                - type: element
+                  style: { display: flex, align-items: center, gap: 12, padding: 8px 12px, border: 1px solid $color.border, border-radius: $radius.lg, max-width: 620 }
+                  children:
+                    - { type: text, props: { value: Acme }, style: { font-weight: 700, margin-right: auto } }
+                    - { type: ui-text, props: { variant: muted, text: "{{ inboxLog == '' ? 'Open the bell' : inboxLog }}" } }
+                    - type: ui-notifications
+                      props: { items: "{{ inboxNotes }}", bindItems: inboxNotes, count: "{{ inboxUnread }}", relative: true, fields: { href: action_url, when: created_at, format: body_format } }
+                      on:
+                        seen: { action: set_state, key: inboxLog, value: "POST /inbox/seen" }
+                        read: { action: set_state, key: inboxLog, value: "POST /inbox/{{ $event.item.id }}/read" }
+                        unread: { action: set_state, key: inboxLog, value: "POST /inbox/{{ $event.item.id }}/unread" }
+                        read-all: { action: set_state, key: inboxLog, value: "POST /inbox/read-all ({{ $event.items.length }})" }
+                        archive: { action: set_state, key: inboxLog, value: "POST /inbox/{{ $event.item.id }}/archive" }
                 - { type: if, props: { when: "{{ api.notifications.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.notifications }}", as: c }

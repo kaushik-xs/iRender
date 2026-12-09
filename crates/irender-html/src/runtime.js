@@ -415,7 +415,14 @@
           get state() { return state; },
           set,
           scope: () => scopeOf(el),
-          emit: (name, detail) => emit(el, name, detail),
+          // Fires `name` (bubbling) with `detail`, which `on` actions read as `$event`.
+          // Resolves once the actions it started have finished, e.g. so a kit can follow
+          // a link after the page has sent what the click changed.
+          emit: (name, detail) => {
+            const e = new CustomEvent(name, { bubbles: true, detail });
+            el.dispatchEvent(e);
+            return Promise.allSettled(e.__irenderRuns ?? []);
+          },
           // Measures from the behaviour's start to now as `irender:<what>`, once per
           // element, when the page asks for timings: `api.measure("chart:init")` once a
           // chart is drawn.
@@ -444,7 +451,7 @@
           if (name === "mount") pending.push([actions, el]);
           // `$event`: what a component's event says (its detail); null for the browser's
           // own events, whose `detail` (a click count) isn't the page's to read.
-          else el.addEventListener(name, (e) => run(actions, e, el, { $event: e instanceof CustomEvent ? (e.detail ?? null) : null }));
+          else el.addEventListener(name, (e) => (e.__irenderRuns ||= []).push(run(actions, e, el, { $event: e instanceof CustomEvent ? (e.detail ?? null) : null })));
         }
       }
       for (const el of within(n, "[data-i-bind]")) {
