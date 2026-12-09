@@ -5,7 +5,8 @@
 # board is split into a lane per assignee (dragging a card to another lane reassigns it,
 # as does Alt+Down past a cell's end), each card shows its story points, and a column's
 # grip moves the column (dragged, or Left and Right on it). A lane's grip moves the lane
-# (dragged, or Up and Down on it), its order kept in `lanes` (`bindLanes`).
+# (dragged, or Up and Down on it), its order kept in `lanes` (`bindLanes`). The board is
+# 520px tall: it scrolls, and the columns' header row stays at its top (`stickyHeader`).
 #
 #   cargo run -p irender-cli -- render examples/blocks/kanban-01.yaml --ui-kit --icon-kit -o kanban-01.html
 version: 1
@@ -77,6 +78,7 @@ root:
                 addable: true
                 collapsible: true
                 columnWidth: 250
+                height: 520
                 label: Sprint 24 board
             - type: ui-card
               props: { title: "{{ task ? task.title : 'No card open' }}", description: "{{ task ? task.id : 'Click a card, or press Enter on one, to see it here.' }}" }

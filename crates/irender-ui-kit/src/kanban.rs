@@ -68,6 +68,11 @@ const PROPS: &[PropDef] = &[
         PropKind::Bool,
         "A grip on each column's header moves the column: dragged, or Left and Right on it (with `bindColumns`); with lanes, one on each lane's header moves the lane, or Up and Down (with `bindLanes`)",
     ),
+    PropDef::new(
+        "stickyHeader",
+        PropKind::Bool,
+        "With `swimlanes`, the row of column headers stays at the top while the board scrolls (it does with a height). Default true",
+    ),
     PropDef::new("bindColumns", PropKind::StateKey, "State key the columns are in: a moved column's new order is written back to it"),
     PropDef::new("bindLanes", PropKind::StateKey, "State key `lanes` reads: a moved lane's new order is written back to it"),
     PropDef::new("locale", PropKind::String, "Locale for `date` fields (default: the document's `lang`)"),
@@ -173,6 +178,12 @@ static BOARD: LazyLock<StyleBlock> = LazyLock::new(|| {
         )
         .nest("& [data-kb-colhead][data-collapsed]", pairs(&[("flex-basis", "44px")]))
         .nest("& [data-kb-lanes] [data-kb-column]", pairs(&[("border-radius", "var(--radius-control, var(--radius-md))"), ("min-height", "56px")]))
+        // `stickyHeader`: the columns' headers stay at the top of a board that scrolls, on
+        // the surface the columns are drawn on, covering the gap under them too.
+        .nest(
+            "& [data-kb-board][data-kb-sticky] > [data-kb-heads]",
+            pairs(&[("position", "sticky"), ("top", "0"), ("z-index", "2"), ("padding-bottom", gap!(8)), ("margin-bottom", gap!(-8)), ("background", "var(--color-surface, #fff)")]),
+        )
         .nest(
             "& [data-kb-lane-head]",
             pairs(&[("position", "sticky"), ("inset-inline-start", "0"), ("display", "flex"), ("align-items", "center"), ("gap", gap!(8)), ("width", "fit-content"), ("padding", pad!(6, 2, 4))]),
@@ -456,6 +467,9 @@ impl Component for Kanban {
         cx.open(&root, node)?;
         let mut board = cx.part("div", node, "board");
         board.attr("data-kb-board", true);
+        if flag(cx, "stickyHeader", true) {
+            board.attr("data-kb-sticky", true);
+        }
         if lane_field.is_some() {
             board.attr("data-kb-lanes", true);
         }

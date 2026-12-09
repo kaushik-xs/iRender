@@ -8102,6 +8102,44 @@ fn kanban_fixed_height_in_chrome() {
     assert_eq!(result.lines().collect::<Vec<_>>(), ["tall 400 true true true", "free true", "kept 200 c25", "nudged true"], "\n{result}");
 }
 
+/// Swimlanes in a board with a height: the board scrolls, the columns' header row stays
+/// at its top (`stickyHeader`, on by default) and keeps there through a redraw;
+/// `stickyHeader: false` lets it scroll away.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn kanban_sticky_header_in_chrome() {
+    let cards: Vec<_> = (0..24).map(|i| serde_json::json!({ "id": format!("c{i}"), "column": if i % 2 == 0 { "todo" } else { "done" }, "who": format!("P{}", i % 4), "title": format!("Card {i}") })).collect();
+    let board = |label: &str, sticky: bool| serde_json::json!({ "type": "ui-kanban", "props": { "columns": [ "todo", "done" ], "cards": "{{ tasks }}", "bindCards": "tasks", "swimlanes": "who", "height": 300, "stickyHeader": sticky, "label": label } });
+    let doc = serde_json::json!({ "version": 1, "state": { "tasks": cards }, "root": { "type": "stack", "children": [ board("On", true), board("Off", false) ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const [On, Off] = document.querySelectorAll("[data-i-x=ui-kanban]");
+      const b = (K) => K.querySelector("[data-kb-board]");
+      // How far the header row's top is below the board's.
+      const gap = (K) => Math.round(K.querySelector("[data-kb-heads]").getBoundingClientRect().top - b(K).getBoundingClientRect().top);
+      try {
+        log("scrolls", b(On).scrollHeight > b(On).clientHeight, gap(On));
+        b(On).scrollTop = 200; b(Off).scrollTop = 200; await wait(50);
+        log("scrolled", gap(On), gap(Off));
+        // A move redraws the board: it stays scrolled, the row still at the top.
+        const c = On.querySelector('[data-kb-card="c22"]'); c.focus();
+        c.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true })); await wait(50);
+        log("redrawn", b(On).scrollTop > 0, gap(On));
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("kanban-sticky", &html) else { return };
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["scrolls true 0", "scrolled 0 -200", "redrawn true 0"], "\n{result}");
+}
+
 /// The carousel: slides of different widths stepped one at a time, dots marking and
 /// going to slides, `loop` going round at the ends, and `autoplay` moving on by itself
 /// while it isn't held by the pointer or paused.

@@ -1624,6 +1624,7 @@ ui-kanban: A board of columns with cards to drag between them (or move with Alt 
   lanes        any  With `swimlanes`, the lanes in order: values or `{ value, label }` (default: the values as cards have them)
   fields       any  More of each card, a line each: `{ field, label, cell }`, `cell` being `text` (default), `badge` (with `tones`), `progress` (0–100) or `date`. May use state, e.g. a list picked by a setting
   reorderable  bool  A grip on each column's header moves the column: dragged, or Left and Right on it (with `bindColumns`); with lanes, one on each lane's header moves the lane, or Up and Down (with `bindLanes`)
+  stickyHeader bool  With `swimlanes`, the row of column headers stays at the top while the board scrolls (it does with a height). Default true
   bindColumns  statekey  State key the columns are in: a moved column's new order is written back to it
   bindLanes    statekey  State key `lanes` reads: a moved lane's new order is written back to it
   locale       string  Locale for `date` fields (default: the document's `lang`)
