@@ -40,8 +40,8 @@ static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
 pub struct PushOptIn;
 
 const PUSH_PROPS: &[PropDef] = &[
-    PropDef::new("publicKey", PropKind::Any, "The server's VAPID public key; without it, only the app's own notifications are allowed for, with no pushes"),
-    PropDef::new("saveUrl", PropKind::Any, "The subscription and topics are POSTed here as JSON, `{ subscription, topics }`, and again as they change; `subscription` is null once they're off"),
+    PropDef::new("publicKey", PropKind::Any, "The server's VAPID public key, e.g. from state; without it, only the app's own notifications are allowed for, with no pushes. When it changes, the subscription is swapped for one under the new key"),
+    PropDef::new("saveUrl", PropKind::Any, "The subscription and topics are POSTed here as JSON, `{ subscription, topics }`, and again as they change; `subscription` is null once they're off. Or send them from the `subscribe` and `unsubscribe` events, in the shape a server wants"),
     PropDef::new("topics", PropKind::Any, "What can be chosen: `[{ value, label, description, on }]`"),
     PropDef::new("bind", PropKind::StateKey, "State key that gets `{ state, topics, endpoint }`; `state`: on, off, denied, install (an iPhone, until the app's on the home screen) or unsupported"),
     PropDef::new("title", PropKind::Any, "Default `Stay up to date`"),
@@ -58,7 +58,7 @@ impl Component for PushOptIn {
         "ui-push-opt-in"
     }
     fn info(&self) -> ComponentInfo {
-        ComponentInfo { doc: "Offers notifications at a good moment, says why, then asks; subscribes to pushes and sends the subscription to a server, by topic. The app's service worker (`irender app`) shows them.", props: PUSH_PROPS, parts: &[], children: false, open_props: false }
+        ComponentInfo { doc: "Offers notifications at a good moment, says why, then asks; subscribes to pushes and sends the subscription to a server, by topic: to `saveUrl`, or from the events (`subscribe` with `{ subscription, endpoint, topics }`, `unsubscribe` with `{ endpoint, subscription }`, which `on` actions read as `$event`). The app's service worker (`irender app`) shows them.", props: PUSH_PROPS, parts: &[], children: false, open_props: false }
     }
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
         widget::check_url(cx, node, "saveUrl")?;

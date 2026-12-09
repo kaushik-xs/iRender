@@ -1141,7 +1141,7 @@
    "id": "push",
    "group": "Apps",
    "title": "Notifications and badge",
-   "summary": "Offers notifications at a good moment, says why before the browser asks, subscribes to pushes by topic and sends the subscription to your server; the app's service worker shows them. The badge is a number on the installed app's icon, and in the tab's title. On an iPhone both need the app on the home screen.",
+   "summary": "Offers notifications at a good moment, says why before the browser asks, subscribes to pushes by topic and sends the subscription to your server (to saveUrl, or from its subscribe and unsubscribe events, in the shape your server takes, with $event); a new server key swaps the subscription; the app's service worker shows them. The badge is a number on the installed app's icon, and in the tab's title. On an iPhone both need the app on the home screen.",
    "usage": "- type: ui-push-opt-in\n  props:\n    publicKey: \"{{ vapidKey }}\"\n    saveUrl: /api/push\n    when: \"{{ ordered }}\"\n    text: Know when it's on its way.\n    topics: [ { value: orders, label: Orders }, { value: news, label: News, on: false } ]\n    remember: orders\n- { type: ui-app-badge, props: { count: \"{{ unread }}\" } }",
    "components": [
     "ui-push-opt-in",

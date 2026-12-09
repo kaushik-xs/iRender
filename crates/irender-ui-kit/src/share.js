@@ -23,7 +23,7 @@
   B["ui-push-opt-in"] = (el, api) => {
     const cfg = api.config, topics = list(cfg.topics).map((t) => (isObj(t) ? t : { value: t, label: t })), key = cfg.remember ? `irender-push:${cfg.remember}` : null, kept = `irender-push-topics:${location.pathname}`;
     const body = D.body(el);
-    let chosen = new Set(topics.filter((t) => t.on !== false).map((t) => String(t.value))), state = null, sub = null, busy = false, error = null, was = null;
+    let chosen = new Set(topics.filter((t) => t.on !== false).map((t) => String(t.value))), state = null, sub = null, busy = false, error = null, was = null, rotating = false, lastKey;
     try {
       const k = JSON.parse(keep.get(kept));
       if (Array.isArray(k)) chosen = new Set(k.map(String));
@@ -35,10 +35,48 @@
       else {
         const r = await reg();
         sub = (await r?.pushManager?.getSubscription().catch(() => null)) ?? null;
-        state = Notification.permission === "granted" && (!cfg.publicKey || sub) ? "on" : "off";
+        const pub = K.value(api, cfg.publicKey);
+        state = Notification.permission === "granted" && (!pub || sub) ? "on" : "off";
         if (keep.get(`${kept}:off`) === "1" && !sub) state = "off";
+        // The server's key changed: its pushes can't reach this subscription, so it's
+        // swapped for one under the new key (no prompt: permission is already given).
+        if (sub && pub && !rotating && !sameKey(sub, pub)) {
+          rotating = true;
+          tell();
+          return void run(async () => {
+            await renew(r, pub);
+            await save();
+          }).finally(() => (rotating = false));
+        }
       }
       tell();
+    }
+    // Whether `sub` was made under `pub`; true when the browser doesn't say.
+    function sameKey(s, pub) {
+      const had = s.options?.applicationServerKey;
+      if (!had) return true;
+      const a = new Uint8Array(had), b = bytes(pub);
+      return a.length === b.length && a.every((x, i) => x === b[i]);
+    }
+    // Drops this browser's subscription: `unsubscribe` first, and the page's actions for
+    // it (telling its server) finish before it goes.
+    async function drop() {
+      if (!sub) return;
+      const old = sub;
+      await api.emit("unsubscribe", { endpoint: old.endpoint, subscription: old.toJSON() });
+      await old.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    // Subscribes under `pub` (after dropping one under another key), then `subscribe`
+    // with the browser's subscription as JSON, as push servers take it.
+    async function renew(r, pub) {
+      const had = (await r.pushManager.getSubscription().catch(() => null)) ?? null;
+      if (had && !sameKey(had, pub)) {
+        sub = had;
+        await drop();
+      }
+      sub = (await r.pushManager.getSubscription().catch(() => null)) ?? (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pub) }));
+      await api.emit("subscribe", { subscription: sub.toJSON(), endpoint: sub.endpoint, topics: [...chosen] });
     }
     function tell() {
       const v = { state, topics: [...chosen], endpoint: sub?.endpoint ?? null };
@@ -57,7 +95,9 @@
       try {
         await f();
       } catch (e) {
-        error = D.explain(e, "notifications");
+        // A push service's refusal is an AbortError too, but never one a person chose (the
+        // permission is asked for before), so it's said rather than taken as cancelled.
+        error = D.explain(e, "notifications") ?? (e?.name === "AbortError" ? String(e.message || L("Something went wrong")) : null);
         api.emit("failed", { error });
       }
       busy = false;
@@ -70,14 +110,13 @@
       if (pub) {
         const r = await reg();
         if (!r?.pushManager) throw new Error(L("Pushes need the app's service worker"));
-        sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(pub) });
+        await renew(r, pub);
       }
       await save();
       api.emit("on", { topics: [...chosen] });
     });
     const off = () => run(async () => {
-      await sub?.unsubscribe();
-      sub = null;
+      await drop();
       keep.set(`${kept}:off`, "1");
       await save();
       api.emit("off", {});
@@ -99,7 +138,7 @@
       body.replaceChildren(make("div", { "data-w-card": "" },
         make("div", { "data-w-row": "" }, icon("bell", 18), make("p", { "data-w-title": "" }, title), state === "on" ? make("span", { "data-w-tag": "", "data-tone": "good" }, L("On")) : null),
         text || words[state] ? make("p", { "data-w-note": "" }, words[state] ?? text) : "",
-        topics.length && (state === "on" || state === "off") ? make("fieldset", null, make("legend", null, L("About")), topics.map((t) => make("label", { "data-sh-check": "" }, make("input", { type: "checkbox", "data-f": `t${t.value}`, checked: chosen.has(String(t.value)), disabled: busy, change: (e) => { e.target.checked ? chosen.add(String(t.value)) : chosen.delete(String(t.value)); state === "on" ? run(save) : tell(); } }), make("span", null, t.label ?? t.value, t.description ? make("small", null, ` ${t.description}`) : null)))) : "",
+        topics.length && (state === "on" || state === "off") ? make("fieldset", null, make("legend", null, L("About")), topics.map((t) => make("label", { "data-sh-check": "" }, make("input", { type: "checkbox", "data-f": `t${t.value}`, checked: chosen.has(String(t.value)), disabled: busy, change: (e) => { e.target.checked ? chosen.add(String(t.value)) : chosen.delete(String(t.value)); state === "on" ? run(async () => { await save(); if (sub) await api.emit("subscribe", { subscription: sub.toJSON(), endpoint: sub.endpoint, topics: [...chosen] }); }) : tell(); } }), make("span", null, t.label ?? t.value, t.description ? make("small", null, ` ${t.description}`) : null)))) : "",
         make("div", { "data-w-row": "" },
           state === "off" ? btn("primary", { "data-f": "on", disabled: busy, click: on }, label) : null,
           state === "off" && key ? btn("ghost", { "data-f": "no", click: () => (keep.set(key, String(Date.now() + (cfg.days ?? 30) * 864e5)), api.emit("dismiss", {}), draw()) }, L("Not now")) : null,
@@ -112,7 +151,19 @@
     D.watch("notifications", () => el.isConnected && look());
     navigator.serviceWorker?.addEventListener("message", (e) => el.isConnected && e.data?.type && ["push", "notification"].includes(e.data.type) && api.emit(e.data.type, e.data));
     look();
-    return { update: draw };
+    return {
+      update() {
+        // The key from state (fetched from the server, say): looked at again as it comes
+        // or changes.
+        const k = K.value(api, cfg.publicKey);
+        if (lastKey !== undefined && k !== lastKey) {
+          lastKey = k;
+          return void look();
+        }
+        lastKey = k;
+        draw();
+      },
+    };
   };
 
   // ---------------------------------------------------------------- badge

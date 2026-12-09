@@ -4270,6 +4270,57 @@ root:
     );
 }
 
+/// The push opt-in's events, in the shape a push server takes (message-flow's): the
+/// browser's subscription as it is on `subscribe`, `{ endpoint }` on `unsubscribe`, sent
+/// before the browser lets the subscription go; and a new server key swaps it for one
+/// under that key. The browser's push service is a stand-in (headless Chrome has none).
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn push_opt_in_events_and_a_new_key() {
+    check(
+        "push-events",
+        r##"
+state: { key: null, push: null }
+root:
+  type: ui-push-opt-in
+  attrs: { id: push }
+  props: { bind: push, publicKey: "{{ key }}" }
+  on:
+    subscribe: { action: submit, endpoint: /push/subscriptions, body: "{{ $event.subscription }}" }
+    unsubscribe: { action: submit, method: DELETE, endpoint: /push/subscriptions, body: { endpoint: "{{ $event.endpoint }}" } }
+"##,
+        r##"
+        const calls = []; let n = 0, current = null;
+        const mk = (key) => { const id = ++n; const s = { endpoint: "https://push.test/" + id, options: { applicationServerKey: key.buffer },
+          toJSON: () => ({ endpoint: s.endpoint, expirationTime: null, keys: { p256dh: "p" + id, auth: "a" + id } }),
+          unsubscribe: async () => { calls.push("browser unsub " + id); current = null; return true; } }; return s; };
+        const reg = { pushManager: { getSubscription: async () => current,
+          subscribe: async (o) => { const k = new Uint8Array(o.applicationServerKey); calls.push("browser sub " + k.join("")); return (current = mk(k)); } } };
+        Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { getRegistration: async () => reg, addEventListener() {} } });
+        Object.defineProperty(Notification, "permission", { configurable: true, get: () => "granted" });
+        Notification.requestPermission = async () => "granted";
+        window.fetch = async (url, init) => { await wait(30); calls.push("server " + init.method + " " + init.body); return new Response("{}", { status: 200, headers: { "content-type": "application/json" } }); };
+        // The key comes from state, as fetched from the server.
+        root.__irender.set("key", "AQID"); await until(() => S().push?.state === "off"); log(S().push.state);
+        $("#push [data-f=on]").click(); await until(() => S().push?.state === "on" && S().push.endpoint); log(calls.splice(0).join(" | ")); log(S().push.endpoint);
+        // A new key: the old one's DELETE, then the browser's, then the new one.
+        root.__irender.set("key", "BAUG"); await until(() => S().push?.endpoint === "https://push.test/2"); await wait(50); log(calls.splice(0).join(" | "));
+        $("#push [data-f=off]").click(); await until(() => S().push?.state === "off"); log(calls.splice(0).join(" | "));
+        // A push service that refuses: said, not taken as cancelled.
+        reg.pushManager.subscribe = async () => { throw new DOMException("Registration failed - permission denied", "AbortError"); };
+        $("#push [data-f=on]").click(); await until(() => $("#push [data-w-error]").textContent); log($("#push [data-w-error]").textContent, S().push.state);
+"##,
+        &[
+            "off",
+            r#"browser sub 123 | server POST {"endpoint":"https://push.test/1","expirationTime":null,"keys":{"p256dh":"p1","auth":"a1"}}"#,
+            "https://push.test/1",
+            r#"server DELETE {"endpoint":"https://push.test/1"} | browser unsub 1 | browser sub 456 | server POST {"endpoint":"https://push.test/2","expirationTime":null,"keys":{"p256dh":"p2","auth":"a2"}}"#,
+            r#"server DELETE {"endpoint":"https://push.test/2"} | browser unsub 2"#,
+            "Registration failed - permission denied off",
+        ],
+    );
+}
+
 #[test]
 #[ignore = "needs Chrome; run with --ignored"]
 fn app_lock_asks_for_the_pin() {

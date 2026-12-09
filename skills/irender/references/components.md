@@ -177,9 +177,9 @@ ui-level: A spirit level from the device's own sensors, set to zero against a su
   mode         one of: surface, edge, auto  Lying on a surface, stood on an edge, or whichever it is (default `auto`)
   size         number  In px (default 220)
   children: no
-ui-push-opt-in: Offers notifications at a good moment, says why, then asks; subscribes to pushes and sends the subscription to a server, by topic. The app's service worker (`irender app`) shows them.
-  publicKey    any  The server's VAPID public key; without it, only the app's own notifications are allowed for, with no pushes
-  saveUrl      any  The subscription and topics are POSTed here as JSON, `{ subscription, topics }`, and again as they change; `subscription` is null once they're off
+ui-push-opt-in: Offers notifications at a good moment, says why, then asks; subscribes to pushes and sends the subscription to a server, by topic: to `saveUrl`, or from the events (`subscribe` with `{ subscription, endpoint, topics }`, `unsubscribe` with `{ endpoint, subscription }`, which `on` actions read as `$event`). The app's service worker (`irender app`) shows them.
+  publicKey    any  The server's VAPID public key, e.g. from state; without it, only the app's own notifications are allowed for, with no pushes. When it changes, the subscription is swapped for one under the new key
+  saveUrl      any  The subscription and topics are POSTed here as JSON, `{ subscription, topics }`, and again as they change; `subscription` is null once they're off. Or send them from the `subscribe` and `unsubscribe` events, in the shape a server wants
   topics       any  What can be chosen: `[{ value, label, description, on }]`
   bind         statekey  State key that gets `{ state, topics, endpoint }`; `state`: on, off, denied, install (an iPhone, until the app's on the home screen) or unsupported
   title        any  Default `Stay up to date`

@@ -85,6 +85,11 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 the count stops at 100. `?fail=archive` makes archiving fail (500).
                 POST api/inbox/new adds a notification at the top (to try the bell's ring),
                 answered { message, unread_count }.
+  api/push/vapid-public-key  JSON { public_key }: a VAPID key to subscribe under (block
+                keep-01), shaped as message-flow's. It's the public demo key from Google's
+                web-push examples: subscribing works, but nothing here can push with it.
+  api/push/subscriptions  POST the browser's subscription JSON ({ endpoint, keys }), kept
+                for this run; DELETE { endpoint } forgets it. GET lists their endpoints.
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
 """
 
@@ -148,6 +153,9 @@ TUS = {}
 MAX_TUS = 200 * 1024 * 1024
 # Signed storage addresses: id -> (signature, name, type).
 SIGNED = {}
+# Push subscriptions sent by block keep-01: endpoint -> the browser's subscription JSON.
+PUSH_SUBSCRIPTIONS = {}
+PUSH_PUBLIC_KEY = "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U"
 
 
 def make_inbox(n=46):
@@ -649,6 +657,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.patient_changes()
         if path.endswith("/api/live/stream"):
             return self.stream()
+        if path.endswith("/api/push/vapid-public-key"):
+            return self.send_json({"public_key": PUSH_PUBLIC_KEY})
+        if path.endswith("/api/push/subscriptions"):
+            return self.send_json({"endpoints": list(PUSH_SUBSCRIPTIONS)})
         if path.endswith("/api/inbox"):
             from urllib.parse import parse_qsl
             return self.send_json(inbox_feed(dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))))
@@ -730,6 +742,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.chat()
         if "/api/inbox/" in path:
             return self.inbox(path)
+        if path.endswith("/api/push/subscriptions"):
+            sub = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            if not isinstance(sub, dict) or not sub.get("endpoint") or not isinstance(sub.get("keys"), dict):
+                return self.send_json({"error": "a subscription is { endpoint, keys: { p256dh, auth } }"}, 400)
+            PUSH_SUBSCRIPTIONS[sub["endpoint"]] = sub
+            return self.send_json({"id": len(PUSH_SUBSCRIPTIONS), "created_at": datetime.now(timezone.utc).isoformat()})
         if path.endswith("/api/render"):
             return self.render()
         if path.endswith("/api/upload"):
@@ -776,6 +794,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = self.path.split("?", 1)[0]
+        if path.endswith("/api/push/subscriptions"):
+            sent = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            PUSH_SUBSCRIPTIONS.pop(sent.get("endpoint"), None)
+            return self.send_json({"deleted": True})
         if "/api/tus/" in path:
             TUS.pop(path.rsplit("/", 1)[1], None)
             return self.tus_reply(204)

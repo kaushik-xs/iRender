@@ -84,7 +84,9 @@ self.addEventListener("fetch", (e) => {
 // The queue, when the connection's back.
 self.addEventListener("sync", (e) => e.tag === "irender-queue" && e.waitUntil(__irenderOffline.queue.flush()));
 
-// A push: { title, body, url, icon, image, tag, actions, count, silent, data }, as JSON or text.
+// A push: { title, body, url, icon, image, tag, renotify, sticky, actions, count, silent, data },
+// as JSON or text. `requireInteraction` (or `require_interaction`) is read as `sticky`, and
+// one with a `tag` alerts again as it replaces the last unless `renotify` is false.
 self.addEventListener("push", (e) => {
   let d = {};
   try {
@@ -94,7 +96,7 @@ self.addEventListener("push", (e) => {
   }
   const icon = d.icon ?? (APP.icon ? at(APP.icon) : undefined);
   e.waitUntil(Promise.all([
-    self.registration.showNotification(d.title ?? APP.name, { body: d.body, icon, badge: d.badge ?? icon, image: d.image, tag: d.tag, renotify: !!(d.tag && d.renotify), requireInteraction: !!d.sticky, silent: !!d.silent, actions: d.actions, data: { url: d.url, ...(d.data ?? {}), actions: d.actions }, timestamp: d.at ? Date.parse(d.at) : undefined }),
+    self.registration.showNotification(d.title ?? APP.name, { body: d.body, icon, badge: d.badge ?? icon, image: d.image, tag: d.tag, renotify: !!d.tag && d.renotify !== false, requireInteraction: !!(d.sticky ?? d.requireInteraction ?? d.require_interaction), silent: !!d.silent, actions: d.actions, data: { url: d.url, ...(d.data ?? {}), actions: d.actions }, timestamp: d.at ? Date.parse(d.at) : undefined }),
     typeof d.count === "number" ? self.navigator.setAppBadge?.(d.count)?.catch(() => {}) : null,
     self.clients.matchAll({ type: "window" }).then((cs) => cs.forEach((c) => c.postMessage({ type: "push", data: d }))),
   ]));

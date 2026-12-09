@@ -1,7 +1,9 @@
 # Block: an app that keeps things: links, notes and pictures shared with it from other apps.
 # `app.share` puts it in the phone's share sheet once it's installed, `ui-share` passes
 # things on, `ui-contact-picker` invites people, `ui-push-opt-in` and `ui-app-badge` say
-# what's new, and `ui-app-lock` covers it.
+# what's new, and `ui-app-lock` covers it. The push opt-in gets its key from the server
+# and sends the browser's subscription in the shape a push server takes (examples/serve.py's
+# api/push, as message-flow's): POST the subscription, DELETE { endpoint }.
 #
 #   cargo run -p irender-cli -- render examples/blocks/keep-01.yaml --ui-kit --icon-kit -o keep/index.html
 #   cargo run -p irender-cli -- app examples/blocks/keep-01.yaml --dir keep
@@ -21,6 +23,7 @@ state:
   unread: 2
   people: []
   push: null
+  vapid: null
   locked: false
   items:
     - { id: 1, title: Lisbon in the spring, text: "https://example.com/lisbon", kind: Link }
@@ -75,7 +78,12 @@ root:
         - type: stack
           style: { gap: 16px, max-width: 720px, margin: 0 auto }
           children:
-            - { type: ui-push-opt-in, props: { bind: push, text: "When someone adds to what you keep together.", topics: [ { value: added, label: Things added }, { value: comments, label: Comments }, { value: digest, label: A weekly digest, on: false } ], test: true } }
+            - type: ui-push-opt-in
+              props: { bind: push, publicKey: "{{ vapid }}", text: "When someone adds to what you keep together.", topics: [ { value: added, label: Things added }, { value: comments, label: Comments }, { value: digest, label: A weekly digest, on: false } ], test: true }
+              on:
+                mount: { action: submit, method: GET, endpoint: api/push/vapid-public-key, on_success: { action: set_state, key: vapid, value: "{{ response.data.public_key }}" } }
+                subscribe: { action: submit, endpoint: api/push/subscriptions, body: "{{ $event.subscription }}" }
+                unsubscribe: { action: submit, method: DELETE, endpoint: api/push/subscriptions, body: { endpoint: "{{ $event.endpoint }}" } }
             - { type: ui-text, props: { variant: muted, text: "{{ unread }} new" } }
             - { type: ui-button, props: { label: Mark as read, variant: outline, disabled: "{{ unread == 0 }}" }, on: { click: { action: set_state, key: unread, value: 0 } } }
     - type: ui-app-screen
