@@ -50,6 +50,11 @@ const PROPS: &[PropDef] = &[
     PropDef::new("addLabel", PropKind::Any, "The add button's text (default `Add card`)"),
     PropDef::new("emptyText", PropKind::String, "In a column with no cards (default `No cards`)"),
     PropDef::new("columnWidth", PropKind::Number, "Each column's width in px (default 280)"),
+    PropDef::new(
+        "height",
+        PropKind::Any,
+        "The board's height: px or a CSS length. With a height (this, or one from `style`), each column scrolls its own cards; with lanes, the board scrolls",
+    ),
     PropDef::new("label", PropKind::Any, "Names the board for screen readers (default `Board`)"),
     PropDef::new("swimlanes", PropKind::String, "A card field to split the board by: a row of columns per value, e.g. `assignee`; moving a card to a lane writes it. May use state (null: no lanes)"),
     PropDef::new("lanes", PropKind::Any, "With `swimlanes`, the lanes in order: values or `{ value, label }` (default: the values as cards have them)"),
@@ -99,11 +104,24 @@ static BOARD: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("font-weight", "var(--font-weight-medium, 500)"),
         ("line-height", "1.6"),
     ]);
-    let b = pairs(&[("color", TEXT), ("font-size", fs!(14))])
+    // The board fills the component's height, if it has one: each column then reaches at
+    // most the board's bottom and scrolls its cards, header and buttons staying put.
+    let b = pairs(&[("display", "flex"), ("flex-direction", "column"), ("color", TEXT), ("font-size", fs!(14))])
         .nest(
             "& [data-kb-board]",
-            pairs(&[("display", "flex"), ("align-items", "flex-start"), ("gap", gap!(12)), ("overflow-x", "auto"), ("padding-bottom", pad!(8)), ("scrollbar-width", "thin")]),
+            pairs(&[
+                ("flex", "1 1 auto"),
+                ("min-width", "0"),
+                ("min-height", "0"),
+                ("display", "flex"),
+                ("align-items", "flex-start"),
+                ("gap", gap!(12)),
+                ("overflow-x", "auto"),
+                ("padding-bottom", pad!(8)),
+                ("scrollbar-width", "thin"),
+            ]),
         )
+        .nest("& [data-kb-board]:not([data-kb-lanes]) > [data-kb-column]", pairs(&[("max-height", "100%")]))
         .nest(
             "& [data-kb-column]",
             pairs(&[
@@ -205,7 +223,23 @@ static BOARD: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-collapsed] [data-kb-head] h3", pairs(&[("writing-mode", "vertical-rl"), ("overflow", "visible")]))
         .nest("& [data-collapsed] [data-kb-fold]", pairs(&[("margin", "0"), ("order", "-1"), ("transform", "rotate(180deg)")]))
         .nest("& [data-collapsed] :is([data-kb-cards], [data-kb-add], [data-kb-name])", pairs(&[("display", "none")]))
-        .nest("& [data-kb-cards]", pairs(&[("display", "flex"), ("flex-direction", "column"), ("gap", gap!(8)), ("min-height", "48px")]))
+        // The cards scroll in their column; the padding keeps cards' shadows and focus rings
+        // inside the scrolled box, and the negative margin keeps them where they were.
+        .nest(
+            "& [data-kb-cards]",
+            pairs(&[
+                ("flex", "1 1 auto"),
+                ("display", "flex"),
+                ("flex-direction", "column"),
+                ("gap", gap!(8)),
+                ("min-height", "48px"),
+                ("overflow-y", "auto"),
+                ("overscroll-behavior", "contain"),
+                ("scrollbar-width", "thin"),
+                ("padding", "4px"),
+                ("margin", "-4px"),
+            ]),
+        )
         .nest("& [data-kb-empty]", pairs(&[("margin", "0"), ("padding", pad!(12, 4)), ("color", MUTED), ("font-size", fs!(13)), ("text-align", "center")]))
         .nest(
             "& [data-kb-card]",
@@ -406,9 +440,15 @@ impl Component for Kanban {
             "showCards": node.prop("showCards").map(|v| dynamic(cx, node, "showCards", v)).transpose()?,
             "loading": node.prop("loading").map(|v| dynamic(cx, node, "loading", v)).transpose()?,
         });
+        let mut sizing = StyleBlock::new().set("--kb-width", format!("{width}px"));
+        if let Some(v) = node.prop("height")
+            && let Some(v) = cx.style_value(node, "height", v)?
+        {
+            sizing.push("height", v);
+        }
         let mut root = cx.element("div", node);
         root.base_style_ref(&BOARD)
-            .base_style(StyleBlock::new().set("--kb-width", format!("{width}px")))
+            .base_style(sizing)
             .behavior("ui-kanban", config)
             .attr("role", "region")
             .attr("aria-label", node.prop("label").cloned().unwrap_or_else(|| lit(cx.label("Board"))))

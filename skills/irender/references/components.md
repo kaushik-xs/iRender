@@ -1618,6 +1618,7 @@ ui-kanban: A board of columns with cards to drag between them (or move with Alt 
   addLabel     any  The add button's text (default `Add card`)
   emptyText    string  In a column with no cards (default `No cards`)
   columnWidth  number  Each column's width in px (default 280)
+  height       any  The board's height: px or a CSS length. With a height (this, or one from `style`), each column scrolls its own cards; with lanes, the board scrolls
   label        any  Names the board for screen readers (default `Board`)
   swimlanes    string  A card field to split the board by: a row of columns per value, e.g. `assignee`; moving a card to a lane writes it. May use state (null: no lanes)
   lanes        any  With `swimlanes`, the lanes in order: values or `{ value, label }` (default: the values as cards have them)

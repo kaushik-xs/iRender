@@ -8055,6 +8055,53 @@ fn kanban_long_columns_in_chrome() {
     );
 }
 
+/// A board with a height: each column reaches at most its bottom and scrolls its own
+/// cards, a redraw keeps where a column was scrolled to, and dragging near a column's
+/// bottom scrolls it. Without a height, a column grows to its cards.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn kanban_fixed_height_in_chrome() {
+    let cards: Vec<_> = (0..30).map(|i| serde_json::json!({ "id": format!("c{i}"), "column": if i < 25 { "todo" } else { "done" }, "title": format!("Card {i}") })).collect();
+    let doc = serde_json::json!({ "version": 1, "state": { "tasks": cards },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-kanban", "props": { "columns": [ "todo", "done" ], "cards": "{{ tasks }}", "bindCards": "tasks", "height": 400, "label": "Tall" } },
+            { "type": "ui-kanban", "props": { "columns": [ "todo", "done" ], "cards": "{{ tasks }}", "label": "Free" } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const [T, F] = document.querySelectorAll("[data-i-x=ui-kanban]");
+      const list = (K, c) => K.querySelector(`[data-kb-column="${c}"] > [data-kb-cards]`);
+      const h = (e) => Math.round(e.getBoundingClientRect().height);
+      try {
+        const l = list(T, "todo");
+        log("tall", h(T), h(l.closest("[data-kb-column]")) <= 400, l.scrollHeight > l.clientHeight, h(list(T, "done").closest("[data-kb-column]")) < 400);
+        log("free", h(list(F, "todo")) === list(F, "todo").scrollHeight);
+        l.scrollTop = 200;
+        // Moving a card in the other column redraws the board.
+        const d = T.querySelector('[data-kb-card="c25"]'); d.focus();
+        d.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true })); await wait(0);
+        log("kept", list(T, "todo").scrollTop, list(T, "done").querySelectorAll("[data-kb-card]")[1].getAttribute("data-kb-card"));
+        // A card dragged near the column's bottom scrolls it down.
+        const r = list(T, "todo").getBoundingClientRect(), dt = new DataTransfer();
+        T.querySelector('[data-kb-card="c26"]').dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+        const over = list(T, "todo").querySelector("[data-kb-card]");
+        over.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.bottom - 10, dataTransfer: dt }));
+        log("nudged", list(T, "todo").scrollTop > 200);
+        T.querySelector('[data-kb-card="c26"]').dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("kanban-height", &html) else { return };
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["tall 400 true true true", "free true", "kept 200 c25", "nudged true"], "\n{result}");
+}
+
 /// The carousel: slides of different widths stepped one at a time, dots marking and
 /// going to slides, `loop` going round at the ends, and `autoplay` moving on by itself
 /// while it isn't held by the pointer or paused.

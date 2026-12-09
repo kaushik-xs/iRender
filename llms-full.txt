@@ -1790,6 +1790,7 @@ ui-kanban: A board of columns with cards to drag between them (or move with Alt 
   addLabel     any  The add button's text (default `Add card`)
   emptyText    string  In a column with no cards (default `No cards`)
   columnWidth  number  Each column's width in px (default 280)
+  height       any  The board's height: px or a CSS length. With a height (this, or one from `style`), each column scrolls its own cards; with lanes, the board scrolls
   label        any  Names the board for screen readers (default `Board`)
   swimlanes    string  A card field to split the board by: a row of columns per value, e.g. `assignee`; moving a card to a lane writes it. May use state (null: no lanes)
   lanes        any  With `swimlanes`, the lanes in order: values or `{ value, label }` (default: the values as cards have them)
@@ -4354,6 +4355,8 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
 
 **Long columns.** A column that keeps growing (Done, Solved, Closed won) needn't show every card: `showCards` draws only a column's first so many, with "Show 5 more" under them for the next as many. It's a number for every column, or one per column by id: `showCards: { done: 5 }`. A card moved or added to the end of what shows stays in view. Order the cards the way they should be cut, newest first for a finished column.
 
+**A board with a height.** Give the board a height (`height: 620`, a CSS length, or one from `style`, as when it fills a panel) and each column reaches at most to the board's bottom and scrolls its own cards, its header, Add card and Load more staying in place. A redraw (a move, cards arriving) keeps where each column was scrolled to, and dragging a card near a column's top or bottom scrolls it, by touch too. Without a height the columns grow to their cards, as before. With `swimlanes`, the board scrolls as a whole instead.
+
 **Columns from the server a page at a time.** When the API has more cards than it sent, give each column its `total` (how many the server has in it, a field of the column's own through `columnFields`) or a `hasMore` flag. The header then reads "8 of 152", the `limit` counts the total, and once all the column's cards here show, a Load more button sits under them. It fires a `more` event of `{ column, count, last, filter }`: the column's id, how many of its cards are here, and the id of the last of them, to fetch the ones after it and add them to `cards`. Set `loading` to the column's id (or `true`, or a list) while it loads, for the button to say Loading… and wait; focus goes to the first new card when they come. A card whose id is on the board twice is drawn once, where it first comes, so a page that overlaps a card already moved here doesn't double it. A move's event names the cards it lands between, `prev` (above it) and `next` (below), either null at an end, so the server can place it even when the column isn't all loaded. Load more is for boards without `swimlanes`; with lanes, load each column whole.
 
 ```yaml
@@ -4383,7 +4386,7 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
 
 The block [`kanban-03`](https://github.com/kaushik-xs/iRender/blob/main/examples/blocks/kanban-03.yaml) is a support queue of 400 tickets loaded this way from `examples/serve.py`.
 
-**Props.** `columns` and `cards` (required), `bindCards`, `bindCard`, `movable` (default true), `addable`, `collapsible`, `collapsed`, `addLabel`, `emptyText`, `columnWidth` (px, default 280), `label` (default `Board`), `swimlanes`, `lanes`, `fields`, `reorderable`, `bindColumns`, `bindLanes`, `filter`, `showCards`, `loading`, `locale`; part `board`. Events `move` (`{ id, from, to, index, prev, next }`, and `fromLane`, `toLane` with lanes), `add`, `open`, `columns`, `lanes` and `more`.
+**Props.** `columns` and `cards` (required), `bindCards`, `bindCard`, `movable` (default true), `addable`, `collapsible`, `collapsed`, `addLabel`, `emptyText`, `columnWidth` (px, default 280), `label` (default `Board`), `swimlanes`, `lanes`, `fields`, `reorderable`, `bindColumns`, `bindLanes`, `filter`, `showCards`, `loading`, `height`, `locale`; part `board`. Events `move` (`{ id, from, to, index, prev, next }`, and `fromLane`, `toLane` with lanes), `add`, `open`, `columns`, `lanes` and `more`.
 
 ## Dashboard grid
 

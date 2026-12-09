@@ -5,6 +5,7 @@
 # 4 until you ask for more (`showCards`), as a finished column is the one that grows.
 # A move is sent with the tickets it lands between (`prev`, `next`), so it goes to the
 # right place on the server even in a column that isn't all loaded.
+# The board is 620px tall, so each column scrolls its own tickets.
 #
 #   python3 examples/serve.py   # then open /blocks/kanban-03.html
 version: 1
@@ -89,6 +90,8 @@ root:
                 loading: "{{ loadingColumn }}"
                 fields: [ { field: id, label: Ticket }, { field: opened, label: Opened, cell: date } ]
                 columnWidth: 260
+                # A fixed height: each column scrolls its own tickets.
+                height: 620
                 emptyText: No tickets
             - type: ui-card
               props: { title: "{{ ticket ? ticket.subject : 'No ticket open' }}", description: "{{ ticket ? ticket.id + ' · ' + ticket.status : 'Click a ticket, or press Enter on one, to see it here.' }}" }

@@ -28,6 +28,9 @@
 // that overlaps what's already here doesn't double a card. Moves name the cards the card
 // lands between (`prev` above it, `next` below), which stay right when the column isn't
 // all here.
+//
+// With a height, each column scrolls its own cards (the CSS); a redraw keeps where each
+// was scrolled to, and dragging a card near a column's top or bottom scrolls it.
 (window.__irenderBehaviors ||= {})["ui-kanban"] = (el, api) => {
   const cfg = api.config;
   // Interface text in the document's words (its `labels`), by the English.
@@ -346,7 +349,22 @@
     }
     return section;
   }
+  // Where each cell's cards were scrolled to, kept through a redraw. Template cards may
+  // come at the runtime's next update, so they're put back then too, once.
+  let scrolls = null;
+  const keepScrolls = () => {
+    const m = new Map();
+    for (const l of $$("[data-kb-cards]")) if (l.scrollTop) m.set(cellSel(l.closest("[data-kb-column]")), l.scrollTop);
+    if (m.size) scrolls = m;
+  };
+  const putScrolls = () => {
+    for (const [sel, top] of scrolls ?? []) {
+      const l = $(`${sel} > [data-kb-cards]`);
+      if (l) l.scrollTop = top;
+    }
+  };
   function draw() {
+    keepScrolls();
     laneField = resolve(cfg.swimlanes) || null;
     readFields();
     const cols = columns(), all = cards();
@@ -394,6 +412,8 @@
     // Template cards: the runtime draws them now (or at its first update).
     if (proto) api.lists(supplies);
     own();
+    putScrolls();
+    if (!proto) scrolls = null;
     if (hadFocus && focusId) $(`[data-kb-card="${CSS.escape(focusId)}"]`)?.focus();
     if (grip) $(`[data-kb-grip="${CSS.escape(grip)}"]`)?.focus();
     if (laneGrip !== null) $(`[data-kb-lane-grip="${CSS.escape(laneGrip)}"]`)?.focus();
@@ -744,6 +764,14 @@
     return col && board.contains(col) && !col.hasAttribute("data-collapsed") ? col : null;
   };
   // Shows where a card dropped at height `y` in `col` lands.
+  // Near the top or bottom of a column that scrolls, it scrolls that way.
+  const EDGE = 40;
+  const nudge = (list, y) => {
+    if (list.scrollHeight <= list.clientHeight) return false;
+    const r = list.getBoundingClientRect(), before = list.scrollTop;
+    list.scrollTop += y < r.top + EDGE ? -12 : y > r.bottom - EDGE ? 12 : 0;
+    return list.scrollTop !== before;
+  };
   function showDrop(col, y) {
     const list = $("[data-kb-cards]", col);
     const { items, at } = slot(list, y);
@@ -785,6 +813,7 @@
     if (!col) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
+    nudge($("[data-kb-cards]", col), e.clientY);
     showDrop(col, e.clientY);
   });
   board.addEventListener("dragleave", (e) => !board.contains(e.relatedTarget) && clear());
@@ -829,6 +858,11 @@
     over(x, y, under) {
       const col = columnAt(under);
       col ? showDrop(col, y) : clear();
+    },
+    // Held near a column's edge, it goes on scrolling.
+    scrolls: (x, y, under) => {
+      const list = columnAt(under)?.querySelector("[data-kb-cards]");
+      return !!list && nudge(list, y);
     },
     drop(x, y, under) {
       const col = columnAt(under);
@@ -891,7 +925,11 @@
     update() {
       const now = [resolve(cfg.columns), resolve(cfg.cards), resolve(cfg.lanes), resolve(cfg.swimlanes), resolve(cfg.fields), JSON.stringify(filter()), JSON.stringify([deep(cfg.showCards), resolve(cfg.loading)]), JSON.stringify([deep(cfg.columnFields), deep(cfg.cardFields)])];
       // Template cards the runtime has just drawn.
-      if (proto) own();
+      if (proto) {
+        own();
+        putScrolls();
+        scrolls = null;
+      }
       if (last && now.every((x, n) => x === last[n])) return;
       last = now;
       draw();

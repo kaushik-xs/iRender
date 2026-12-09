@@ -6,7 +6,8 @@
 //
 //   window.__irenderTouchDrag(root, {
 //     pick(target) → the element to drag, or null
-//     start(el), over(x, y, under), drop(x, y, under), end(), scroller: element
+//     start(el), over(x, y, under), drop(x, y, under), end(), scroller: element,
+//     scrolls(x, y, under): scrolls what's under the finger near its edge, true if it did
 //   })
 //
 // `under` is the element under the finger. `end` runs after a drop or a cancel.
@@ -78,6 +79,8 @@ window.__irenderTouchDrag ||= (root, o) => {
       scrollBy(0, v);
       scrolled ||= scrollY !== before;
     }
+    // And anything else the caller scrolls (a column under the finger), told where it is.
+    if (o.scrolls?.(x, y, under(x, y))) scrolled = true;
     o.over(x, y, under(x, y));
     if (scrolled) frame = requestAnimationFrame(follow);
   }
