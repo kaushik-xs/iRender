@@ -966,13 +966,44 @@ As an activity feed, with each entry's `when` a date and time (`2026-11-20T16:40
     bindCards: deals
 ```
 
-`columnFields` names `id`, `title`, `tone` and `limit`; `cardFields` names `id`, `column`, `title`, `description`, `tags`, `assignee`, `due` and `priority`. A move sets the card's own column field (a dotted one inside its object) and keeps every other field it has; Add card writes the new card's own `id`, `column` and `title` fields; the `move` event's `id`, `from` and `to` are the values, whatever their fields are called. A card template keeps the card as it is (`{{ card.subject }}`), keyed by its own id. Either may use state. `swimlanes`, `fields` and `filter` already name the cards' own fields.
+`columnFields` names `id`, `title`, `tone`, `limit`, `total` and `hasMore`; `cardFields` names `id`, `column`, `title`, `description`, `tags`, `assignee`, `due` and `priority`. A move sets the card's own column field (a dotted one inside its object) and keeps every other field it has; Add card writes the new card's own `id`, `column` and `title` fields; the `move` event's `id`, `from` and `to` are the values, whatever their fields are called. A card template keeps the card as it is (`{{ card.subject }}`), keyed by its own id. Either may use state. `swimlanes`, `fields` and `filter` already name the cards' own fields.
 
 **Moving columns.** With `reorderable`, each column's header has a grip: drag it onto another header (its first half puts it before that column, its second after), or focus it and press Left or Right. By touch, hold the grip for a moment first; the header then follows the finger. With `swimlanes`, each lane's header has a grip too (not the lane of cards without a value, which stays last): drag it onto another lane (its top half puts it before, its bottom half after), or focus it and press Up or Down. The lanes' new order goes to `bindLanes`, the state key `lanes` reads, written as `lanes` had them (values, or `{ value, label }`s), with a `lanes` event of `{ lane, from, to, lanes }`. The columns' new order goes to `bindColumns` (the state key `columns` reads), with a `columns` event, and is announced.
 
 **Filtering.** `filter` shows only the cards that pass, `{ field: condition }` in the same format as `ui-data-table`'s and `ui-chart`'s `filter`, so a `ui-filters` panel's `bind` narrows a board too: `filter: "{{ boardFilter }}"`, or `{ assignee: "{{ owner }}" }`. A column's count reads "2 of 6" while some of its cards are hidden; a `limit` still counts all of them. Moving a card places it among the cards shown, and the hidden ones keep their places in `bindCards`. A card added or moved so that it no longer passes drops out of view. The filter is applied in the browser, so the server's first drawing shows every card (block crm-01).
 
-**Props.** `columns` and `cards` (required), `bindCards`, `bindCard`, `movable` (default true), `addable`, `collapsible`, `collapsed`, `addLabel`, `emptyText`, `columnWidth` (px, default 280), `label` (default `Board`), `swimlanes`, `lanes`, `fields`, `reorderable`, `bindColumns`, `bindLanes`, `filter`, `locale`; part `board`.
+**Long columns.** A column that keeps growing (Done, Solved, Closed won) needn't show every card: `showCards` draws only a column's first so many, with "Show 5 more" under them for the next as many. It's a number for every column, or one per column by id: `showCards: { done: 5 }`. A card moved or added to the end of what shows stays in view. Order the cards the way they should be cut, newest first for a finished column.
+
+**Columns from the server a page at a time.** When the API has more cards than it sent, give each column its `total` (how many the server has in it, a field of the column's own through `columnFields`) or a `hasMore` flag. The header then reads "8 of 152", the `limit` counts the total, and once all the column's cards here show, a Load more button sits under them. It fires a `more` event of `{ column, count, last, filter }`: the column's id, how many of its cards are here, and the id of the last of them, to fetch the ones after it and add them to `cards`. Set `loading` to the column's id (or `true`, or a list) while it loads, for the button to say Loading… and wait; focus goes to the first new card when they come. A card whose id is on the board twice is drawn once, where it first comes, so a page that overlaps a card already moved here doesn't double it. A move's event names the cards it lands between, `prev` (above it) and `next` (below), either null at an end, so the server can place it even when the column isn't all loaded. Load more is for boards without `swimlanes`; with lanes, load each column whole.
+
+```yaml
+- type: ui-kanban
+  props:
+    columns: "{{ columns }}"        # [{ status: Solved, name: Solved, count: 152 }]
+    columnFields: { id: status, title: name, total: count }
+    cards: "{{ tickets }}"
+    cardFields: { column: status, title: subject }
+    bindCards: tickets
+    showCards: { Solved: 4 }
+    loading: "{{ loadingColumn }}"
+  on:
+    more:
+      - { action: set_state, key: loadingColumn, value: "{{ $event.column }}" }
+      - action: submit
+        method: GET
+        endpoint: api/board
+        body: { status: "{{ $event.column }}", after: "{{ $event.last }}", limit: 8 }
+        on_success: { action: set_state, key: tickets, value: "{{ flat([tickets, response.data.tickets]) }}" }
+      - { action: set_state, key: loadingColumn, value: null }
+    move:
+      action: submit
+      endpoint: api/board/move
+      body: { id: "{{ $event.id }}", status: "{{ $event.to }}", prev: "{{ $event.prev }}", next: "{{ $event.next }}" }
+```
+
+The block [`kanban-03`](../../examples/blocks/kanban-03.yaml) is a support queue of 400 tickets loaded this way from `examples/serve.py`.
+
+**Props.** `columns` and `cards` (required), `bindCards`, `bindCard`, `movable` (default true), `addable`, `collapsible`, `collapsed`, `addLabel`, `emptyText`, `columnWidth` (px, default 280), `label` (default `Board`), `swimlanes`, `lanes`, `fields`, `reorderable`, `bindColumns`, `bindLanes`, `filter`, `showCards`, `loading`, `locale`; part `board`. Events `move` (`{ id, from, to, index, prev, next }`, and `fromLane`, `toLane` with lanes), `add`, `open`, `columns`, `lanes` and `more`.
 
 ## Dashboard grid
 

@@ -1458,6 +1458,9 @@ root: …
 "{n} of {total}": "{n} of {total}"
 "{n} cards": { one: "{n} card", other: "{n} cards" }
 "No cards": "No cards"
+"Show {n} more": { one: "Show {n} more", other: "Show {n} more" }
+"Loading…": "Loading…"
+"Load more": "Load more"
 "Card title, then Enter": "Card title, then Enter"
 "New card in {name}": "New card in {name}"
 "Add card": "Add card"
@@ -1480,6 +1483,10 @@ root: …
 "No {field}": "No {field}"
 "Move column {name}": "Move column {name}"
 "Drag, or press Left or Right, to move the column": "Drag, or press Left or Right, to move the column"
+"{n} of {total}": "{n} of {total}"
+"Show {n} more": { one: "Show {n} more", other: "Show {n} more" }
+"Loading…": "Loading…"
+"Load more": "Load more"
 "{priority} priority": "{priority} priority"
 "due {date}": "due {date}"
 "assigned to {name}": "assigned to {name}"
@@ -2099,6 +2106,7 @@ root: …
 `share.js`
 
 ```yaml
+"Something went wrong": "Something went wrong"
 "Pushes need the app's service worker": "Pushes need the app's service worker"
 "This is what one looks like.": "This is what one looks like."
 "Stay up to date": "Stay up to date"

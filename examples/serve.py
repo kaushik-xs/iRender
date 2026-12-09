@@ -90,6 +90,13 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 web-push examples: subscribing works, but nothing here can push with it.
   api/push/subscriptions  POST the browser's subscription JSON ({ endpoint, keys }), kept
                 for this run; DELETE { endpoint } forgets it. GET lists their endpoints.
+  api/board     JSON: a support queue as a board (block kanban-03), from the tickets above.
+                Without `status`, { columns, tickets }: each status with its `count`, and
+                its first `limit` tickets (default 8). With `status=<s>&after=<id>`, that
+                status's next `limit` after ticket <id>, as { tickets, columns }, after
+                400 ms. POST api/board/move { id, status, prev, next } puts a ticket in
+                status <s> between tickets `prev` and `next` (either may be null), and
+                answers { ticket, columns }. Kept for this run.
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
 """
 
@@ -290,6 +297,44 @@ def make_tickets(n=400):
 
 
 TICKETS = make_tickets()
+# The board's order of the tickets (block kanban-03): a rank each, lower first.
+BOARD_RANK = {t["id"]: float(i) for i, t in enumerate(TICKETS)}
+BOARD_STATUSES = [("Open", "info"), ("Pending", "warning"), ("On hold", "neutral"), ("Solved", "success")]
+
+
+def board_columns():
+    return [{"status": s, "name": s, "tone": tone, "count": sum(1 for t in TICKETS if t["status"] == s)} for s, tone in BOARD_STATUSES]
+
+
+def board_card(t):
+    return {k: t[k] for k in ("id", "subject", "status", "priority", "opened")}
+
+
+def board_tickets(status, after=None, limit=8):
+    """Tickets in `status` by rank, the `limit` after ticket `after` (or the first)."""
+    rows = sorted((t for t in TICKETS if t["status"] == status), key=lambda t: BOARD_RANK[t["id"]])
+    ids = [t["id"] for t in rows]
+    start = ids.index(after) + 1 if after in ids else 0
+    return [board_card(t) for t in rows[start:start + limit]]
+
+
+def board(query):
+    limit = max(1, min(50, int(query.get("limit") or 8)))
+    if query.get("status"):
+        time.sleep(0.4)
+        return {"tickets": board_tickets(query["status"], query.get("after"), limit), "columns": board_columns()}
+    return {"columns": board_columns(), "tickets": [c for s, _ in BOARD_STATUSES for c in board_tickets(s, None, limit)]}
+
+
+def board_move(change):
+    """Ticket `id` to `status`, ranked between `prev` and `next` (by their ranks)."""
+    t = next((t for t in TICKETS if t["id"] == change.get("id")), None)
+    if t is None or change.get("status") not in [s for s, _ in BOARD_STATUSES]:
+        return None
+    t["status"] = change["status"]
+    lo, hi = BOARD_RANK.get(change.get("prev")), BOARD_RANK.get(change.get("next"))
+    BOARD_RANK[t["id"]] = (lo + hi) / 2 if lo is not None and hi is not None else lo + 1 if lo is not None else hi - 1 if hi is not None else BOARD_RANK[t["id"]]
+    return {"ticket": board_card(t), "columns": board_columns()}
 
 
 def listing(rows, query, searched_fields):
@@ -664,6 +709,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path.endswith("/api/inbox"):
             from urllib.parse import parse_qsl
             return self.send_json(inbox_feed(dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))))
+        if path.endswith("/api/board"):
+            from urllib.parse import parse_qsl
+            return self.send_json(board(dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))))
         if path.endswith("/api/budget"):
             from urllib.parse import parse_qsl
             query = dict(parse_qsl(self.path.split("?", 1)[1] if "?" in self.path else ""))
@@ -742,6 +790,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.chat()
         if "/api/inbox/" in path:
             return self.inbox(path)
+        if path.endswith("/api/board/move"):
+            moved = board_move(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))
+            return self.send_json(moved) if moved else self.send_json({"error": "no such ticket or status"}, 404)
         if path.endswith("/api/push/subscriptions"):
             sub = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             if not isinstance(sub, dict) or not sub.get("endpoint") or not isinstance(sub.get("keys"), dict):

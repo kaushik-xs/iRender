@@ -1605,9 +1605,9 @@ ui-tile: One tile of a `ui-dashboard-grid`: its place (`x`, `y`, `w`, `h` in gri
   layouts      any  Its place at the grid's smaller `breakpoints`: `{ md: { x, y, w, h } }` (default: worked out from the largest)
   children: yes
 ui-kanban: A board of columns with cards to drag between them (or move with Alt and the arrow keys), add to, and open. The new order goes to `bindCards`, with `move`, `add` and `open` events. Children, if any, are each card's content, with the card as `card` (and its place in its cell as `index`).
-  columns      any (required)  The columns, in order: `{ id, title, tone, limit }` (or plain names). `limit` marks a column over it
+  columns      any (required)  The columns, in order: `{ id, title, tone, limit, total, hasMore }` (or plain names). `limit` marks a column over it; `total` is how many cards the server has in it, and a column with more than are here (or `hasMore`) gets Load more
   cards        any (required)  The cards, in order: `{ id, column, title, description, tags, assignee, due, priority }`, usually from state, e.g. `{{ tasks }}`
-  columnFields any  The columns' own field names (or dotted paths) for those above, e.g. `{ id: stage_id, title: name }`. May use state
+  columnFields any  The columns' own field names (or dotted paths) for those above, e.g. `{ id: stage_id, title: name, total: deal_count }`. May use state
   cardFields   any  The cards' own field names (or dotted paths) for those above, e.g. `{ id: deal_id, column: stage, title: subject, assignee: owner }`; moves and new cards write these. May use state
   bindCards    statekey  State key the cards are in: moves and new cards are written back to it
   bindCard     statekey  State key that gets the card clicked or opened with Enter
@@ -1627,6 +1627,8 @@ ui-kanban: A board of columns with cards to drag between them (or move with Alt 
   bindLanes    statekey  State key `lanes` reads: a moved lane's new order is written back to it
   locale       string  Locale for `date` fields (default: the document's `lang`)
   filter       any  Shows only the cards that pass: `{ field: condition }`, as `ui-data-table`'s and `ui-chart`'s `filter`, e.g. a `ui-filters` panel's `bind`. Applied in the browser
+  showCards    any  Draws only a column's first so many cards, with Show n more under them for the next as many: a number, or one per column by id, e.g. `{ done: 5 }`. May use state
+  loading      any  A column's Load more is busy: `true`, the column's id, or a list of them, e.g. `{{ loadingColumn }}` set by the `more` event's action
   parts: board
   children: yes
 ui-event-calendar: Events in a month grid, a week of hours, or a list by day, coloured by category, with a toolbar to move through time. Clicks go to `bindEvent` (an event) and `bindDay` (a day, e.g. to add one).

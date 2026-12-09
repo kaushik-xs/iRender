@@ -19,7 +19,12 @@ const CARD_INDEX: &str = "index";
 pub struct Kanban;
 
 const PROPS: &[PropDef] = &[
-    PropDef::new("columns", PropKind::Any, "The columns, in order: `{ id, title, tone, limit }` (or plain names). `limit` marks a column over it").required(),
+    PropDef::new(
+        "columns",
+        PropKind::Any,
+        "The columns, in order: `{ id, title, tone, limit, total, hasMore }` (or plain names). `limit` marks a column over it; `total` is how many cards the server has in it, and a column with more than are here (or `hasMore`) gets Load more",
+    )
+    .required(),
     PropDef::new(
         "cards",
         PropKind::Any,
@@ -29,7 +34,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new(
         "columnFields",
         PropKind::Any,
-        "The columns' own field names (or dotted paths) for those above, e.g. `{ id: stage_id, title: name }`. May use state",
+        "The columns' own field names (or dotted paths) for those above, e.g. `{ id: stage_id, title: name, total: deal_count }`. May use state",
     ),
     PropDef::new(
         "cardFields",
@@ -65,6 +70,16 @@ const PROPS: &[PropDef] = &[
         "filter",
         PropKind::Any,
         "Shows only the cards that pass: `{ field: condition }`, as `ui-data-table`'s and `ui-chart`'s `filter`, e.g. a `ui-filters` panel's `bind`. Applied in the browser",
+    ),
+    PropDef::new(
+        "showCards",
+        PropKind::Any,
+        "Draws only a column's first so many cards, with Show n more under them for the next as many: a number, or one per column by id, e.g. `{ done: 5 }`. May use state",
+    ),
+    PropDef::new(
+        "loading",
+        PropKind::Any,
+        "A column's Load more is busy: `true`, the column's id, or a list of them, e.g. `{{ loadingColumn }}` set by the `more` event's action",
     ),
 ];
 
@@ -254,6 +269,24 @@ static BOARD: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("cursor", "pointer"),
             ]),
         )
+        // Show n more and Load more: a quiet full-width button under the cards.
+        .nest(
+            "& [data-kb-more]",
+            pairs(&[
+                ("padding", pad!(6, 8)),
+                ("border", "var(--border-width, 1px) dashed color-mix(in srgb, var(--color-text) 18%, transparent)"),
+                ("border-radius", "var(--radius-control, var(--radius-md))"),
+                ("background", "transparent"),
+                ("color", MUTED),
+                ("font", "inherit"),
+                ("font-size", fs!(13)),
+                ("cursor", "pointer"),
+            ]),
+        )
+        .nest("& [data-kb-more]:hover:not(:disabled)", pairs(&[("background", "color-mix(in srgb, var(--color-text) 6%, transparent)"), ("color", TEXT)]))
+        .nest("& [data-kb-more]:disabled", pairs(&[("cursor", "progress"), ("opacity", ".7")]))
+        .nest("& [data-kb-more]:focus-visible", forms::focus_ring())
+        .nest("& [data-collapsed] [data-kb-more]", pairs(&[("display", "none")]))
         .nest("& [data-kb-add]:hover", pairs(&[("background", "color-mix(in srgb, var(--color-text) 6%, transparent)"), ("color", TEXT)]))
         .nest("& [data-kb-add]:focus-visible", forms::focus_ring())
         .nest(
@@ -370,6 +403,8 @@ impl Component for Kanban {
             "bindColumns": cx.prop_string(node, "bindColumns"),
             "bindLanes": cx.prop_string(node, "bindLanes"),
             "locale": crate::locale(cx, node),
+            "showCards": node.prop("showCards").map(|v| dynamic(cx, node, "showCards", v)).transpose()?,
+            "loading": node.prop("loading").map(|v| dynamic(cx, node, "loading", v)).transpose()?,
         });
         let mut root = cx.element("div", node);
         root.base_style_ref(&BOARD)
@@ -394,6 +429,8 @@ impl Component for Kanban {
             reorderable,
             fields: &fields,
             keys: &keys,
+            show: cx.prop(node, "showCards").unwrap_or(Json::Null),
+            loading: cx.prop(node, "loading").unwrap_or(Json::Null),
             template: (!node.children.is_empty()).then_some(node),
         };
         let mut first = true;
@@ -507,10 +544,49 @@ struct Look<'a> {
     keys: &'a Keys,
     /// The component, when its children are the cards' content.
     template: Option<&'a Node>,
+    /// `showCards`: a number, or one per column by id.
+    show: Json,
+    /// `loading`: true, a column's id, or a list of them.
+    loading: Json,
+}
+impl Look<'_> {
+    /// How many cards column `id` draws at first, if not all.
+    fn cap(&self, id: &str) -> Option<usize> {
+        let n = match &self.show {
+            Json::Object(m) => m.get(id),
+            Json::Null => None,
+            other => Some(other),
+        }?;
+        let n = expr::to_num(n);
+        (n >= 1.0).then_some(n as usize)
+    }
+    fn busy(&self, id: &str) -> bool {
+        match &self.loading {
+            Json::Bool(b) => *b,
+            Json::Array(a) => a.iter().any(|x| expr::stringify(x) == id),
+            Json::Null => false,
+            other => expr::stringify(other) == id,
+        }
+    }
+}
+/// How many cards column `col` has: `total` (the server's), or those here, if more.
+fn count_of(keys: &Keys, col: &Json, here: usize) -> usize {
+    match keys.col(col, "total").filter(|t| !t.is_null() && **t != json!("")) {
+        Some(t) => (expr::to_num(t).max(0.0) as usize).max(here),
+        None => here,
+    }
+}
+/// The server has more of column `col` than the `here` it sent: its `hasMore`, else a
+/// `total` above them.
+fn server_more(keys: &Keys, col: &Json, here: usize) -> bool {
+    match keys.col(col, "hasMore").filter(|v| !v.is_null()) {
+        Some(v) => expr::truthy(v),
+        None => keys.col(col, "total").filter(|t| !t.is_null() && **t != json!("")).is_some_and(|t| expr::to_num(t) > here as f64),
+    }
 }
 
 /// The board's names for a column's fields, and for a card's.
-const COL_NAMES: &[&str] = &["id", "title", "tone", "limit"];
+const COL_NAMES: &[&str] = &["id", "title", "tone", "limit", "total", "hasMore"];
 const CARD_NAMES: &[&str] = &["id", "column", "title", "description", "tags", "assignee", "due", "priority"];
 
 /// Where the columns and cards keep each field the board uses: the board's own name, or
@@ -619,8 +695,9 @@ fn lanes_of(cx: &RenderCx<'_>, node: &Node, field: &str, cards: &[Json]) -> Resu
 
 /// A column's header: its grip (`reorderable`), dot, title, count of every card in it,
 /// and fold button.
-fn column_head(cx: &mut RenderCx<'_>, node: &Node, look: &Look<'_>, col: &Json, count: usize, collapsed: &[String]) -> Result<(), RenderError> {
+fn column_head(cx: &mut RenderCx<'_>, node: &Node, look: &Look<'_>, col: &Json, here: usize, collapsed: &[String]) -> Result<(), RenderError> {
     let (id, title) = (look.keys.col_id(col), look.keys.col_title(col));
+    let count = count_of(look.keys, col, here);
     let limit = look.keys.col(col, "limit").filter(|l| !l.is_null()).map(expr::to_num);
     let folded = collapsed.contains(&id);
     let mut head = Element::new("header");
@@ -648,6 +725,7 @@ fn column_head(cx: &mut RenderCx<'_>, node: &Node, look: &Look<'_>, col: &Json, 
     let mut n = Element::new("span");
     n.attr("data-kb-count", true).text(lit(match limit {
         Some(l) => format!("{count} / {l}"),
+        None if here < count => cx.label_with("{n} of {total}", &[("n", &here.to_string()), ("total", &count.to_string())]),
         None => count.to_string(),
     }));
     cx.open(&n, node)?;
@@ -692,7 +770,7 @@ fn column_cell(
     if let Some(t) = look.keys.col(col, "tone").filter(|t| !t.is_null()) {
         section.attr("data-tone", expr::stringify(t));
     }
-    if limit.is_some_and(|l| in_column as f64 > l) {
+    if limit.is_some_and(|l| count_of(look.keys, col, in_column) as f64 > l) {
         section.attr("data-over", true);
     }
     if collapsed.contains(&id) {
@@ -705,7 +783,10 @@ fn column_cell(
     let mut list = Element::new("div");
     list.attr("data-kb-cards", true).attr("role", "list");
     cx.open(&list, node)?;
-    for (i, c) in mine.iter().enumerate() {
+    // `showCards`: the first so many, the rest behind Show n more.
+    let cap = look.cap(&id);
+    let rest = cap.map_or(0, |n| mine.len().saturating_sub(n));
+    for (i, c) in mine.iter().take(mine.len() - rest).enumerate() {
         card(cx, node, c, i, look, *first)?;
         *first = false;
     }
@@ -716,6 +797,28 @@ fn column_cell(
         cx.close("p");
     }
     cx.close("div");
+    // Under the cards: Show n more, or (all shown, no lanes) Load more from the server.
+    let load = rest == 0 && lane.is_none() && server_more(look.keys, col, in_column);
+    if rest > 0 || load {
+        let busy = load && look.busy(&id);
+        let mut b = Element::new("button");
+        b.attr("type", "button").attr("data-kb-more", if rest > 0 { "show" } else { "load" });
+        if load {
+            b.attr("aria-busy", if busy { "true" } else { "false" });
+        }
+        if busy {
+            b.attr("disabled", true);
+        }
+        b.text(lit(if rest > 0 {
+            cx.label_count("Show {n} more", "Show {n} more", rest.min(cap.unwrap_or(rest)) as f64)
+        } else if busy {
+            cx.label("Loading…")
+        } else {
+            cx.label("Load more")
+        }));
+        cx.open(&b, node)?;
+        cx.close("button");
+    }
     if look.addable {
         let mut b = Element::new("button");
         b.attr("type", "button").attr("data-kb-add", true);

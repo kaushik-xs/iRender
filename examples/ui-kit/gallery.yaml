@@ -229,6 +229,16 @@ state:
     - { id: k4, column: doing, title: Safari sign-out bug, tags: [ { label: Bug, tone: danger } ], assignee: Meera Iyer, priority: Urgent, due: Today }
     - { id: k5, column: done, title: Scroll spy, tags: [ { label: Shipped, tone: success } ] }
   boardCard: null
+  # A finished column that has grown long, for `showCards`.
+  longBoard:
+    - { id: l1, column: doing, title: Release notes }
+    - { id: l2, column: done, title: Scroll spy }
+    - { id: l3, column: done, title: Tree select }
+    - { id: l4, column: done, title: Masked input }
+    - { id: l5, column: done, title: Signature pad }
+    - { id: l6, column: done, title: QR codes }
+    - { id: l7, column: done, title: Query builder }
+    - { id: l8, column: done, title: Image cropper }
   calEvent: null
   noteOpen: null
   railSection: messages
@@ -2604,6 +2614,17 @@ root:
                     columnWidth: 260
                     label: Gallery board
                 - { type: ui-text, props: { variant: muted, text: "{{ boardCard ? 'Opened: ' + boardCard.title : 'No card opened yet.' }}" } }
+                - type: ui-text
+                  props: { variant: muted, text: "A long column: showCards draws Done's first 3, with Show 3 more for the next. A column whose total (from the server) is above the cards here gets Load more instead; see block kanban-03." }
+                  style: { margin-top: 12 }
+                - type: ui-kanban
+                  props:
+                    columns: [ { id: doing, title: In progress, tone: primary }, { id: done, title: Done, tone: success } ]
+                    cards: "{{ longBoard }}"
+                    bindCards: longBoard
+                    showCards: { done: 3 }
+                    columnWidth: 260
+                    label: Gallery board with a long column
                 - { type: if, props: { when: "{{ api.kanban.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.kanban }}", as: c }

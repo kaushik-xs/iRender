@@ -18,6 +18,16 @@
 // the lanes' order to `bindLanes`.
 // With `filter` (`{ field: condition }`, as the data table's and `ui-chart`'s), only the
 // cards that pass are drawn; moves place a card among the ones shown and keep the rest.
+//
+// Long columns: `showCards` draws a column's first so many cards (a number, or one per
+// column by id), with "Show n more" under them for the next as many. A column whose
+// `total` is more than the cards it has (or whose `hasMore` says so) gets Load more once
+// all its cards show: a `more` event with the column, how many cards it has, and the id
+// of its last (`last`), for the page to fetch the next ones and add them to `cards`.
+// A card whose id is on the board twice is drawn once, where it comes first, so a page
+// that overlaps what's already here doesn't double a card. Moves name the cards the card
+// lands between (`prev` above it, `next` below), which stay right when the column isn't
+// all here.
 (window.__irenderBehaviors ||= {})["ui-kanban"] = (el, api) => {
   const cfg = api.config;
   // Interface text in the document's words (its `labels`), by the English.
@@ -48,7 +58,7 @@
   };
   // The columns' and cards' fields by the board's names: their own through `columnFields`
   // and `cardFields` (names or dotted paths, which may follow state), read again on each draw.
-  const COL = ["id", "title", "tone", "limit"];
+  const COL = ["id", "title", "tone", "limit", "total", "hasMore"];
   const CARD = ["id", "column", "title", "description", "tags", "assignee", "due", "priority"];
   const named = (names, given) => Object.fromEntries(names.map((n) => [n, isObj(given) && typeof given[n] === "string" && given[n] ? given[n] : n]));
   let CF, KF;
@@ -62,11 +72,27 @@
   const view = (c) => {
     if (!isObj(c)) return { id: c, title: c };
     const id = at(c, CF.id);
-    return { id, title: at(c, CF.title) ?? id, tone: at(c, CF.tone), limit: at(c, CF.limit) };
+    return { id, title: at(c, CF.title) ?? id, tone: at(c, CF.tone), limit: at(c, CF.limit), total: at(c, CF.total), hasMore: at(c, CF.hasMore) };
   };
   const columns = () => (Array.isArray(resolve(cfg.columns)) ? resolve(cfg.columns) : []).map(view);
-  const allCards = () => (Array.isArray(resolve(cfg.cards)) ? resolve(cfg.cards) : []);
   const key = (v) => (v == null ? "" : String(v));
+  // The cards, each id once (where it first comes), for the same list the same answer.
+  let seenList = null, seenOnce = [];
+  const allCards = () => {
+    const list = resolve(cfg.cards);
+    if (!Array.isArray(list)) return [];
+    if (list !== seenList) {
+      const ids = new Set();
+      seenList = list;
+      seenOnce = list.filter((c) => {
+        const id = key(K(c, "id"));
+        if (id === "" || !ids.has(id)) return ids.add(id), true;
+        return false;
+      });
+      if (seenOnce.length === list.length) seenOnce = list;
+    }
+    return seenOnce;
+  };
   const say = (text) => {
     live.textContent = "";
     setTimeout(() => (live.textContent = text), 30);
@@ -146,6 +172,30 @@
   const laneOf = (c) => (laneField ? laneKey(at(c, laneField)) : null);
   const foldedLanes = new Set();
 
+  // ---- long columns: `showCards` per column, and how many more each cell has shown
+  // (by "column|lane"); a cell opened by Load more shows all it gets.
+  const more = new Map();
+  const capOf = (col) => {
+    const s = deep(cfg.showCards);
+    const n = isObj(s) ? s[key(col)] : s;
+    return n == null || n === "" || !(Number(n) > 0) ? null : Math.floor(Number(n));
+  };
+  const limitOf = (col, lane) => {
+    const cap = capOf(col), extra = more.get(cellKey(col, lane));
+    return cap == null || extra === Infinity ? Infinity : cap + (extra ?? 0);
+  };
+  // The server has more of column `col`: its `hasMore`, else a `total` above what's here.
+  const serverMore = (col) => {
+    if (col.hasMore != null) return !!col.hasMore;
+    return col.total != null && col.total !== "" && allCards().filter((c) => key(K(c, "column")) === key(col.id)).length < Number(col.total);
+  };
+  // `loading`: true, a column's id, or a list of them.
+  const loadingCol = (id) => {
+    const l = resolve(cfg.loading);
+    return l === true || (Array.isArray(l) ? l.map(key).includes(id) : l != null && l !== false && key(l) === id);
+  };
+  let loadAsked = null; // { col, n }: Load more pressed in column col, with n cards then
+
   // ---- drawing (the same markup as kanban.rs)
   const make = (tag, attrs = {}, text) => {
     const e = document.createElement(tag);
@@ -221,8 +271,10 @@
   const cellKey = (col, lane) => `${col}|${lane ?? ""}`;
   // A column's header: its dot, title, count (of every lane), fold button and grip.
   function header(col, mine) {
-    // Filtered, "2 of 5"; a limit counts every card in the column.
-    const total = allCards().filter((c) => key(K(c, "column")) === key(col.id)).length;
+    // Filtered, "2 of 5"; a limit counts every card in the column, and `total` those
+    // the server has too.
+    const here = allCards().filter((c) => key(K(c, "column")) === key(col.id)).length;
+    const total = col.total != null && col.total !== "" ? Math.max(Number(col.total) || 0, here) : here;
     const id = key(col.id), title = String(col.title ?? id);
     const head = make("header", { "data-kb-head": "" });
     if (cfg.reorderable) {
@@ -243,7 +295,11 @@
   function cell(col, lane, mine, withHead) {
     const id = key(col.id), title = String(col.title ?? id);
     const all = allCards().filter((c) => key(K(c, "column")) === id);
-    const over = col.limit != null && all.length > Number(col.limit);
+    const count = col.total != null && col.total !== "" ? Math.max(Number(col.total) || 0, all.length) : all.length;
+    const over = col.limit != null && count > Number(col.limit);
+    // `showCards`: the first so many, the rest behind "Show n more".
+    const limit = limitOf(id, lane?.key ?? null), rest = Math.max(0, mine.length - limit);
+    const cards_ = rest ? mine.slice(0, limit) : mine;
     const name = lane?.key == null ? title : `${title}, ${lane.name}`;
     const section = make("section", { "data-kb-column": id, "data-kb-lane": lane?.key ?? null, "data-tone": col.tone ?? null, "data-over": over, "data-collapsed": collapsed.has(id), "aria-label": `${name}, ${L(["{n} card", "{n} cards"], { n: mine.length })}` });
     if (withHead) section.append(header(col, mine));
@@ -255,10 +311,10 @@
       list.removeAttribute("hidden");
       list.setAttribute("data-kb-cards", "");
       list.setAttribute("role", "list");
-      supplies.push([list, mine]);
+      supplies.push([list, cards_]);
     } else {
       list = make("div", { "data-kb-cards": "", role: "list" });
-      for (const c of mine) {
+      for (const c of cards_) {
         const item = card(c);
         item.setAttribute("role", "listitem");
         list.append(item);
@@ -270,6 +326,14 @@
     if (empty && !proto) list.append(empty);
     section.append(list);
     if (empty && proto) section.append(empty);
+    // Under the cards: Show n more, or (all shown, no lanes) Load more from the server.
+    const load = !rest && !lane && serverMore(col);
+    if (rest || load) {
+      const busy = load && loadingCol(id);
+      const b = make("button", { type: "button", "data-kb-more": rest ? "show" : "load", disabled: busy, "aria-busy": load ? String(busy) : null });
+      b.textContent = rest ? L(["Show {n} more", "Show {n} more"], { n: Math.min(rest, capOf(id)) }) : busy ? L("Loading…") : L("Load more");
+      section.append(b);
+    }
     if (cfg.addable) {
       if (adding === here) {
         section.append(make("textarea", { "data-kb-name": "", rows: 2, placeholder: L("Card title, then Enter"), "aria-label": L("New card in {name}", { name }) }));
@@ -289,6 +353,7 @@
     const hadFocus = el.contains(document.activeElement) && document.activeElement.matches("[data-kb-card]");
     const grip = el.contains(document.activeElement) ? document.activeElement.getAttribute("data-kb-grip") : null;
     const laneGrip = el.contains(document.activeElement) ? document.activeElement.getAttribute("data-kb-lane-grip") : null;
+    const moreAt = el.contains(document.activeElement) && document.activeElement.matches("[data-kb-more]") ? cellSel(document.activeElement.closest("[data-kb-column]")) : null;
     board.toggleAttribute("data-kb-lanes", !!laneField);
     supplies = [];
     if (!laneField) {
@@ -332,9 +397,27 @@
     if (hadFocus && focusId) $(`[data-kb-card="${CSS.escape(focusId)}"]`)?.focus();
     if (grip) $(`[data-kb-grip="${CSS.escape(grip)}"]`)?.focus();
     if (laneGrip !== null) $(`[data-kb-lane-grip="${CSS.escape(laneGrip)}"]`)?.focus();
+    // Load more answered: focus goes to the first new card, so reading carries on there.
+    if (loadAsked) {
+      const there = cardsIn(loadAsked.col);
+      if (there.length > loadAsked.n) {
+        const first = there[loadAsked.n];
+        loadAsked = null;
+        focusTo(first.getAttribute("data-kb-card"));
+      } else if (moreAt) $(`${moreAt} [data-kb-more]`)?.focus();
+    } else if (moreAt) ($(`${moreAt} [data-kb-more]`) ?? $(`${moreAt} [data-kb-card]`))?.focus();
     const box = $("[data-kb-name]");
     if (box && document.activeElement !== box) box.focus();
   }
+
+  // A cell's selector, and the cards drawn in a column (in a board without lanes).
+  const cellSel = (s) => (s ? `[data-kb-column="${CSS.escape(s.getAttribute("data-kb-column"))}"]${s.hasAttribute("data-kb-lane") ? `[data-kb-lane="${CSS.escape(s.getAttribute("data-kb-lane"))}"]` : ""}` : null);
+  const cardsIn = (col) => $$(`[data-kb-column="${CSS.escape(col)}"]:not([data-kb-lane]) [data-kb-card]`);
+  const focusTo = (id) => {
+    focusId = id;
+    for (const x of $$("[data-kb-card]")) x.tabIndex = x.getAttribute("data-kb-card") === id ? 0 : -1;
+    cardEl(id)?.focus();
+  };
 
   // Template cards, once drawn, as the board's own: movable, named, and one tab stop
   // for all the cards (the focused one, else the first).
@@ -356,6 +439,8 @@
   const columnOf = (id) => key(K(cardOf(id), "column"));
   // The cards in column `col` (and lane `lane`, with lanes).
   const inCell = (col, lane, all = cards()) => all.filter((c) => key(K(c, "column")) === col && (!laneField || laneOf(c) === lane));
+  // Those drawn: `showCards` may keep the rest back.
+  const shownIn = (col, lane) => inCell(col, lane).slice(0, limitOf(col, laneField ? lane : null));
   const titleOf = (col) => columns().find((c) => key(c.id) === col)?.title ?? col;
   const laneByKey = (k) => lanes().find((l) => l.key === k);
   // Moves card `id` to place `pos` (among the cards in column `to`, and lane `lane`,
@@ -380,9 +465,15 @@
     const next = target[pos];
     let i = next ? rest.indexOf(next) : whole.length ? rest.indexOf(whole.at(-1)) + 1 : rest.length;
     rest.splice(i, 0, moved);
+    // The cards it lands between, of all in the cell (shown or not, here or not yet).
+    const cellNow = inCell(to, lane, rest), j = cellNow.indexOf(moved);
+    const prevId = j > 0 ? K(cellNow[j - 1], "id") : null, nextId = j < cellNow.length - 1 ? K(cellNow[j + 1], "id") : null;
+    // Moved past what a long column shows: it shows one more, so the card stays in view.
+    const lim = limitOf(to, laneField ? lane : null), at_ = inCell(to, lane, rest.filter((x) => passes(x, f))).indexOf(moved);
+    if (lim !== Infinity && at_ >= lim) more.set(cellKey(to, laneField ? lane : null), (more.get(cellKey(to, laneField ? lane : null)) ?? 0) + at_ - lim + 1);
     focusId = id;
     if (cfg.bindCards) api.set(cfg.bindCards, rest);
-    api.emit("move", { id: K(c, "id"), from: K(c, "column"), to: K(moved, "column"), index: pos, ...(laneField ? { fromLane: at(c, laneField) ?? null, toLane: at(moved, laneField) ?? null } : {}) });
+    api.emit("move", { id: K(c, "id"), from: K(c, "column"), to: K(moved, "column"), index: pos, prev: prevId, next: nextId, ...(laneField ? { fromLane: at(c, laneField) ?? null, toLane: at(moved, laneField) ?? null } : {}) });
     const where = laneField && lane !== fromLane ? `${titleOf(to)}, ${laneByKey(lane)?.name ?? ""}` : titleOf(to);
     say(from === to && lane === fromLane ? L("{title} moved to position {n} in {column}", { title: String(K(c, "title")), n: pos + 1, column: where }) : L("{title} moved to {column}, position {n}", { title: String(K(c, "title")), column: where, n: pos + 1 }));
     queueMicrotask(() => cardEl(id)?.focus());
@@ -407,7 +498,12 @@
     }
     const all = allCards();
     const mine = inCell(col, laneField ? lane : null, all);
-    const i = mine.length ? all.indexOf(mine.at(-1)) + 1 : all.length;
+    // In a long column, after the last card shown (which then shows one more).
+    const cell = laneField ? lane : null, shown = shownIn(col, cell);
+    const held = shown.length < inCell(col, cell).length;
+    if (held) more.set(cellKey(col, cell), (more.get(cellKey(col, cell)) ?? 0) + 1);
+    const last = held ? shown.at(-1) : mine.at(-1);
+    const i = last ? all.indexOf(last) + 1 : all.length;
     focusId = id;
     api.set(cfg.bindCards, [...all.slice(0, i), c, ...all.slice(i)]);
     api.emit("add", { card: c });
@@ -462,6 +558,26 @@
       foldedLanes.has(k) ? foldedLanes.delete(k) : foldedLanes.add(k);
       return draw();
     }
+    const m = t.closest("[data-kb-more]");
+    if (m) {
+      const s = cellOf(m), lane = s.hasAttribute("data-kb-lane") ? s.getAttribute("data-kb-lane") : null;
+      if (m.getAttribute("data-kb-more") === "show") {
+        // The next as many, focus on the first of them.
+        const k = cellKey(col, lane), n = s.querySelectorAll("[data-kb-card]").length;
+        more.set(k, (more.get(k) ?? 0) + capOf(col));
+        draw();
+        const first = $$(`${cellSel(s)} [data-kb-card]`)[n];
+        if (first) focusTo(first.getAttribute("data-kb-card"));
+        return;
+      }
+      if (m.disabled) return;
+      // The page fetches them; all the column gets shows, and focus goes to the first new one.
+      const c = columns().find((x) => key(x.id) === col);
+      const mine = allCards().filter((x) => key(K(x, "column")) === col);
+      more.set(cellKey(col, null), Infinity);
+      loadAsked = { col, n: cardsIn(col).length };
+      return api.emit("more", { column: c?.id ?? col, count: mine.length, last: mine.length ? K(mine.at(-1), "id") : null, filter: filter() });
+    }
     if (t.closest("[data-kb-add]")) {
       adding = cellKey(col, cellOf(t)?.getAttribute("data-kb-lane"));
       return draw();
@@ -513,19 +629,19 @@
     const id = c.getAttribute("data-kb-card"), col = columnOf(id), lane = laneOf(cardOf(id) ?? {});
     const cols = columns().map((x) => key(x.id)).filter((x) => !collapsed.has(x));
     const lanesOpen = lanes().map((l) => l.key).filter((k) => !foldedLanes.has(k));
-    const ci = cols.indexOf(col), li = lanesOpen.indexOf(lane), mine = inCell(col, lane).map((x) => key(K(x, "id"))), i = mine.indexOf(id);
+    const ci = cols.indexOf(col), li = lanesOpen.indexOf(lane), mine = shownIn(col, lane).map((x) => key(K(x, "id"))), i = mine.indexOf(id);
     if (e.altKey && cfg.movable) {
       const step = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[side(e.key)];
       if (!step) return;
       e.preventDefault();
       if (step[0]) {
         const to = cols[ci + step[0]];
-        if (to) move(id, to, Math.min(i, inCell(to, lane).length), lane);
+        if (to) move(id, to, Math.min(i, shownIn(to, lane).length), lane);
       } else if (mine[i + step[1]] !== undefined) move(id, col, i + step[1], lane);
       else if (laneField && lanesOpen[li + step[1]] !== undefined) {
         // Past a cell's end, into the next lane: at its top going down, its end going up.
         const to = lanesOpen[li + step[1]];
-        move(id, col, step[1] > 0 ? 0 : inCell(col, to).length, to);
+        move(id, col, step[1] > 0 ? 0 : shownIn(col, to).length, to);
       }
       return;
     }
@@ -539,7 +655,7 @@
     // Up and Down past a cell's ends: the nearest lane with cards in this column.
     const lane_ = (dir) => {
       for (let j = li + dir; j >= 0 && j < lanesOpen.length; j += dir) {
-        const there = inCell(col, lanesOpen[j]).map((x) => key(K(x, "id")));
+        const there = shownIn(col, lanesOpen[j]).map((x) => key(K(x, "id")));
         if (there.length) return dir > 0 ? there[0] : there.at(-1);
       }
     };
@@ -549,7 +665,7 @@
       // The nearest column with cards that way, at the same height or its last card.
       const dir = side(e.key) === "ArrowLeft" ? -1 : 1;
       for (let j = ci + dir; j >= 0 && j < cols.length; j += dir) {
-        const there = inCell(cols[j], lane).map((x) => key(K(x, "id")));
+        const there = shownIn(cols[j], lane).map((x) => key(K(x, "id")));
         if (there.length) return focus(there[Math.min(i, there.length - 1)]);
       }
     } else if (e.key === "Home") focus(mine[0]);
@@ -773,7 +889,7 @@
   draw();
   return {
     update() {
-      const now = [resolve(cfg.columns), resolve(cfg.cards), resolve(cfg.lanes), resolve(cfg.swimlanes), resolve(cfg.fields), JSON.stringify(filter()), JSON.stringify([deep(cfg.columnFields), deep(cfg.cardFields)])];
+      const now = [resolve(cfg.columns), resolve(cfg.cards), resolve(cfg.lanes), resolve(cfg.swimlanes), resolve(cfg.fields), JSON.stringify(filter()), JSON.stringify([deep(cfg.showCards), resolve(cfg.loading)]), JSON.stringify([deep(cfg.columnFields), deep(cfg.cardFields)])];
       // Template cards the runtime has just drawn.
       if (proto) own();
       if (last && now.every((x, n) => x === last[n])) return;

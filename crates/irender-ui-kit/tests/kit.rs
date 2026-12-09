@@ -2079,6 +2079,34 @@ fn kanban_draws_the_starting_board() {
     assert!(err.contains("`addable` needs `bindCards`"), "{err}");
 }
 
+/// Long columns: `showCards` draws the first so many with Show n more, and a column with
+/// a `total` above its cards here says so and gets Load more (busy while `loading`).
+#[test]
+fn kanban_draws_long_columns() {
+    let body = plain(&render_with(
+        json!({ "type": "ui-kanban", "props": {
+            "columns": [ { "key": "todo", "n": 40 }, { "key": "done", "n": 3, "max": 2 }, { "key": "doing", "more": true } ],
+            "columnFields": { "id": "key", "total": "n", "hasMore": "more", "limit": "max" },
+            "cards": "{{ cards }}", "showCards": { "done": 1 }, "loading": "doing" } }),
+        json!({ "cards": [
+            { "id": 1, "column": "todo", "title": "A" }, { "id": 2, "column": "todo", "title": "B" },
+            { "id": 3, "column": "done", "title": "C" }, { "id": 4, "column": "done", "title": "D" }, { "id": 5, "column": "done", "title": "E" },
+            { "id": 6, "column": "doing", "title": "F" } ] }),
+        json!({}),
+    )
+    .unwrap()
+    .body);
+    // The server's total in the header, and Load more under the cards.
+    assert!(body.contains("<span data-kb-count>2 of 40</span>"), "{body}");
+    assert!(body.contains(r#"<button type="button" data-kb-more="load" aria-busy="false">Load more</button>"#), "{body}");
+    // `showCards`: one of three, then Show 1 more (the next as many), not Load more; the
+    // limit counts the total.
+    assert!(body.contains(r#"data-kb-card="3""#) && !body.contains(r#"data-kb-card="4""#), "{body}");
+    assert!(body.contains(r#"<button type="button" data-kb-more="show">Show 1 more</button>"#) && body.contains("<span data-kb-count>3 / 2</span>"), "{body}");
+    // `hasMore` without a total, and `loading` naming the column.
+    assert!(body.contains(r#"<button type="button" data-kb-more="load" aria-busy="true" disabled>Loading…</button>"#), "{body}");
+}
+
 #[test]
 fn kanban_reads_the_items_own_field_names() {
     let body = plain(&render_with(

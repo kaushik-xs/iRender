@@ -1,0 +1,103 @@
+# Block: a support queue against an API (examples/serve.py's api/board), too big to load
+# at once: 400 tickets, each status a column. The page asks for each column's first 8;
+# a column's `count` is how many the API has, so its header says "8 of 152" and it gets
+# Load more, which fetches the next 8 after its last ticket. Solved shows only its first
+# 4 until you ask for more (`showCards`), as a finished column is the one that grows.
+# A move is sent with the tickets it lands between (`prev`, `next`), so it goes to the
+# right place on the server even in a column that isn't all loaded.
+#
+#   python3 examples/serve.py   # then open /blocks/kanban-03.html
+version: 1
+state:
+  columns: []
+  tickets: []
+  loadingColumn: null
+  ticket: null
+  notice: ""
+root:
+  type: element
+  style:
+    min-height: 100svh
+    box-sizing: border-box
+    padding: 28px 16px 64px
+    background: $color.surface
+    color: $color.text
+    font-family: $font.body
+    "@md": { padding: 32px 24px 80px }
+  on:
+    # The first page of every column, when the page starts.
+    mount:
+      action: submit
+      method: GET
+      endpoint: api/board
+      body: { limit: 8 }
+      on_success:
+        - { action: set_state, key: columns, value: "{{ response.data.columns }}" }
+        - { action: set_state, key: tickets, value: "{{ response.data.tickets }}" }
+      on_error: { action: set_state, key: notice, value: "Couldn't load the queue: is examples/serve.py running?" }
+    # The next 8 of a column, after its last ticket here; the counts come back fresh.
+    more:
+      - { action: set_state, key: loadingColumn, value: "{{ $event.column }}" }
+      - action: submit
+        method: GET
+        endpoint: api/board
+        body: { status: "{{ $event.column }}", after: "{{ $event.last }}", limit: 8 }
+        on_success:
+          - { action: set_state, key: tickets, value: "{{ flat([tickets, response.data.tickets]) }}" }
+          - { action: set_state, key: columns, value: "{{ response.data.columns }}" }
+        on_error: { action: set_state, key: notice, value: "Couldn't load more tickets." }
+      - { action: set_state, key: loadingColumn, value: null }
+    # A move, placed between the tickets either side of it.
+    move:
+      action: submit
+      endpoint: api/board/move
+      body: { id: "{{ $event.id }}", status: "{{ $event.to }}", prev: "{{ $event.prev }}", next: "{{ $event.next }}" }
+      on_success:
+        - { action: set_state, key: columns, value: "{{ response.data.columns }}" }
+        - { action: set_state, key: notice, value: "" }
+      on_error: { action: set_state, key: notice, value: "Couldn't save the move of {{ $event.id }}." }
+  children:
+    - type: stack
+      style: { max-width: 1400px, margin: 0 auto, gap: 20px }
+      children:
+        - type: stack
+          style: { gap: 6px }
+          children:
+            - { type: ui-breadcrumb, props: { items: [ { label: iRender, href: "#" }, { label: Support, href: "#" }, { label: Queue } ] } }
+            - { type: ui-heading, props: { level: 2, text: Support queue } }
+            - type: ui-text
+              props:
+                variant: muted
+                text: "{{ count(columns) ? sum(columns, 'count') + ' tickets · ' + count(tickets) + ' loaded · each column loads 8 at a time' : 'Loading…' }}"
+        - type: if
+          props: { when: "{{ notice }}" }
+          children:
+            - { type: ui-alert, props: { variant: destructive, title: "{{ notice }}" } }
+        - type: element
+          style: { display: grid, gap: 20px, grid-template-columns: "minmax(0, 1fr)", "@xl": { grid-template-columns: "minmax(0, 1fr) 300px" }, align-items: start }
+          children:
+            - type: ui-kanban
+              props:
+                label: Support queue
+                columns: "{{ columns }}"
+                columnFields: { id: status, title: name, total: count }
+                cards: "{{ tickets }}"
+                cardFields: { column: status, title: subject }
+                bindCards: tickets
+                bindCard: ticket
+                showCards: { Solved: 4 }
+                loading: "{{ loadingColumn }}"
+                fields: [ { field: id, label: Ticket }, { field: opened, label: Opened, cell: date } ]
+                columnWidth: 260
+                emptyText: No tickets
+            - type: ui-card
+              props: { title: "{{ ticket ? ticket.subject : 'No ticket open' }}", description: "{{ ticket ? ticket.id + ' · ' + ticket.status : 'Click a ticket, or press Enter on one, to see it here.' }}" }
+              children:
+                - type: if
+                  props: { when: "{{ ticket }}" }
+                  children:
+                    - type: stack
+                      style: { gap: 8px, font-size: 14px }
+                      children:
+                        - { type: text, props: { value: "Priority: {{ ticket.priority }}" } }
+                        - { type: text, props: { value: "Opened {{ ticket.opened }}" }, style: { color: $color.muted } }

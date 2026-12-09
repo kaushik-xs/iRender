@@ -4839,10 +4839,10 @@ fn kanban_in_chrome() {
             "alt right twice todo:b doing:c done:da | edge stays a",
             "drop line true true",
             // Dropped near Delta's top edge: before it.
-            "dragged todo:b doing:c done:ad bt,cd,ad,dd move {\"id\":\"a\",\"from\":\"done\",\"to\":\"done\",\"index\":0} false",
+            "dragged todo:b doing:c done:ad bt,cd,ad,dd move {\"id\":\"a\",\"from\":\"done\",\"to\":\"done\",\"index\":0,\"prev\":null,\"next\":\"d\"} false",
             "held true 1",
             "touch line true c",
-            "touched todo: doing:cb done:ad move {\"id\":\"b\",\"from\":\"todo\",\"to\":\"doing\",\"index\":1} 0",
+            "touched todo: doing:cb done:ad move {\"id\":\"b\",\"from\":\"todo\",\"to\":\"doing\",\"index\":1,\"prev\":\"c\",\"next\":null} 0",
             "swiped todo: doing:cb done:ad 0",
             "box true New card in To do",
             // Enter adds at the column's end; Escape puts focus back on the button.
@@ -7984,6 +7984,72 @@ fn kanban_filter_in_chrome() {
             "right todo(2 / 3):c doing(1 of 2):a | b@todo c@todo d@doing a@doing",
             "points todo(2 / 3):bc doing(0 of 2):",
             "none todo(2 / 3):bc doing(2):da",
+        ],
+        "\n{result}"
+    );
+}
+
+/// Long columns: `showCards` and Show n more, Load more's `more` event and focus on the
+/// first card it brings, a card on the board twice drawn once, and moves naming the
+/// cards they land between (`prev`, `next`), with a card moved past what shows kept in view.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn kanban_long_columns_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": {
+            "busy": null,
+            "cols": [ { "id": "todo", "total": 3 }, { "id": "done" } ],
+            "tasks": [
+                { "id": "a", "column": "todo", "title": "Alpha" }, { "id": "b", "column": "todo", "title": "Bravo" },
+                { "id": "c", "column": "done", "title": "Charlie" }, { "id": "d", "column": "done", "title": "Delta" },
+                { "id": "e", "column": "done", "title": "Echo" }, { "id": "f", "column": "done", "title": "Foxtrot" } ] },
+        "root": { "type": "ui-kanban", "props": { "columns": "{{ cols }}", "cards": "{{ tasks }}", "bindCards": "tasks",
+            "showCards": { "done": 2 }, "loading": "{{ busy }}" } } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = document.querySelector("[data-i-root]"), api = root.__irender;
+      const K = document.querySelector("[data-i-x=ui-kanban]"), $ = (s) => K.querySelector(s), $$ = (s) => [...K.querySelectorAll(s)];
+      const board = () => $$("[data-kb-column]").map((c) => c.getAttribute("data-kb-column") + "(" + c.querySelector("[data-kb-count]").textContent + "):" + [...c.querySelectorAll("[data-kb-card]")].map((x) => x.getAttribute("data-kb-card")).join("") + "[" + (c.querySelector("[data-kb-more]")?.textContent ?? "") + "]").join(" ");
+      const events = [];
+      for (const n of ["move", "more"]) K.addEventListener(n, (e) => events.push(n + " " + JSON.stringify(e.detail)));
+      const focused = () => document.activeElement.getAttribute("data-kb-card");
+      try {
+        log("start", board());
+        $('[data-kb-column="done"] [data-kb-more]').click(); await wait(0);
+        log("show", board(), "focus", focused());
+        // Alt+Right from Bravo: into Done at its own place, between Charlie and Delta;
+        // Done shows one card fewer than it has, the moved one in view.
+        $('[data-kb-card="b"]').focus();
+        document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true })); await wait(0);
+        log("moved", board(), "|", events.pop());
+        $('[data-kb-column="todo"] [data-kb-more]').click(); await wait(0);
+        log("more", events.pop());
+        api.set("busy", "todo"); await wait(0);
+        log("busy", board());
+        // The page answers: a ticket already here (Alpha) and a new one.
+        api.set("tasks", [...api.state.tasks, { id: "a", column: "todo", title: "Alpha again" }, { id: "g", column: "todo", title: "Golf" }]);
+        api.set("busy", null); api.set("cols", [ { id: "todo", total: 2 }, { id: "done" } ]); await wait(0);
+        log("loaded", board(), "focus", focused());
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("kanban-long", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "start todo(2 of 3):ab[Load more] done(4):cd[Show 2 more]",
+            "show todo(2 of 3):ab[Load more] done(4):cdef[] focus e",
+            r#"moved todo(1 of 3):a[Load more] done(5):cbde[Show 1 more] | move {"id":"b","from":"todo","to":"done","index":1,"prev":"c","next":"d"}"#,
+            r#"more more {"column":"todo","count":1,"last":"a","filter":null}"#,
+            "busy todo(1 of 3):a[Loading…] done(5):cbde[Show 1 more]",
+            "loaded todo(2):ag[] done(5):cbde[Show 1 more] focus g",
         ],
         "\n{result}"
     );
