@@ -2,7 +2,7 @@
 
 Work we deferred on purpose, and known limitations. Keep it current: tick or remove an item when it lands, and add new ones as they come up. Newest decisions go at the top of each section.
 
-_Last updated: 2026-12-02._
+_Last updated: 2026-12-09._
 
 ## Suggested next
 
@@ -12,6 +12,11 @@ _Last updated: 2026-12-02._
 
 ## Gaps you'd hit in real use
 
+- [ ] **`ui-notifications` with a backend** (issue #2, 2026-12-09; checked against message-flow's `/client/v1/inbox` API). Step 1 landed on 2026-12-09, not released: `on` actions read a component's event detail as `$event` (in `when`, `on_success` and `on_error` too; null for DOM events and `mount`; `$event`, not `event`, as `event` is a state key in calendar-01 and settings), and event names may have `-` (`read-all`). Still open:
+  - Step 2, the component: `unread` and `read-all` as their own events (`read` stops firing for marking unread: a breaking change), `seen` when the panel opens, `tab`, `more` with `hasMore`; details with `item`, `items`, `index` and `before` (for undoing a failed request in `on_error`); `href` per item (same site in the tab, other sites in a new one), `fields` to map an API's names (`action_url`, `icon_url`, `created_at`, `body_format`), `relative` times, HTML and markdown bodies shown as plain text over `lines`, `count` and `countCap` from the server, items deduplicated by `id`.
+  - Step 3, looks: `tabs: false`, `subtitle`, a category chip, `footer` (`allHref` its shorthand), `icon` per item, `rowActions: hover`, `ring`, `loading` and `error`.
+  - Step 4, push: `ui-push-opt-in`'s `subscribe` / `unsubscribe` events with the browser's subscription JSON and its `endpoint`; subscribing again when the server's VAPID key changes (`share.js` keeps an old subscription now); the worker reading `requireInteraction` / `require_interaction` as `sticky`, and `renotify` with a `tag`.
+  - Not planned: Pusher-protocol realtime (message-flow's `inbox.new` / `inbox.updated`); poll, or use the push opt-in's `push` event, until server-sent events (`ui-stream`, above) land. `submit` sends cookies to its own site only (`credentials` isn't a choice), so a gateway on another origin needs the page's server in front.
 - [ ] **From porting a whole app (FreightFlow, 2026-12-02).** Released in 0.15.0 (2026-12-02): list functions by field (`map`, `filter` with `== != < <= > >= in contains`, `find`, `count`, `sum`, `min`, `max`, `sort`, `unique`, `flat`, `keys`, `values`, `join`), `json` / `parse`, list literals and lookups after any value (`find(…).name`); `date(d, format, zone)`, `diff`, `relative`, and clock bindings refreshed each second; `when` on every action; `submit`'s `headers`, `on_success` and `on_error` with `response`; `set_state` and core `bind` into a path (`draft.name`, `values[{{ f.key }}]`); state-driven icons in ui-kit `icon` props when the expression picks between names; `irender validate --data` and `Engine::check` render too; kit calls go out as `irender:kit-call`; map markers drawn as `symbol: ship | plane | dot`, turned to `heading` and sized by `size`; an untrusted document may set no `submit` headers unless `Policy::with_submit_headers` names them. Shown in block `fleet-01` (served by `examples/serve.py`'s `/api/shipments`) and the maps gallery's Ships and flights (2026-12-02). The runtime is ~13 KB gzipped now (it was 9.8 KB at 0.14.0; not minified). `submit`'s `body` as one value (`body: "{{ rows }}"` sends a bare JSON array, for bulk-update APIs) came on 2026-12-03 (released in 0.15.2). Still open, in the order that app would use them:
   - Server-sent events into state: a `ui-stream` (or `ui-data-query` with `stream`) with named events, each with a merge rule (`replace`, `append` with a cap, `upsert` / `remove` by key).
   - Uploads to an endpoint: `ui-file-upload` with `headers`, the field name, and the answer stored `into` a key (or `on_success`).

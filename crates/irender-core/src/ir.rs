@@ -83,3 +83,8 @@ pub enum Body {
 
 /// The name `on_success` and `on_error` actions read the answer under.
 pub const RESPONSE: &str = "response";
+
+/// The name `on` actions read their event's detail under: what a component's event
+/// says (`{{ $event.item.id }}` in `on: { archive: … }`), null for the browser's own
+/// events (`click`, `input`) and `mount`. The `$` keeps it apart from state keys.
+pub const EVENT: &str = "$event";

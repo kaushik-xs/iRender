@@ -339,6 +339,19 @@ fn style_errors() {
     );
 }
 
+/// A component's own events may have `-` between words (`read-all`); a name with
+/// capitals, or with `-` at an end or twice, is refused.
+#[test]
+fn event_names() {
+    let on = |name: &str| doc(json!({ "type": "leaf", "on": { name: { "action": "set_state", "key": "n", "value": "{{ $event.item.id }}" } } }));
+    for ok in ["click", "read-all", "more", "x-y-z"] {
+        assert!(check(on(ok)).is_ok(), "{ok}");
+    }
+    for bad in ["readAll", "-read", "read-", "read--all", "read_all", "on1", ""] {
+        assert_eq!(errors(on(bad)).len(), 1, "{bad}");
+    }
+}
+
 #[test]
 fn actions() {
     let errs = errors(doc(json!({ "type": "leaf", "on": {
@@ -352,7 +365,7 @@ fn actions() {
     assert_eq!(
         errs,
         [
-            "root.on.Click: event names are lowercase DOM event names, e.g. `click`",
+            "root.on.Click: event names are lowercase, with `-` between words: a DOM event (`click`) or a component's (`read-all`)",
             "root.on.submit[0].method: unsupported method `FETCH`",
             "root.on.submit[0].into: `missing` is not declared in `state`",
             "root.on.submit[2].args.x: invalid expression: unexpected end of expression (at offset 7)",

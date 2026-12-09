@@ -199,3 +199,18 @@ fn stats_count_the_tree_as_rendered() {
     assert_eq!(stats.kinds_by_bytes()[0].1.bytes, stats.by_kind.values().map(|k| k.bytes).max().unwrap());
 }
 
+
+/// `$event` in `on` actions is the browser's (the event's detail): kept as a path in
+/// the action, in `when` and in `on_success`, never folded on the server, even with a
+/// state key named `event`, which it leaves alone.
+#[test]
+fn on_actions_read_the_event_in_the_browser() {
+    let doc = json!({ "version": 1, "state": { "n": 0, "event": "kept" }, "root": { "type": "button", "props": { "label": "x" }, "on": { "read-all": {
+        "action": "submit", "endpoint": "/inbox/{{ $event.item.id }}/read", "when": "{{ $event.item.id != null }}",
+        "on_success": { "action": "set_state", "key": "n", "value": "{{ $event.count + response.data.n }}" } } } } });
+    let page = render(&Engine::new(), doc, json!({}));
+    let on = page.body.split("data-i-on=\"").nth(1).unwrap().split('"').next().unwrap().replace("&quot;", "\"");
+    assert!(on.starts_with(r#"{"read-all":["#), "{on}");
+    assert_eq!(on.matches(r#"{"p":["$event","#).count(), 3, "{on}");
+    assert!(!on.contains("kept"), "{on}");
+}

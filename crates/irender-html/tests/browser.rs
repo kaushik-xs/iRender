@@ -638,6 +638,50 @@ fn submit_sends_one_value_as_its_body_in_chrome() {
     );
 }
 
+/// `$event` in `on` actions: a component's event detail (as `api.emit` sends it), in the
+/// action, its `when` and its `on_success`; null for a native click and for `mount`; a
+/// state key named `event` is left alone.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn on_actions_read_the_event_in_chrome() {
+    let doc = r##"{ "version": 1,
+      "state": { "got": "", "clicked": "", "mounted": "", "event": "kept", "seen": "" },
+      "root": { "type": "element", "attrs": { "id": "box" }, "on": {
+        "mount": { "action": "set_state", "key": "mounted", "value": "{{ $event == null }}" },
+        "click": [
+          { "action": "set_state", "key": "clicked", "value": "{{ $event == null }}" },
+          { "action": "set_state", "key": "seen", "value": "{{ event }}" } ],
+        "read-all": {
+          "action": "submit", "endpoint": "/inbox/{{ $event.item.id }}/read", "when": "{{ $event.item.id != null }}",
+          "on_success": { "action": "set_state", "key": "got", "value": "{{ $event.item.title }} {{ response.data.unread_count }}" } } } } }"##;
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [], root = document.querySelector("[data-i-root]"), S = () => root.__irender.state, box = document.querySelector("#box");
+      const sent = [];
+      window.fetch = async (url) => {
+        sent.push(url);
+        return new Response(JSON.stringify({ unread_count: 4 }), { status: 200, headers: { "content-type": "application/json" } });
+      };
+      const tick = () => new Promise((r) => setTimeout(r, 20));
+      await tick();
+      out.push("mounted " + S().mounted);
+      box.dispatchEvent(new CustomEvent("read-all", { bubbles: true, detail: { item: { id: "n1", title: "Hi" } } }));
+      await tick();
+      box.dispatchEvent(new CustomEvent("read-all", { bubbles: true, detail: {} }));
+      await tick();
+      out.push(sent.join(",") + " " + S().got);
+      box.click();
+      out.push("clicked " + S().clicked + " " + S().seen);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let engine = Engine::new();
+    let ir = engine.load(doc, Format::Json).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("on-event", &html) else { return };
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["mounted true", "/inbox/n1/read Hi 4", "clicked true kept"], "\n{result}");
+}
+
 /// `when` on actions, a submit's `headers`, `on_success` / `on_error` with `response`,
 /// `set_state` into a field, and controls bound to fields, also inside a rebuilt list.
 #[test]

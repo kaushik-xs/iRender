@@ -66,7 +66,7 @@ Any string may contain `{{ … }}`.
 - **Declare state:** every state key an action sets, a control `bind`s or an expression reads live must be declared in `state` with its starting value. Undeclared keys are errors.
 - **Paths into a key:** `set_state`'s `key` and the `bind` of `input`, `select`, `textarea` (and `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group`, `ui-slider`) may be a path into a declared key: `draft.customer`, `rows[0].done`, `values[{{ f.key }}]` (a form whose fields come from data, inside a `list` over them). Only the first name must be in `state`. Other components' `bind` takes a plain key.
 - **`when`:** any action takes `when: "{{ … }}"` and runs only when it's true.
-- **Event names:** `on` maps a DOM event (`click`, `input`, `change`, `submit`, `keydown`, …) or `mount` (when the element first appears) to one action or a list. A list runs in order, and `submit` waits for its response.
+- **Event names:** `on` maps a DOM event (`click`, `input`, `change`, `submit`, `keydown`, …) or `mount` (when the element first appears) to one action or a list. A list runs in order, and `submit` waits for its response. A component's own events (`ui-notifications`' `archive`, `ui-timeline`'s `more`) work the same way; their names are lowercase with `-` between words (`read-all`, never `readAll`). What the event says is `$event` in its actions, their `when`, `on_success` and `on_error` (`endpoint: "/api/inbox/{{ $event.item.id }}/read"`); it's null for DOM events and `mount`. Write `$event`, not `event`: `event` is an ordinary state key.
 
 | action | fields |
 |---|---|

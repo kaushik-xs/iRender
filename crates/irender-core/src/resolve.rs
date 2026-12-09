@@ -333,8 +333,13 @@ impl Resolver<'_> {
         let mut on = IndexMap::new();
         for (event, actions) in &spec.on {
             let p = format!("{path}.on.{event}");
-            if event.is_empty() || !event.chars().all(|c| c.is_ascii_lowercase()) {
-                self.diags.push(&p, "event names are lowercase DOM event names, e.g. `click`");
+            // A DOM event name (`click`), or a component's own (`read-all`).
+            let named = event.starts_with(|c: char| c.is_ascii_lowercase())
+                && !event.ends_with('-')
+                && !event.contains("--")
+                && event.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+            if !named {
+                self.diags.push(&p, "event names are lowercase, with `-` between words: a DOM event (`click`) or a component's (`read-all`)");
             }
             let list = actions
                 .as_slice()

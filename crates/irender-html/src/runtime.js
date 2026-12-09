@@ -442,7 +442,9 @@
       for (const el of within(n, "[data-i-on]")) {
         for (const [name, actions] of Object.entries(json(el, "data-i-on", "__on"))) {
           if (name === "mount") pending.push([actions, el]);
-          else el.addEventListener(name, (e) => run(actions, e, el));
+          // `$event`: what a component's event says (its detail); null for the browser's
+          // own events, whose `detail` (a click count) isn't the page's to read.
+          else el.addEventListener(name, (e) => run(actions, e, el, { $event: e instanceof CustomEvent ? (e.detail ?? null) : null }));
         }
       }
       for (const el of within(n, "[data-i-bind]")) {
@@ -601,7 +603,7 @@
       for (const el of all("[data-i-x]")) el.__x?.update?.(state);
       const due = pending;
       pending = [];
-      for (const [actions, el] of due) run(actions, null, el);
+      for (const [actions, el] of due) run(actions, null, el, { $event: null });
     }
 
     // Brings an element's bound text, attributes, styles and classes up to date.

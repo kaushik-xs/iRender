@@ -658,7 +658,7 @@ impl<'a> RenderCx<'a> {
                     if j > 0 {
                         js.push(',');
                     }
-                    self.write_action_js(&mut js, action);
+                    self.write_action_js_in(&mut js, action, &[irender_core::ir::EVENT]);
                 }
                 js.push(']');
             }
@@ -1089,10 +1089,6 @@ impl<'a> RenderCx<'a> {
         let _ = write!(self.out, " {name}=\"");
         escape::push_attr(&mut self.out, value);
         self.out.push('"');
-    }
-
-    fn write_action_js(&self, out: &mut String, action: &Action) {
-        self.write_action_js_in(out, action, &[]);
     }
 
     /// `client`: names only the browser knows here, such as `response` in `on_success`.

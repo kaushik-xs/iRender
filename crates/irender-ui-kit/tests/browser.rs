@@ -5234,6 +5234,43 @@ fn notifications_in_chrome() {
     );
 }
 
+/// A kit's events reach `on` actions with their detail as `$event`: archiving a
+/// notification sends it to an API and keeps the answer's count.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn kit_events_reach_on_actions_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "unread": null, "picked": null, "notes": [
+            { "id": "a1", "title": "Comment" }, { "id": "b2", "title": "Build failed" } ] },
+        "root": { "type": "ui-notifications", "props": { "items": "{{ notes }}", "bindItems": "notes", "inline": true }, "on": {
+            "archive": { "action": "submit", "endpoint": "/inbox/{{ $event.item.id }}/archive",
+                "on_success": { "action": "set_state", "key": "unread", "value": "{{ response.data.unread_count }}" } },
+            "open": { "action": "set_state", "key": "picked", "value": "{{ $event.item.title }}" } } } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [], sent = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
+      const row = (t) => [...document.querySelectorAll("[data-nt-item]")].find((li) => li.querySelector("[data-nt-title]").textContent === t);
+      window.fetch = async (url, init) => {
+        sent.push(init.method + " " + url);
+        return new Response(JSON.stringify({ unread_count: 1 }), { status: 200, headers: { "content-type": "application/json" } });
+      };
+      try {
+        row("Build failed").querySelector("[data-nt-archive]").click(); await wait(30);
+        row("Comment").querySelector("[data-nt-open]").click(); await wait(0);
+        out.push(sent.join(","), String(S().unread), S().picked);
+      } catch (e) { out.push("EXCEPTION " + e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("kit-events", &html) else { return };
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["POST /inbox/b2/archive", "1", "Comment"], "\n{result}");
+}
+
 /// The filter panel's date fields use the kit's calendar (a range for Between, one day
 /// for the rest), and its amounts are grouped as they're typed.
 #[test]
