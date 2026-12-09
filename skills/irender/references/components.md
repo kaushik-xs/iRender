@@ -1673,12 +1673,18 @@ ui-number-input: A number or an amount, grouped as it's typed (`1,25,000`), with
   parts: input
   children: no
 ui-notifications: A bell with an unread count that opens a panel of notifications, with Unread and All, mark read or unread, archive Mark all as read and Load older. Changes go to `bindItems` and fire events for `on` actions (`$event`): `read`, `unread`, `read-all`, `archive`, `open`, `seen`, `tab`, `more`. A click opens one into `bindItem` and follows its `href`.
-  items        any (required)  The notifications, newest first: `{ id, title, body, who, when, read, archived, tone, href, format }`, with `who` a name or `{ name, initials, avatar }`, `href` where a click goes, `format` the body's (`text`, `html` or `markdown`, shown as plain text). Each `id` is shown once
+  items        any (required)  The notifications, newest first: `{ id, title, body, who, when, read, archived, tone, href, format, category, icon }`, with `who` a name or `{ name, initials, avatar }`, `href` where a click goes, `format` the body's (`text`, `html` or `markdown`, shown as plain text), `category` a chip by the time, `icon` a picture's address. Each `id` is shown once
   fields       any  The items' own field names (or paths) for those above, e.g. `{ href: action_url, when: created_at, format: body_format }`
   count        any  How many are unread, from the server (the items loaded may be only some); default: the unread items
   countCap     any  Above this the count shows as e.g. `99+` (default 99)
   hasMore      any  The server has older ones: a Load older button fires `more` (`{ count, last }`) for the page to add them
-  loading      any  Older ones are being fetched: Load older shows Loading…
+  loading      any  The page is fetching: with no items yet, a spinner in the list; with some, Load older shows Loading…
+  error        any  Text saying the notifications couldn't be loaded, e.g. `Couldn't load notifications.`; shown over the list while set
+  tabs         bool  The Unread and All tabs (default true); false shows one list of all of them
+  subtitle     any  A line under the heading, e.g. `{{ unread }} unread`
+  footer       any  A link under the list: `{ href, text, icon }`, `icon` an icon name (with the icon kit) or a character; `allHref` is the short form
+  rowActions   any  When a notification's buttons show: `always` (default) or `hover` (on hover and focus, and always on touch screens; an unread one's dot stays)
+  ring         bool  The bell rings once when the unread count goes up (not with reduced motion)
   relative     bool  `when` is a date, shown as how long ago (`5 minutes ago`) and kept up
   lines        any  Lines of the body shown (default 2)
   bindItems    statekey  State key the items are in: read and archived are written back to it

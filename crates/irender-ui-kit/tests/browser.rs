@@ -5407,6 +5407,72 @@ fn notifications_with_an_api_in_chrome() {
     );
 }
 
+/// Notifications' looks: a spinner while the first ones load, an error over the list,
+/// one list without tabs, a category chip and an icon per item (never a script's
+/// address), the dot that stays on unread ones with buttons on hover, and the bell
+/// ringing when more are unread, not when fewer.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn notifications_looks_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "notes": [], "busy": true, "failed": null, "unread": 1 },
+        "root": { "type": "ui-notifications", "props": { "items": "{{ notes }}", "bindItems": "notes", "loading": "{{ busy }}", "error": "{{ failed }}",
+            "count": "{{ unread }}", "tabs": false, "rowActions": "hover", "ring": true, "subtitle": "{{ unread }} unread", "fields": { "category": "kind", "icon": "icon_url" } } } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = document.querySelector("[data-i-root]");
+      const N = document.querySelector("[data-i-x=ui-notifications]");
+      const $ = (s) => N.querySelector(s), $$ = (s) => [...N.querySelectorAll(s)];
+      try {
+        const empty = $("[data-nt-empty]");
+        log("loading", !empty.hidden, empty.hasAttribute("data-loading"), empty.textContent, $("[data-nt-list]").getAttribute("aria-busy"), getComputedStyle(empty, "::before").animationName);
+        root.__irender.set("busy", false); root.__irender.set("failed", "Couldn't load notifications."); await wait(0);
+        log("error", $("[data-nt-error]").hidden, $("[data-nt-error]").textContent, $("[data-nt-error]").getAttribute("role"), empty.hidden);
+        root.__irender.set("failed", null);
+        root.__irender.set("notes", [
+          { id: 1, title: "Paid", kind: "billing", icon_url: "/icons/pay.png", who: { name: "Ann", avatar: "/a.png" } },
+          { id: 2, title: "Read one", read: true, icon_url: "javascript:void(0)", who: "Bo Ek" } ]); await wait(0);
+        const row = (t) => $$("[data-nt-item]").find((li) => li.querySelector("[data-nt-title]").textContent === t);
+        log("rows", $$("[data-nt-item]").length, "| tabs", !!$("[data-nt-tabs]"), "| error", $("[data-nt-error]").hidden, "| subtitle", $("[data-nt-subtitle]").textContent);
+        log("chip", row("Paid").querySelector("[data-nt-category]").textContent, "|", row("Paid").querySelector("[data-nt-open]").getAttribute("aria-label"));
+        log("icons", row("Paid").querySelector("[data-nt-mark] img").getAttribute("src"), !!row("Read one").querySelector("[data-nt-mark] img"), row("Read one").querySelector("[data-nt-mark]").textContent);
+        const op = (t) => getComputedStyle(row(t).querySelector("[data-nt-toggle]")).opacity;
+        log("dots", op("Paid"), op("Read one"));
+        const bell = $("[data-nt-bell]");
+        root.__irender.set("unread", 0); await wait(0);
+        log("fewer", bell.hasAttribute("data-nt-ring"));
+        root.__irender.set("unread", 3); await wait(0);
+        log("more", bell.hasAttribute("data-nt-ring"), getComputedStyle(bell.querySelector("svg")).animationName, $("[data-nt-subtitle]").textContent);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("notifications-looks", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "loading true true Loading… true ui-spin",
+            "error false Couldn't load notifications. alert true",
+            // No tabs: the read one shows too.
+            "rows 2 | tabs false | error true | subtitle 1 unread",
+            "chip billing | Unread. Paid. billing",
+            // The item's icon before the sender's photo; a script's address is never a picture.
+            "icons /icons/pay.png false BE",
+            // Buttons on hover: an unread one's dot stays.
+            "dots 1 0",
+            "fewer false",
+            "more true ui-nt-ring 3 unread",
+        ],
+        "\n{result}"
+    );
+}
+
 /// The filter panel's date fields use the kit's calendar (a range for Between, one day
 /// for the rest), and its amounts are grouped as they're typed.
 #[test]

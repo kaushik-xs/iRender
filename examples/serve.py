@@ -83,6 +83,8 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 { message, unread_count }; POST api/inbox/read-all ({ category }) answers
                 { updated, unread_count }, api/inbox/seen { updated }. Kept for this run;
                 the count stops at 100. `?fail=archive` makes archiving fail (500).
+                POST api/inbox/new adds a notification at the top (to try the bell's ring),
+                answered { message, unread_count }.
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
 """
 
@@ -1048,6 +1050,15 @@ class Handler(SimpleHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         sent = json.loads(self.rfile.read(length) or b"{}") if length else {}
         action = path.rsplit("/", 1)[-1]
+        if action == "new":
+            n = 1 + max(int(m["id"].split("-")[1]) for m in INBOX)
+            m = {
+                "id": f"msg-{n}", "title": "Your report is ready", "body": f"Report #{n} finished in **{random.randint(3, 40)} s**.", "body_format": "markdown",
+                "action_url": f"#reports/{n}", "icon_url": None, "category": "system", "data": {}, "seen": False, "read": False, "archived": False,
+                "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            INBOX.insert(0, m)
+            return self.send_json({"message": inbox_view(m), "unread_count": inbox_unread()})
         if action == "seen":
             fresh = [m for m in INBOX if not m["seen"]]
             for m in fresh:

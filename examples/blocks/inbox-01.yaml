@@ -2,7 +2,9 @@
 # api/inbox, shaped as message-flow's client API). The bell and the page share the
 # items; their events bubble up to one set of `on` actions, which send each change to
 # the API with `$event` (what changed) and keep the count it answers. Archiving can be
-# made to fail, and `on_error` puts the item back. Load older pages by cursor.
+# made to fail, and `on_error` puts the item back. Load older pages by cursor. The bell
+# rings when more are unread (send a test notification), its buttons show on hover, and
+# a settings link with an icon sits under its list; the page's list has no tabs.
 #
 #   python3 examples/serve.py   # then open /blocks/inbox-01.html
 version: 1
@@ -10,7 +12,8 @@ state:
   inbox: []
   unread: null
   cursor: null
-  busy: false
+  busy: true
+  loadError: null
   opened: null
   failArchive: false
   notice: ""
@@ -28,6 +31,10 @@ root:
         - { action: set_state, key: inbox, value: "{{ response.data.items }}" }
         - { action: set_state, key: cursor, value: "{{ response.data.next_cursor }}" }
         - { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
+        - { action: set_state, key: busy, value: false }
+      on_error:
+        - { action: set_state, key: loadError, value: "Couldn't load notifications." }
+        - { action: set_state, key: busy, value: false }
     # Each change, as the API wants it; the answer's count is the badge's.
     read:
       action: submit
@@ -79,9 +86,13 @@ root:
             count: "{{ unread }}"
             hasMore: "{{ cursor != null }}"
             loading: "{{ busy }}"
+            error: "{{ loadError }}"
             relative: true
             fields: { href: action_url, when: created_at, format: body_format }
-            allHref: "#all"
+            subtitle: "{{ unread == null ? '' : unread == 0 ? 'You are all caught up' : unread + ' unread' }}"
+            rowActions: hover
+            ring: true
+            footer: { href: "#settings", text: Notification settings, icon: settings }
     - type: element
       props: { tag: main }
       style: { display: flex, flex-direction: column, gap: 16, max-width: 640px, margin: 0 auto, padding: 32px 24px }
@@ -93,6 +104,16 @@ root:
           style: { display: flex, align-items: center, gap: 8 }
           children:
             - { type: ui-switch, props: { bind: failArchive, label: "Make archiving fail (the item comes back)" } }
+            - type: ui-button
+              props: { label: Send a test notification, variant: outline, size: sm }
+              style: { margin-left: auto }
+              on:
+                click:
+                  action: submit
+                  endpoint: api/inbox/new
+                  on_success:
+                    - { action: set_state, key: inbox, value: "{{ flat([[response.data.message], inbox]) }}" }
+                    - { action: set_state, key: unread, value: "{{ response.data.unread_count }}" }
         - type: if
           props: { when: "{{ notice != '' }}" }
           children: [ { type: ui-alert, props: { variant: destructive, title: Not archived, description: "{{ notice }}" } } ]
@@ -104,10 +125,11 @@ root:
                 items: "{{ inbox }}"
                 bindItems: inbox
                 inline: true
-                tab: all
+                tabs: false
                 count: "{{ unread }}"
                 hasMore: "{{ cursor != null }}"
                 loading: "{{ busy }}"
+                error: "{{ loadError }}"
                 relative: true
                 lines: 3
                 fields: { href: action_url, when: created_at, format: body_format }

@@ -991,6 +991,7 @@ fn declare_assets(registry: &mut Registry) {
     registry.script("ui-device", include_str!("device.js"));
     registry.style("ui-agent-busy", agent::BUSY);
     registry.style("ui-spin", SPIN);
+    registry.style("ui-nt-ring", notifications::RING);
     registry.style("ui-typing", chat::BOUNCE);
     registry.style("ui-command-match", command::MATCH_CSS);
     registry.style("ui-mentions", comments::LIST_CSS);

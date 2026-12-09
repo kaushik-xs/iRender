@@ -1,11 +1,12 @@
 // irender-ui-kit: the `ui-notifications` behaviour. Draws the notifications from `items`
-// ({ id, title, body, who, when, read, archived, tone, href, format }, or the API's own
+// ({ id, title, body, who, when, read, archived, tone, href, format, category, icon }, or the API's own
 // names through `fields`), in the Unread or All tab; a click opens one (`bindItem`, `open`),
 // marks it read and follows its `href`; each has a read toggle and an archive button;
 // "Mark all as read" does them all; "Load older" asks the page for more (`more`). Changes
 // go to `bindItems` and fire events that `on` actions read as `$event`: `read`, `unread`,
 // `read-all`, `archive`, `open`, `seen` (the panel opened), `tab` and `more`. The bell's
-// count follows the items, or the server's `count`.
+// count follows the items, or the server's `count`, and rings when it goes up (`ring`).
+// `loading` with no items shows a spinner; `error` a message over the list.
 (window.__irenderBehaviors ||= {})["ui-notifications"] = (el, api) => {
   const cfg = api.config, K = window.__irenderKit;
   const $ = (s, from = el) => from.querySelector(s);
@@ -18,7 +19,7 @@
   const lang = document.documentElement.lang || undefined;
   // The item's fields by the component's names: the API's own through `fields`, which may
   // be paths (`state.read`).
-  const F = { id: "id", title: "title", body: "body", who: "who", when: "when", read: "read", archived: "archived", tone: "tone", href: "href", format: "format", ...(isObj(cfg.fields) ? cfg.fields : {}) };
+  const F = { id: "id", title: "title", body: "body", who: "who", when: "when", read: "read", archived: "archived", tone: "tone", href: "href", format: "format", category: "category", icon: "icon", ...(isObj(cfg.fields) ? cfg.fields : {}) };
   const path = (k) => String(F[k]).split(".");
   const get = (n, k) => path(k).reduce((v, s) => (isObj(v) ? v[s] : undefined), n);
   const put = (n, k, value) => {
@@ -40,7 +41,8 @@
   };
   const cap = Number.isFinite(Number(cfg.countCap)) && Number(cfg.countCap) > 0 ? Math.floor(Number(cfg.countCap)) : 99;
   const shown = (n) => (n > cap ? `${cap}+` : String(n));
-  let tab = cfg.tab ?? "unread";
+  // Without the tabs (`tabs: false`), one list of all of them.
+  let tab = $("[data-nt-tabs]") ? (cfg.tab ?? "unread") : "all";
   if (Number(cfg.lines) > 0) el.style.setProperty("--nt-lines", String(Math.floor(Number(cfg.lines))));
   const who = (n) => {
     const w = get(n, "who");
@@ -112,15 +114,23 @@
       ...rows.map(([n, i]) => {
         const id = key(n, i), w = who(n), title = String(get(n, "title") ?? ""), body = plain(get(n, "body"), get(n, "format")), when = time(get(n, "when"));
         const li = make("li", { "data-nt-item": id, "data-unread": !read(n), "data-tone": get(n, "tone") ?? null });
-        const open = make("button", { type: "button", "data-nt-open": "", "data-href": get(n, "href") ? "" : null, "aria-label": [read(n) ? null : L("Unread"), title, body, when?.textContent].filter(Boolean).join(". ") });
+        const open = make("button", { type: "button", "data-nt-open": "", "data-href": get(n, "href") ? "" : null, "aria-label": [read(n) ? null : L("Unread"), title, body, when?.textContent, get(n, "category")].filter((x) => x != null && x !== "").join(". ") });
         const mark = make("span", { "data-nt-mark": "", "aria-hidden": "true" });
-        if (w?.avatar) mark.append(make("img", { src: w.avatar, alt: "" }));
+        // A picture: the item's `icon`, else its sender's; only addresses and paths.
+        const pic = [get(n, "icon"), w?.avatar].find((u) => typeof u === "string" && /^(https?:|\/|\.{0,2}\/|[\w-]+\/)/i.test(u));
+        if (pic) mark.append(make("img", { src: pic, alt: "" }));
         else if (w) mark.textContent = w.initials || K.initials(w.name);
         else mark.setAttribute("data-dot", "");
         const text = make("span", { "data-nt-text": "" });
         text.append(make("span", { "data-nt-title": "" }, title));
         if (body) text.append(make("span", { "data-nt-body": "" }, body));
-        if (when) text.append(when);
+        const category = get(n, "category");
+        if (when || (category != null && category !== "")) {
+          const meta = make("span", { "data-nt-meta": "" });
+          if (when) meta.append(when);
+          if (category != null && category !== "") meta.append(make("span", { "data-nt-category": "" }, String(category)));
+          text.append(meta);
+        }
         open.append(mark, text);
         li.append(open);
         const actions = make("span", { "data-nt-actions": "" });
@@ -133,9 +143,23 @@
         return li;
       }),
     );
+    // While the first ones load, a spinner; a failure's message over the list.
+    const loading = !!K.value(api, cfg.loading) && !all.length, error = K.value(api, cfg.error);
+    const failed = $("[data-nt-error]"), hasError = error != null && error !== "" && error !== false;
+    failed.hidden = !hasError;
+    failed.textContent = hasError ? String(error) : "";
+    list.setAttribute("aria-busy", String(loading));
     const empty = $("[data-nt-empty]");
-    empty.hidden = !!rows.length;
-    empty.textContent = tab === "unread" && all.some(([n]) => !archived(n)) ? (cfg.caughtUp ?? L("You're all caught up.")) : (cfg.emptyText ?? L("No notifications."));
+    empty.hidden = !!rows.length || (hasError && !all.length);
+    empty.toggleAttribute("data-loading", loading);
+    empty.textContent = loading ? L("Loading…") : tab === "unread" && all.some(([n]) => !archived(n)) ? (cfg.caughtUp ?? L("You're all caught up.")) : (cfg.emptyText ?? L("No notifications."));
+    // More unread than before: the bell rings once.
+    if (cfg.ring && bell && rang !== null && unread > rang) {
+      bell.removeAttribute("data-nt-ring");
+      void bell.offsetWidth;
+      bell.setAttribute("data-nt-ring", "");
+    }
+    rang = unread;
     // Load older: while the server has more; Loading… while the page fetches them.
     const more = $("[data-nt-more]");
     if (more) {
@@ -179,7 +203,8 @@
     Promise.race([sent, new Promise((r) => setTimeout(r, 3000))]).then(() => location.assign(url.href));
   }
 
-  let before = 0;
+  let before = 0, rang = null;
+  $("[data-nt-bell]")?.addEventListener("animationend", (e) => e.currentTarget.removeAttribute("data-nt-ring"));
   el.addEventListener("click", (e) => {
     const t = e.target;
     const tabBtn = t.closest("[data-nt-tab]");
@@ -275,7 +300,7 @@
   return {
     update() {
       // Drawn again only when what it shows changed.
-      const now = [cfg.items, cfg.count, cfg.hasMore, cfg.loading].map((v) => K.value(api, v));
+      const now = [cfg.items, cfg.count, cfg.hasMore, cfg.loading, cfg.error].map((v) => K.value(api, v));
       if (last && now.every((v, i) => v === last[i])) return;
       last = now;
       draw();

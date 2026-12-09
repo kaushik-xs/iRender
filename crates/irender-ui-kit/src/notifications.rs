@@ -22,14 +22,20 @@ const PROPS: &[PropDef] = &[
     PropDef::new(
         "items",
         PropKind::Any,
-        "The notifications, newest first: `{ id, title, body, who, when, read, archived, tone, href, format }`, with `who` a name or `{ name, initials, avatar }`, `href` where a click goes, `format` the body's (`text`, `html` or `markdown`, shown as plain text). Each `id` is shown once",
+        "The notifications, newest first: `{ id, title, body, who, when, read, archived, tone, href, format, category, icon }`, with `who` a name or `{ name, initials, avatar }`, `href` where a click goes, `format` the body's (`text`, `html` or `markdown`, shown as plain text), `category` a chip by the time, `icon` a picture's address. Each `id` is shown once",
     )
     .required(),
     PropDef::new("fields", PropKind::Any, "The items' own field names (or paths) for those above, e.g. `{ href: action_url, when: created_at, format: body_format }`"),
     PropDef::new("count", PropKind::Any, "How many are unread, from the server (the items loaded may be only some); default: the unread items"),
     PropDef::new("countCap", PropKind::Any, "Above this the count shows as e.g. `99+` (default 99)"),
     PropDef::new("hasMore", PropKind::Any, "The server has older ones: a Load older button fires `more` (`{ count, last }`) for the page to add them"),
-    PropDef::new("loading", PropKind::Any, "Older ones are being fetched: Load older shows Loading…"),
+    PropDef::new("loading", PropKind::Any, "The page is fetching: with no items yet, a spinner in the list; with some, Load older shows Loading…"),
+    PropDef::new("error", PropKind::Any, "Text saying the notifications couldn't be loaded, e.g. `Couldn't load notifications.`; shown over the list while set"),
+    PropDef::new("tabs", PropKind::Bool, "The Unread and All tabs (default true); false shows one list of all of them"),
+    PropDef::new("subtitle", PropKind::Any, "A line under the heading, e.g. `{{ unread }} unread`"),
+    PropDef::new("footer", PropKind::Any, "A link under the list: `{ href, text, icon }`, `icon` an icon name (with the icon kit) or a character; `allHref` is the short form"),
+    PropDef::new("rowActions", PropKind::Any, "When a notification's buttons show: `always` (default) or `hover` (on hover and focus, and always on touch screens; an unread one's dot stays)"),
+    PropDef::new("ring", PropKind::Bool, "The bell rings once when the unread count goes up (not with reduced motion)"),
     PropDef::new("relative", PropKind::Bool, "`when` is a date, shown as how long ago (`5 minutes ago`) and kept up"),
     PropDef::new("lines", PropKind::Any, "Lines of the body shown (default 2)"),
     PropDef::new("bindItems", PropKind::StateKey, "State key the items are in: read and archived are written back to it"),
@@ -93,6 +99,30 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-nt-panel][popover]:popover-open, & [data-nt-panel]:not([popover])", pairs(&[("display", "flex"), ("flex-direction", "column")]))
         .nest("& [data-nt-panel]:not([popover])", pairs(&[("width", "100%"), ("border", "var(--border-width, 1px) solid var(--color-border)"), ("border-radius", "var(--radius-card, var(--radius-lg))")]))
         .nest("& [data-nt-head]", pairs(&[("display", "flex"), ("align-items", "center"), ("gap", gap!(8)), ("padding", pad!(12, 14, 8))]))
+        .nest("& [data-nt-subtitle]", pairs(&[("margin", "-4px 0 0"), ("padding", pad!(0, 14, 8)), ("color", MUTED), ("font-size", fs!(13))]))
+        .nest("& [data-nt-subtitle]:empty", pairs(&[("display", "none")]))
+        .nest("& [data-nt-meta]", pairs(&[("display", "flex"), ("flex-wrap", "wrap"), ("align-items", "center"), ("gap", gap!(6))]))
+        .nest(
+            "& [data-nt-category]",
+            pairs(&[("padding", pad!(0, 6)), ("border", "var(--border-width, 1px) solid var(--color-border)"), ("border-radius", "999px"), ("color", MUTED), ("font-size", fs!(11)), ("line-height", "16px")]),
+        )
+        .nest("& [data-nt-error]", pairs(&[("margin", pad!(8, 8, 0)), ("padding", pad!(8, 10)), ("border-radius", "var(--radius-control, var(--radius-md))"), ("background", "color-mix(in srgb, var(--color-destructive, #dc2626) 10%, transparent)"), ("color", "var(--color-destructive, #dc2626)"), ("font-size", fs!(13))]))
+        .nest("& [data-nt-error][hidden]", pairs(&[("display", "none")]))
+        .nest("& [data-nt-empty][data-loading]", pairs(&[("display", "flex"), ("align-items", "center"), ("justify-content", "center"), ("gap", gap!(8))]))
+        .nest(
+            "& [data-nt-empty][data-loading]::before",
+            pairs(&[("content", "''"), ("width", "14px"), ("height", "14px"), ("border", "2px solid currentColor"), ("border-inline-end-color", "transparent"), ("border-radius", "50%"), ("animation", "ui-spin 0.8s linear infinite")]),
+        )
+        .nest("& [data-nt-foot] a", pairs(&[("display", "inline-flex"), ("align-items", "center"), ("gap", gap!(6))]))
+        // `rowActions: hover`: the buttons on hover and focus (always on touch screens),
+        // but an unread one's dot, which says it's unread, stays.
+        .nest("&[data-nt-row-actions=hover] [data-nt-item]:not([data-unread]) [data-nt-toggle]", pairs(&[("opacity", "0")]))
+        .nest("&[data-nt-row-actions=hover] [data-nt-item]:is(:hover, :focus-within) [data-nt-toggle]", pairs(&[("opacity", "1")]))
+        .nest("@media (hover: none)", pairs(&[]).nest("&[data-nt-row-actions=hover] [data-nt-toggle]", pairs(&[("opacity", "1")])))
+        .nest(
+            "@media (prefers-reduced-motion: no-preference)",
+            pairs(&[]).nest("& [data-nt-bell][data-nt-ring] svg", pairs(&[("animation", "ui-nt-ring 0.9s ease-in-out"), ("transform-origin", "50% 8%")])),
+        )
         .nest("& [data-nt-head] h3", pairs(&[("margin-block", "0 0"), ("margin-inline", "0 auto"), ("font-size", fs!(15)), ("font-weight", "var(--font-weight-semibold, 600)")]))
         .nest(
             "& [data-nt-mark-all]",
@@ -192,6 +222,9 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
 });
 static INLINE: LazyLock<StyleBlock> = LazyLock::new(|| pairs(&[("display", "flex")]));
 
+/// The bell's swing when more are unread (`ring`).
+pub(crate) const RING: &str = "@keyframes ui-nt-ring {\n  0%, 100% { transform: rotate(0); }\n  15% { transform: rotate(14deg); }\n  30% { transform: rotate(-12deg); }\n  45% { transform: rotate(9deg); }\n  60% { transform: rotate(-6deg); }\n  75% { transform: rotate(3deg); }\n}";
+
 const BELL: &str = r#"<svg width="18" height="18" style="width:calc(18px * var(--size-icon, 1));height:calc(18px * var(--size-icon, 1))" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>"#;
 
 impl Component for Notifications {
@@ -214,10 +247,19 @@ impl Component for Notifications {
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
         crate::anchors(cx);
         let inline = cx.prop(node, "inline").is_some_and(|v| expr::truthy(&v));
+        let tabs = cx.prop(node, "tabs").is_none_or(|v| expr::truthy(&v));
         let tab = cx.prop_string(node, "tab").unwrap_or_else(|| "unread".into());
         if tab != "unread" && tab != "all" {
             return Err(RenderError::new(node, "`tab` must be `unread` or `all`"));
         }
+        // One list of all of them without the tabs.
+        let tab = if tabs { tab } else { "all".to_string() };
+        let row_actions = cx.prop_string(node, "rowActions").unwrap_or_else(|| "always".into());
+        if row_actions != "always" && row_actions != "hover" {
+            return Err(RenderError::new(node, "`rowActions` must be `always` or `hover`"));
+        }
+        let ring = cx.prop(node, "ring").is_some_and(|v| expr::truthy(&v));
+        let footer = footer(cx, node)?;
         let items = match cx.prop(node, "items") {
             Some(Json::Array(a)) => a,
             None | Some(Json::Null) => Vec::new(),
@@ -245,6 +287,10 @@ impl Component for Notifications {
         let label = text(cx, "label").unwrap_or_else(|| cx.label("Notifications"));
         crate::widget::kit(cx);
         cx.global_js("ui-notifications", SCRIPT);
+        cx.global_css("ui-spin", crate::SPIN);
+        if ring {
+            cx.global_css("ui-nt-ring", RING);
+        }
         let live = |cx: &RenderCx<'_>, name: &str| node.prop(name).map(|v| dynamic(cx, node, name, v)).transpose();
         let config = json!({
             "items": dynamic(cx, node, "items", node.prop("items").expect("required"))?,
@@ -253,6 +299,8 @@ impl Component for Notifications {
             "countCap": cap,
             "hasMore": live(cx, "hasMore")?,
             "loading": live(cx, "loading")?,
+            "error": live(cx, "error")?,
+            "ring": ring,
             "relative": cx.prop(node, "relative").is_some_and(|v| expr::truthy(&v)),
             "lines": cx.prop(node, "lines").filter(|v| !v.is_null()),
             "bindItems": cx.prop_string(node, "bindItems"),
@@ -266,6 +314,9 @@ impl Component for Notifications {
         let id = instance_id(cx, node, "notifications");
         let mut root = cx.element("div", node);
         root.base_style_ref(&ROOT).behavior("ui-notifications", config);
+        if row_actions == "hover" {
+            root.attr("data-nt-row-actions", "hover");
+        }
         if inline {
             root.base_style_ref(&INLINE);
         }
@@ -311,17 +362,29 @@ impl Component for Notifications {
         cx.open(&all, node)?;
         cx.close("button");
         cx.close("div");
-        let mut tabs = Element::new("div");
-        tabs.attr("data-nt-tabs", true).attr("role", "group").attr("aria-label", cx.label("Show"));
-        cx.open(&tabs, node)?;
-        let unread_text = if unread > 0 { cx.label_with("Unread ({n})", &[("n", &shown)]) } else { cx.label("Unread") };
-        for (value, text) in [("unread", unread_text), ("all", cx.label("All"))] {
-            let mut b = Element::new("button");
-            b.attr("type", "button").attr("data-nt-tab", value).attr("aria-pressed", if tab == value { "true" } else { "false" }).text(lit(text));
-            cx.open(&b, node)?;
-            cx.close("button");
+        if let Some(subtitle) = node.prop("subtitle") {
+            let mut p = Element::new("p");
+            p.attr("data-nt-subtitle", true).text(subtitle.clone());
+            cx.open(&p, node)?;
+            cx.close("p");
         }
-        cx.close("div");
+        if tabs {
+            let mut group = Element::new("div");
+            group.attr("data-nt-tabs", true).attr("role", "group").attr("aria-label", cx.label("Show"));
+            cx.open(&group, node)?;
+            let unread_text = if unread > 0 { cx.label_with("Unread ({n})", &[("n", &shown)]) } else { cx.label("Unread") };
+            for (value, text) in [("unread", unread_text), ("all", cx.label("All"))] {
+                let mut b = Element::new("button");
+                b.attr("type", "button").attr("data-nt-tab", value).attr("aria-pressed", if tab == value { "true" } else { "false" }).text(lit(text));
+                cx.open(&b, node)?;
+                cx.close("button");
+            }
+            cx.close("div");
+        }
+        let mut error = Element::new("p");
+        error.attr("data-nt-error", true).attr("role", "alert").attr("hidden", true);
+        cx.open(&error, node)?;
+        cx.close("p");
         let mut list = Element::new("ul");
         list.attr("data-nt-list", true).attr("aria-label", label);
         cx.open(&list, node)?;
@@ -338,13 +401,25 @@ impl Component for Notifications {
         empty.attr("data-nt-empty", true).attr("hidden", true);
         cx.open(&empty, node)?;
         cx.close("p");
-        if let Some(href) = node.prop("allHref") {
+        let link = match (footer, node.prop("allHref")) {
+            (Some(f), _) => Some(f),
+            (None, Some(href)) => Some(Footer { href: href.clone(), text: cx.label("See all notifications"), icon: None }),
+            (None, None) => None,
+        };
+        if let Some(f) = link {
             let mut foot = Element::new("div");
             foot.attr("data-nt-foot", true);
             cx.open(&foot, node)?;
             let mut a = Element::new("a");
-            a.attr("href", href.clone()).text(lit(cx.label("See all notifications")));
+            a.attr("href", f.href);
             cx.open(&a, node)?;
+            if let Some(icon) = f.icon {
+                crate::icon(cx, node, &lit(icon), 14)?;
+            }
+            let mut text = Element::new("span");
+            text.text(lit(f.text));
+            cx.open(&text, node)?;
+            cx.close("span");
             cx.close("a");
             cx.close("div");
         }
@@ -359,7 +434,27 @@ impl Component for Notifications {
 }
 
 /// The names in `fields`: the component's own (`href`) to the items' (`action_url`).
-const FIELDS: &[&str] = &["id", "title", "body", "who", "when", "read", "archived", "tone", "href", "format"];
+const FIELDS: &[&str] = &["id", "title", "body", "who", "when", "read", "archived", "tone", "href", "format", "category", "icon"];
+
+/// The link under the list.
+struct Footer {
+    href: irender_core::Val,
+    text: String,
+    icon: Option<String>,
+}
+
+/// `footer`: `{ href, text, icon }`, read as the page is drawn; not with `allHref` too.
+fn footer(cx: &RenderCx<'_>, node: &Node) -> Result<Option<Footer>, RenderError> {
+    let Some(v) = cx.prop(node, "footer").filter(|v| !v.is_null()) else { return Ok(None) };
+    if node.prop("allHref").is_some() {
+        return Err(RenderError::new(node, "use `footer` or `allHref`, not both"));
+    }
+    let text = |k: &str| v.get(k).filter(|x| !x.is_null()).map(expr::stringify).filter(|s| !s.is_empty());
+    let (Some(href), Some(label)) = (text("href"), text("text")) else {
+        return Err(RenderError::new(node, "`footer` needs `href` and `text`, e.g. `{ href: /settings, text: Notification settings }`"));
+    };
+    Ok(Some(Footer { href: lit(href), text: label, icon: text("icon") }))
+}
 
 fn fields(cx: &RenderCx<'_>, node: &Node) -> Result<serde_json::Map<String, Json>, RenderError> {
     let Some(v) = cx.prop(node, "fields").filter(|v| !v.is_null()) else { return Ok(Default::default()) };

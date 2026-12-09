@@ -2199,6 +2199,29 @@ fn notifications_count_fields_and_more() {
     assert!(e.contains("`countCap` must be a whole number above 0"), "{e}");
 }
 
+/// The looks: no tabs, a subtitle, a footer link with an icon, buttons on hover, the
+/// error line, and their mistakes.
+#[test]
+fn notifications_looks() {
+    let body = plain(&render(json!({ "type": "ui-notifications", "props": { "items": [{ "id": 1, "title": "A" }], "tabs": false, "subtitle": "1 unread",
+        "footer": { "href": "/settings", "text": "Notification settings", "icon": "⚙" }, "rowActions": "hover", "ring": true } })));
+    assert!(!body.contains("data-nt-tabs") && body.contains("<p data-nt-subtitle>1 unread</p>"), "{body}");
+    assert!(body.contains(r#"<div data-nt-foot><a href="/settings"><span aria-hidden="true" data-icon>⚙</span><span>Notification settings</span></a></div>"#), "{body}");
+    assert!(body.contains(r#"data-nt-row-actions="hover""#) && body.contains(r#"<p data-nt-error role="alert" hidden></p>"#), "{body}");
+    // `tabs: false` shows them all, whatever `tab` says.
+    assert!(body.contains("&quot;tab&quot;:&quot;all&quot;"), "{body}");
+    // `allHref` is the short form.
+    let body = plain(&render(json!({ "type": "ui-notifications", "props": { "items": [], "allHref": "/all" } })));
+    assert!(body.contains(r#"<div data-nt-foot><a href="/all"><span>See all notifications</span></a></div>"#) && !body.contains("data-nt-row-actions"), "{body}");
+    let err = |props: Json| render_with(json!({ "type": "ui-notifications", "props": props }), json!({}), json!({})).unwrap_err().to_string();
+    let e = err(json!({ "items": [], "footer": { "href": "/s", "text": "S" }, "allHref": "/all" }));
+    assert!(e.contains("use `footer` or `allHref`, not both"), "{e}");
+    let e = err(json!({ "items": [], "footer": { "href": "/s" } }));
+    assert!(e.contains("`footer` needs `href` and `text`"), "{e}");
+    let e = err(json!({ "items": [], "rowActions": "never" }));
+    assert!(e.contains("`rowActions` must be `always` or `hover`"), "{e}");
+}
+
 #[test]
 fn rail_layout_structure_and_mistakes() {
     let root = |children: Json| json!({ "type": "ui-rail-layout", "props": { "bind": "s", "bindOpen": "o", "items": [
