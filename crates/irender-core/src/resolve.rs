@@ -71,9 +71,10 @@ pub fn resolve_with(
         let _span = tracing::debug_span!("irender.resolve.tree").entered();
         r.node(&doc.root, "root")
     };
+    let page = r.page(doc);
     let diags = r.diags;
     let warnings = Diagnostics(diags.iter().filter(|d| d.severity == Severity::Warning).cloned().collect());
-    diags.into_result(Ir { version: doc.version, theme, labels, app: doc.app.clone(), state: doc.state.clone(), root, warnings })
+    diags.into_result(Ir { version: doc.version, theme, labels, app: doc.app.clone(), state: doc.state.clone(), page, root, warnings })
 }
 
 fn is_ident(s: &str) -> bool {
@@ -108,7 +109,52 @@ struct Resolver<'a> {
     diags: Diagnostics,
 }
 
+/// The events a document's own `on` takes.
+pub const PAGE_EVENTS: &[&str] = &["mount", "visible", "hidden", "online", "offline"];
+
 impl Resolver<'_> {
+    /// The document's `on`, `watch`, `remember` and `url`.
+    fn page(&mut self, doc: &Document) -> crate::ir::PageActions {
+        let mut page = crate::ir::PageActions::default();
+        for (event, list) in &doc.on {
+            let p = format!("on.{event}");
+            if !PAGE_EVENTS.contains(&event.as_str()) {
+                self.diags.push(&p, format!("a page's own events are {}", PAGE_EVENTS.iter().map(|e| format!("`{e}`")).collect::<Vec<_>>().join(", ")));
+                continue;
+            }
+            let actions = self.actions(list, &p);
+            page.on.insert(event.clone(), actions);
+        }
+        let declared = |key: &str| doc.state.contains_key(key);
+        for (key, list) in &doc.watch {
+            let p = format!("watch.{key}");
+            if !declared(key) {
+                self.diags.push(&p, format!("`{key}` isn't a state key: declare it in `state`"));
+                continue;
+            }
+            let actions = self.actions(list, &p);
+            page.watch.insert(key.clone(), actions);
+        }
+        // What's kept in the browser and the address is the whole site's and page's: a
+        // document the host doesn't trust (a chat reply, say) could plant values a trusted
+        // page reads, or rewrite the host page's address.
+        let untrusted = self.policy.blocked_tags.contains("script");
+        for (field, keys, out) in [("remember", &doc.remember, &mut page.remember), ("url", &doc.url, &mut page.url)] {
+            if untrusted && !keys.is_empty() {
+                self.diags.push(field, format!("an untrusted document can't use `{field}`"));
+                continue;
+            }
+            for (i, key) in keys.iter().enumerate() {
+                if !declared(key) {
+                    self.diags.push(format!("{field}[{i}]"), format!("`{key}` isn't a state key: declare it in `state`"));
+                } else if !out.contains(key) {
+                    out.push(key.clone());
+                }
+            }
+        }
+        page
+    }
+
     fn node(&mut self, spec: &NodeSpec, path: &str) -> Node {
         if self.depth >= MAX_DEPTH {
             self.diags.push(path, format!("nodes nest more than {MAX_DEPTH} levels deep"));
@@ -687,6 +733,11 @@ impl Resolver<'_> {
                 Some(Action::Submit { endpoint, method, body, into: into.clone(), invalidates, headers, on_success, on_error })
             }
             ActionSpec::Call { name, args, .. } => {
+                // The browser's push subscription is the site's, not a piece of a page's.
+                if name.starts_with("push.") && self.policy.blocked_tags.contains("script") {
+                    self.diags.push(format!("{path}.name"), "an untrusted document can't change the push subscription");
+                    return None;
+                }
                 let args = self.val_map(args, &format!("{path}.args"));
                 Some(Action::Call { name: name.clone(), args })
             }

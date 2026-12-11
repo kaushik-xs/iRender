@@ -13,9 +13,28 @@ pub struct Ir {
     /// The document's `app`.
     pub app: Option<crate::AppSpec>,
     pub state: IndexMap<String, Json>,
+    /// The document's own `on`, `watch`, `remember` and `url`.
+    pub page: PageActions,
     pub root: Node,
     /// Non-fatal problems found while loading.
     pub warnings: Diagnostics,
+}
+
+/// What the page does as a whole, apart from its nodes.
+#[derive(Debug, Clone, Default)]
+pub struct PageActions {
+    /// `mount`, `visible`, `hidden`, `online`, `offline`.
+    pub on: IndexMap<String, Vec<Action>>,
+    /// State key → actions run when it changes.
+    pub watch: IndexMap<String, Vec<Action>>,
+    pub remember: Vec<String>,
+    pub url: Vec<String>,
+}
+
+impl PageActions {
+    pub fn is_empty(&self) -> bool {
+        self.on.is_empty() && self.watch.is_empty() && self.remember.is_empty() && self.url.is_empty()
+    }
 }
 
 #[derive(Debug, Clone)]

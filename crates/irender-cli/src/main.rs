@@ -726,19 +726,7 @@ fn write_app(app: &irender_core::AppSpec, labels: &irender_core::Labels, dir: &P
 
 /// What a page loads from jsDelivr: the kits' libraries, pinned to a version.
 fn libraries(html: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for (i, _) in html.match_indices("https://cdn.jsdelivr.net/npm/") {
-        let url: String = html[i..].chars().take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | '&' | ' ' | '\\' | ')' | '`')).collect();
-        // Only whole files: a script that builds addresses has pieces of them too.
-        if [".js", ".mjs", ".wasm", ".css"].iter().any(|e| url.ends_with(e)) && !out.contains(&url) {
-            out.push(url);
-        }
-    }
-    // pdf.js has its worker beside it.
-    for w in out.clone().iter().filter(|u| u.contains("pdfjs-dist") && u.ends_with("pdf.min.mjs")) {
-        out.push(w.replace("pdf.min.mjs", "pdf.worker.min.mjs"));
-    }
-    out
+    irender_ui_kit::page_libraries(html)
 }
 
 #[cfg(test)]

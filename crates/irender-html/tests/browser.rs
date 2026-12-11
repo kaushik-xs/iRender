@@ -757,3 +757,168 @@ fn conditional_actions_and_paths_in_chrome() {
         "\n{result}"
     );
 }
+
+/// The page's own `on`, `watch`, `remember` and `url`, and a `call` its handler makes wait.
+const PAGE_ACTIONS: &str = r##"{ "version": 1,
+  "state": { "last": null, "section": "overview", "n": 0, "log": "", "seen": "", "net": "", "done": false },
+  "remember": ["last"],
+  "url": ["section", "n"],
+  "on": {
+    "mount": { "action": "set_state", "key": "log", "value": "{{ log + 'mount ' }}" },
+    "visible": { "action": "set_state", "key": "seen", "value": "{{ seen + 'v' }}" },
+    "hidden": { "action": "set_state", "key": "seen", "value": "{{ seen + 'h' }}" },
+    "online": { "action": "set_state", "key": "net", "value": "{{ net + 'on ' }}" },
+    "offline": { "action": "set_state", "key": "net", "value": "{{ net + 'off ' }}" } },
+  "watch": {
+    "section": [
+      { "action": "set_state", "key": "last", "value": "{{ $event.value }}" },
+      { "action": "set_state", "key": "log", "value": "{{ log + $event.previous + '>' + $event.value + ' ' }}" } ] },
+  "root": { "type": "stack", "children": [
+    { "type": "text", "attrs": { "id": "section" }, "props": { "value": "{{ section }}" } },
+    { "type": "button", "attrs": { "id": "slow" }, "props": { "label": "Go" },
+      "on": { "click": [ { "action": "call", "name": "slow" }, { "action": "set_state", "key": "done", "value": true } ] } } ] } }"##;
+
+const PAGE_ACTIONS_HEAD: &str = r##"<script>
+  localStorage.setItem("irender:state:last", JSON.stringify("sec-9"));
+  history.replaceState(null, "", "#section=sec-2&n=3&other=x");
+</script>"##;
+
+const PAGE_ACTIONS_DRIVER: &str = r##"<script>
+document.addEventListener("irender:call", (e) => e.detail.name === "slow" && e.detail.wait(new Promise((r) => setTimeout(r, 200))));
+window.addEventListener("load", async () => {
+  const out = [], log = (...a) => out.push(a.join(" "));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state, set = (k, v) => root.__irender.set(k, v);
+  try {
+    log("restored", S().last, S().section, typeof S().n, S().n, document.getElementById("section").textContent, JSON.stringify(S().log));
+    set("section", "sec-3");
+    log("watched", S().last, localStorage.getItem("irender:state:last"), S().log.trim(), location.hash);
+    await wait(500);
+    set("section", "sec-4");
+    set("n", 0);
+    log("pushed", location.hash);
+    history.back();
+    await wait(300);
+    log("back", S().section, S().n, S().last);
+    location.hash = "#faq";
+    await wait(100);
+    log("anchor", S().section, S().n);
+    dispatchEvent(new Event("offline"));
+    dispatchEvent(new Event("online"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    log("events", S().net.trim(), S().seen);
+    document.getElementById("slow").click();
+    log("calling", S().done);
+    await wait(400);
+    log("called", S().done);
+  } catch (e) { log("threw", e.message); }
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = out.join("\n");
+  document.body.append(pre);
+});
+</script>"##;
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn page_on_watch_remember_and_url_in_chrome() {
+    let engine = Engine::new();
+    let ir = engine.load(PAGE_ACTIONS, Format::Json).unwrap();
+    let html = engine
+        .render(&ir, &serde_json::json!({}))
+        .unwrap()
+        .document("test")
+        .replace("<head>", &format!("<head>{PAGE_ACTIONS_HEAD}"))
+        .replace("</body>", &format!("{PAGE_ACTIONS_DRIVER}</body>"));
+    let Some(result) = drive("page-actions", &html) else { return };
+    let lines: Vec<&str> = result.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "restored sec-9 sec-2 number 3 sec-2 \"mount \"",
+            "watched sec-3 \"sec-3\" mount sec-2>sec-3 #section=sec-3&n=3&other=x",
+            "pushed #section=sec-4&other=x",
+            "back sec-3 3 sec-3",
+            "anchor sec-3 3",
+            "events off on v",
+            "calling false",
+            "called true",
+        ],
+        "{result}"
+    );
+}
+
+/// `push.subscribe` / `push.unsubscribe` from any element, against a stand-in push
+/// manager (headless Chrome refuses real registrations): the element's events fire, and
+/// the actions after the call wait for theirs.
+const PUSH: &str = r##"{ "version": 1, "state": { "log": "" },
+  "root": { "type": "stack", "children": [
+    { "type": "button", "attrs": { "id": "out" }, "props": { "label": "Sign out" },
+      "on": {
+        "click": [ { "action": "call", "name": "push.unsubscribe" }, { "action": "set_state", "key": "log", "value": "{{ log + 'left ' }}" } ],
+        "unsubscribe": [ { "action": "wait", "ms": 100 }, { "action": "set_state", "key": "log", "value": "{{ log + 'told:' + $event.endpoint + ' ' }}" } ] } },
+    { "type": "button", "attrs": { "id": "in" }, "props": { "label": "Notify me" },
+      "on": {
+        "click": { "action": "call", "name": "push.subscribe", "args": { "publicKey": "AQID", "topics": ["yard"] } },
+        "subscribe": { "action": "set_state", "key": "log", "value": "{{ log + 'sub:' + $event.endpoint + ':' + $event.topics[0] + ' ' }}" } } },
+    { "type": "button", "attrs": { "id": "bad" }, "props": { "label": "No key" },
+      "on": {
+        "click": { "action": "call", "name": "push.subscribe" },
+        "failed": { "action": "set_state", "key": "log", "value": "{{ log + 'failed ' }}" } } } ] } }"##;
+
+const PUSH_HEAD: &str = r##"<script>
+  let current = { endpoint: "https://push/old", options: { applicationServerKey: new Uint8Array([9]).buffer },
+    toJSON() { return { endpoint: this.endpoint }; }, unsubscribe: async () => { current = null; return true; } };
+  const pushManager = {
+    getSubscription: async () => current,
+    subscribe: async (o) => (current = { endpoint: "https://push/new", options: o, toJSON() { return { endpoint: this.endpoint }; }, unsubscribe: async () => { current = null; return true; } }),
+  };
+  Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration: async () => ({ pushManager }), register: async () => ({}) } });
+  window.Notification = { permission: "granted", requestPermission: async () => "granted" };
+  window.__sub = () => current;
+</script>"##;
+
+const PUSH_DRIVER: &str = r##"<script>
+window.addEventListener("load", async () => {
+  const out = [];
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const S = () => document.querySelector("[data-i-root]").__irender.state;
+  document.getElementById("out").click();
+  await wait(300);
+  out.push(S().log.trim() + " | " + window.__sub());
+  document.getElementById("in").click();
+  await wait(200);
+  out.push(S().log.trim() + " | " + window.__sub()?.endpoint);
+  document.getElementById("bad").click();
+  await wait(200);
+  out.push(S().log.trim().split(" ").at(-1));
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = out.join("\n");
+  document.body.append(pre);
+});
+</script>"##;
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn push_calls_from_any_element_in_chrome() {
+    let engine = Engine::new();
+    let ir = engine.load(PUSH, Format::Json).unwrap();
+    let html = engine
+        .render(&ir, &serde_json::json!({}))
+        .unwrap()
+        .document("test")
+        .replace("<head>", &format!("<head>{PUSH_HEAD}"))
+        .replace("</body>", &format!("{PUSH_DRIVER}</body>"));
+    let Some(result) = drive("push", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            // Told first (its actions finish), then the action after the call.
+            "told:https://push/old left | null",
+            "told:https://push/old left sub:https://push/new:yard | https://push/new",
+            "failed",
+        ],
+        "{result}"
+    );
+}

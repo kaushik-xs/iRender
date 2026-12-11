@@ -1,11 +1,14 @@
 # Block: a data job's run, for whoever looks after it. The log follows as lines arrive (Later
 # lines adds some), filters by level and finds text; the trace lays the steps out against
 # time, a step opening to what went in and out; the config's change is a diff beside the
-# editor that makes it.
+# editor that makes it. Follow live streams new lines in from examples/serve.py's
+# api/live/log (server-sent events, through `ui-stream`), keeping the last 500.
 #
 #   cargo run -p irender-cli -- render examples/blocks/ops-01.yaml --ui-kit --icon-kit -o ops-01.html
 version: 1
 state:
+  following: false
+  logStatus: null
   line: null
   span: null
   saved: "schedule: daily\nretries: 2\nsource:\n  table: meter_readings\n  since: yesterday\n"
@@ -49,9 +52,21 @@ root:
               children:
                 - { type: ui-heading, props: { level: 2, text: "Run 8842" } }
                 - { type: ui-text, props: { variant: muted, text: "Nightly meter readings · done in 34 s" } }
-            - type: ui-button
-              props: { label: Later lines, variant: outline }
-              on: { click: { action: set_state, key: log, value: "{{ more }}" } }
+            - type: stack
+              props: { direction: row, gap: 12, align: center }
+              children:
+                - { type: if, props: { when: "{{ following }}" }, children: [ { type: ui-badge, props: { text: "{{ logStatus || 'connecting' }}", variant: "{{ logStatus == 'live' ? 'success' : 'secondary' }}" } } ] }
+                - { type: ui-switch, props: { bind: following, label: Follow live } }
+                - type: ui-button
+                  props: { label: Later lines, variant: outline }
+                  on: { click: { action: set_state, key: log, value: "{{ more }}" } }
+        # New lines as the server sends them, while Follow live is on.
+        - type: ui-stream
+          props:
+            url: api/live/log
+            paused: "{{ !following }}"
+            bindStatus: logStatus
+            events: { line: { into: log, mode: append, max: 500 } }
 
         - type: element
           style: { display: grid, gap: 16px, grid-template-columns: "repeat(auto-fit, minmax(200px, 1fr))" }

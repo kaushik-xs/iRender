@@ -208,6 +208,11 @@ A template's `style` styles the path. Its children are the label, which sits at 
 | `search` | Text to find in the nodes' text and ids, ignoring case and accents. Matches get `data-match`; everything else is dimmed. The view pans to the first match. |
 | `bindMatches` | State key with the ids `search` matches. |
 | `bindHistory` | State key with how many edits can be undone and redone, `{ undo, redo }`, e.g. to disable buttons. |
+| per node: `draggable`, `selectable` | As React Flow has them on a node: `draggable: false` keeps it where it is (dragging it pans, as the background does), `selectable: false` keeps it from being picked (a click on it clears the selection), e.g. a zone drawn under the nodes. |
+| `snapGrid` | `[w, h]` (or one number): dragged nodes snap to this grid as they move, not only when let go, and the arrow keys move them a cell at a time (five with Shift). |
+| `autoPan` | Pan the view while a node is dragged within 40px of the flow's edge, faster the nearer (default: `pan`). |
+| `bindDrag` | State key holding the drag going on, or null: `{ id, ids, node, position, pointer, parent, target }`. `position` is where the node would be saved (as `bindNodes` gets it), `pointer` the pointer in flow coordinates, `parent` the container it would join, `target` the drop target outside the flow under the pointer (below). |
+| `dropAllowed` | Whether a dragged node may land where it is, usually an expression of `bindDrag`. While it's false the dragged nodes have `data-drop-refused`; let go then, they go back where they were, with no undo step (default true). |
 
 Every prop except `background`, `controls`, `minimap`, `height` and `title` can use state.
 
@@ -216,12 +221,46 @@ The flow fires these events, which you can handle in `on`. Each fires after its 
 - **`nodeselect`:** the selection changed.
 - **`nodeopen`:** on a double-click, or Enter on a node that is already selected.
 - **`nodemove`:** a node was dragged.
+- **`nodedragstart`**, **`nodedrag`** (once a frame at most, and once more as it's let go) and **`nodedragend`:** a node is being dragged. `$event` is what `bindDrag` holds; `nodedragend`'s also says whether it was `dropped` (landed in the flow) or `cancelled` (Escape, or the nodes went away).
+- **`nodedropout`:** a node was let go on a drop target outside the flow; `$event.target` is the target's value. The node goes back where it was: what happens next is the page's.
+- **`nodehold`:** the pointer stayed on a drop target with `data-flow-hold` that long, while the drag goes on.
 - **`connect`:** an edge was added.
 - **`nodeadd`:** a node was added.
 - **`noderesize`:** a node was resized.
 - **`nodeupdate`:** `flow.update` changed a node's data.
 - **`deleterequest`:** a deletion is waiting for its dialog.
 - **`delete`:** nodes or edges were deleted.
+
+### Feedback while dragging
+
+`bindDrag` holds the drag as it goes, so the page can show where it would land and whether it may, with plain expressions, and `dropAllowed` refuses the drop:
+
+```yaml
+- type: ui-flow
+  props:
+    nodes: "{{ units }}"
+    bindNodes: units
+    draggable: true
+    snapGrid: [40, 40]
+    bindDrag: drag
+    # A cell's free when no other unit is there.
+    dropAllowed: "{{ drag == null || count(units, 'position', drag.position) <= 1 }}"
+- type: text
+  props: { value: "{{ drag != null ? 'Drop at ' + drag.position.x / 40 + ' · ' + drag.position.y / 40 : '' }}" }
+```
+
+Every node moving has `data-dragging`, and the flow has `data-node-dragging`.
+
+Any element on the page with `data-flow-drop` is a drop target: while a node is dragged over it, it has `data-drag-over` and `bindDrag`'s `target` is its value; let go there, the flow fires `nodedropout` and the node goes back. With `data-flow-hold` (milliseconds) it fires `nodehold` when the pointer stays that long, while the drag goes on: a page can show other nodes under it then, and the drag carries on with the nodes of the same id there.
+
+```yaml
+- type: list
+  props: { items: "{{ sections }}", as: s }
+  children:
+    - type: ui-card
+      attrs: { data-flow-drop: "{{ s.id }}", data-flow-hold: 700 }
+      children: [{ type: text, props: { value: "{{ s.name }}" } }]
+```
 
 `ui-flow-panel` children (`position`: `top-left` … `bottom-right`) float above the flow without panning or zooming, so toolbars and legends go there.
 

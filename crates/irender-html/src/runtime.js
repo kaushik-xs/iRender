@@ -368,6 +368,35 @@
     const t0 = now();
     const stateEl = [...root.children].find((c) => c.matches("script[data-i-state]"));
     let state = stateEl ? JSON.parse(stateEl.textContent) : {};
+    // The document's own `on`, `watch`, `remember` and `url`.
+    const pageEl = [...root.children].find((c) => c.matches("script[data-i-page]"));
+    const page = pageEl ? JSON.parse(pageEl.textContent) : { on: {}, watch: {}, remember: [], url: [] };
+    const initial = { ...state };
+    // `remember`: kept in the browser, shared by the site's pages that remember the key.
+    const stored = (key) => "irender:state:" + key;
+    for (const key of page.remember) {
+      try {
+        const v = localStorage.getItem(stored(key));
+        if (v !== null) state[key] = JSON.parse(v);
+      } catch {} // storage off, or not JSON
+    }
+    // `url`: in the hash, as `#key=value&…`. A string key's value is its text; any
+    // other is JSON (a number, true, a list).
+    const hashParams = () => {
+      const h = location.hash.slice(1);
+      return new URLSearchParams(h.includes("=") ? h : "");
+    };
+    const fromUrl = (key, raw) => {
+      if (typeof initial[key] === "string") return raw;
+      try { return JSON.parse(raw); } catch { return raw; }
+    };
+    const toUrl = (v) => (typeof v === "string" ? v : JSON.stringify(v));
+    const readUrl = () => {
+      const q = hashParams(), out = {};
+      for (const key of page.url) out[key] = q.has(key) ? fromUrl(key, q.get(key)) : initial[key] ?? null;
+      return out;
+    };
+    if (page.url.length) Object.assign(state, Object.fromEntries(Object.entries(readUrl()).filter(([k]) => hashParams().has(k))));
     const labelsEl = [...root.children].find((c) => c.matches("script[data-i-labels]"));
     if (labelsEl) labelSets.push(JSON.parse(labelsEl.textContent));
 
@@ -671,11 +700,58 @@
       }
     }
 
+    let watching = 0, pushed = 0, urlSetting = false;
     const set = (key, value) => {
+      const previous = state[key];
       state = { ...state, [key]: value };
       update();
       root.dispatchEvent(new CustomEvent("irender:state", { bubbles: true, detail: { key, value, state } }));
+      if (page.remember.includes(key)) {
+        try {
+          if (value === undefined) localStorage.removeItem(stored(key));
+          else localStorage.setItem(stored(key), JSON.stringify(value));
+        } catch {}
+      }
+      if (page.url.includes(key) && !urlSetting) writeUrl();
+      const then = page.watch[key];
+      if (then && !eq(previous ?? null, value ?? null)) {
+        // A watch that keeps changing what it watches stops after a few rounds.
+        if (watching >= 16) return console.warn(`irender: \`watch.${key}\` keeps changing state; stopped`);
+        watching++;
+        try { run(then, null, root, { $event: { key, value: value ?? null, previous: previous ?? null } }); }
+        finally { watching--; }
+      }
     };
+    // The `url` keys into the hash, keeping its other fields: each change a step in the
+    // history, except changes close together (typing), which replace the last.
+    const writeUrl = () => {
+      const q = hashParams();
+      for (const key of page.url) {
+        const v = state[key];
+        if (eq(v ?? null, initial[key] ?? null)) q.delete(key);
+        else q.set(key, toUrl(v));
+      }
+      const h = String(q), next = location.pathname + location.search + (h ? "#" + h : "");
+      if (next === location.pathname + location.search + location.hash) return;
+      const t = Date.now();
+      try {
+        if (t - pushed < 400) history.replaceState(history.state, "", next);
+        else history.pushState(history.state, "", next);
+      } catch {}
+      pushed = t;
+    };
+    // Back, Forward, or the hash edited by hand: the keys follow it.
+    if (page.url.length) {
+      const follow = () => {
+        // A link to a place on the page (`#faq`) isn't the keys': they stay as they are.
+        if (!root.isConnected || (location.hash.length > 1 && !location.hash.includes("="))) return;
+        urlSetting = true;
+        try { for (const [k, v] of Object.entries(readUrl())) if (!eq(state[k] ?? null, v)) set(k, v); }
+        finally { urlSetting = false; }
+      };
+      addEventListener("popstate", follow);
+      addEventListener("hashchange", follow);
+    }
     // Sets a field inside a key's value (`set_state` with a path, a `bind` to one): the
     // objects and lists on the way are copied with it changed, and made when missing (a
     // list for a number segment, otherwise an object).
@@ -696,6 +772,44 @@
       set(key, put(state[key] ?? null, 0));
     };
     const emit = (el, name, detail) => el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
+
+    // `push.subscribe` and `push.unsubscribe`, from any element: the events
+    // `ui-push-opt-in` fires (`subscribe`, `unsubscribe`, `refused`, `failed`) fire on
+    // it, and the call waits for their actions (telling the server) to finish.
+    async function push(on, args, el) {
+      const tell = (name, detail) => {
+        const e = new CustomEvent(name, { bubbles: true, detail });
+        el.dispatchEvent(e);
+        return Promise.allSettled(e.__irenderRuns ?? []);
+      };
+      try {
+        const r = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration().catch(() => null) : null;
+        const had = (await r?.pushManager?.getSubscription().catch(() => null)) ?? null;
+        const drop = async (s) => {
+          await tell("unsubscribe", { endpoint: s.endpoint, subscription: s.toJSON() });
+          await s.unsubscribe().catch(() => {});
+        };
+        if (!on) {
+          if (had) await drop(had);
+        } else {
+          const key = str(args.publicKey ?? "");
+          if (!key) throw new Error("push.subscribe needs `publicKey`");
+          if (!("Notification" in window) || !r?.pushManager) throw new Error("Pushes need the app's service worker");
+          if ((await Notification.requestPermission()) !== "granted") return void (await tell("refused", {}));
+          const bytes = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(key.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+          const was = had?.options?.applicationServerKey ? new Uint8Array(had.options.applicationServerKey) : null;
+          // Made under another key: the server's pushes can't reach it, so it's swapped.
+          const same = !was || (was.length === bytes.length && was.every((x, i) => x === bytes[i]));
+          if (had && !same) await drop(had);
+          const sub = (had && same ? had : null) ?? (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes }));
+          await tell("subscribe", { subscription: sub.toJSON(), endpoint: sub.endpoint, topics: Array.isArray(args.topics) ? args.topics : [] });
+        }
+      } catch (error) {
+        await tell("failed", { error: String(error?.message ?? error) });
+      }
+      // `ui-push-opt-in`s on the page look again.
+      document.dispatchEvent(new CustomEvent("irender:push"));
+    }
 
     // `event` is null for `mount` actions. `extra`: names in scope for these actions only,
     // such as `response` in a submit's `on_success`.
@@ -748,12 +862,18 @@
             emit(el, "irender:error", { error: String(error) });
             if (a.err) await run(a.err, null, el, { ...extra, response: { ok: false, status: 0, data: null, error: String(error) } });
           }
+        } else if (a.a === "call" && (a.n === "push.subscribe" || a.n === "push.unsubscribe")) {
+          await push(a.n === "push.subscribe", values(a.args), el);
         } else if (a.a === "call") {
           // A kit's own calls (`flow.fit`, `map.center`: a namespace a kit registered) go to
           // the kit as `irender:kit-call`, so the host's `irender:call` sees only its own.
           const ns = a.n.includes(".") ? a.n.slice(0, a.n.indexOf(".")) : null;
           const kit = ns !== null && (window.__irenderKitCalls ||= new Set()).has(ns);
-          emit(el, kit ? "irender:kit-call" : "irender:call", { name: a.n, args: values(a.args), state });
+          // A handler that works on (a kit's `push.unsubscribe`, a host's save) hands its
+          // promise to `wait`, and the actions after this one wait for it.
+          const waits = [];
+          emit(el, kit ? "irender:kit-call" : "irender:call", { name: a.n, args: values(a.args), state, wait: (p) => waits.push(p) });
+          if (waits.length) await Promise.allSettled(waits);
         } else if (a.a === "wait") {
           await new Promise((resolve) => setTimeout(resolve, a.ms));
         }
@@ -789,6 +909,13 @@
     const first = now();
     update();
     measure("update", first);
+    // The page's own events.
+    const pageRun = (name) => page.on[name] && root.isConnected && run(page.on[name], null, root, { $event: null });
+    if (page.on.visible || page.on.hidden)
+      document.addEventListener("visibilitychange", () => pageRun(document.visibilityState === "hidden" ? "hidden" : "visible"));
+    if (page.on.online) addEventListener("online", () => pageRun("online"));
+    if (page.on.offline) addEventListener("offline", () => pageRun("offline"));
+    pageRun("mount");
     measure("mount", t0);
   }
 

@@ -10,11 +10,15 @@ lang: es                                                # optional: the page's l
 labels: { "Rows per page": "Filas por página" }         # optional: the kits' interface text, by its English
 theme: { tokens: { color: { primary: "#4f46e5" } } }   # optional
 state: { count: 0, tab: overview, results: [] }         # optional: browser state, every key you read or set
+on: { visible: { action: submit, method: GET, endpoint: /api/r, into: results } }  # optional: the page's own events
+watch: { tab: { action: set_state, key: count, value: 0 } }   # optional: actions when a state key changes
+remember: [tab]                                         # optional: keys kept in the browser between visits
+url: [tab]                                              # optional: keys kept in the address's hash (#tab=…)
 fragments: { card: { type: stack, children: [] } }      # optional: reusable subtrees
 root: { type: stack, children: [] }                     # required: one node
 ```
 
-Only these seven top-level keys exist. Unknown keys are errors. For a page in another language, set `lang` and give `labels` for the kits' fixed words: [labels.md](labels.md) lists every key, and `{ one, other }` gives a count's plural forms.
+These, and `app` for an installable app, are the only top-level keys. The page's own `on` takes `mount`, `visible` and `hidden` (the tab shown or hidden), `online` and `offline`. `watch` runs when its key changes, whatever changed it, with `$event` = `{ key, value, previous }`. `remember`, `url` and `watch` name keys declared in `state`. Unknown keys are errors. For a page in another language, set `lang` and give `labels` for the kits' fixed words: [labels.md](labels.md) lists every key, and `{ one, other }` gives a count's plural forms.
 
 ## Node
 
@@ -73,7 +77,7 @@ Any string may contain `{{ … }}`.
 | `set_state` | `key`, `value` (usually an expression) |
 | `navigate` | `url` |
 | `submit` | `endpoint`, `method` (default POST), `body` (an object sent field by field, or one value sent as it is: `body: "{{ rows }}"` sends a list kept in state as a bare JSON array; a GET's is its query string, an object), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
-| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only) |
+| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only). Built in: `push.subscribe` (`args: { publicKey, topics }`) and `push.unsubscribe`, from any element, which then gets `subscribe` / `unsubscribe` / `refused` / `failed` events |
 | `wait` | `ms` (at most 60000) |
 
 There is no other action and no inline JavaScript. Anything custom goes through `call`.

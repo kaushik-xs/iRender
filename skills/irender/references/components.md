@@ -416,6 +416,14 @@ ui-local-store: Keeps state keys on the device between visits. Draws nothing. No
   bindSaved    statekey  State key that gets the time they were last kept
   clear        any  When this becomes true, what's kept is let go
   children: no
+ui-stream: Listens to server-sent events and puts each named event's data into state by its rule. It fires `message` for each (`$event`: `{ event, data, id }`) and `status` as the connection changes. It reconnects by itself, waiting longer each time the server refuses. Draws nothing.
+  url          any (required)  The server-sent events' address, a path or an http(s) URL; may use state (a new one reconnects)
+  params       any  Query parameters added to `url`, e.g. `{ channel: "{{ section }}" }`; a change reconnects
+  events       any (required)  Event name → where its data goes: a state key (replaced), or `{ into, mode, key, max, path }`. `mode`: `replace` (default), `append` / `prepend` (to a list, kept to `max`), `upsert` (items replace those with the same `key`, default `id`, or are added), `remove` (items, or their keys, taken out) or `merge` (fields into an object). `path` picks a field of the data first (`payload.items`). `message` is the events without a name
+  paused       any  While true it's closed; false again, it reconnects
+  withCredentials bool  Send cookies to another site's address too (default false)
+  bindStatus   statekey  State key with `connecting`, `live`, `error` or `paused`
+  children: no
 ui-data-source: Says how one kind of record is fetched by id (people, items, accounts), for `expand` on tables and queries. Ids asked for together are fetched together, each once, and kept in memory for `ttl`. Draws nothing.
   name         string (required)  What queries and tables call it in `expand`, e.g. `people`
   key          string  The field that holds a record's id (default `id`)
@@ -1980,8 +1988,9 @@ ui-hover-card: A preview card shown when its trigger is hovered or focused. Chil
   href         any  Make the trigger a link
   parts: trigger, card
   children: yes
-ui-toaster: Shows toasts in a corner of the screen. Set `bind` to a toast to add it to the stack; each one hides after its `duration`, and the key is cleared for the next.
-  bind         statekey (required)  State key to set to a toast, `{ title, description, variant, duration }`, to show it
+ui-toaster: Shows toasts in a corner of the screen. Set `bind` to a toast to add it to the stack; each one hides after its `duration`, and the key is cleared for the next. A toast's action button fires `action`, and a toast with a `value` fires `open` when clicked: `$event` is `{ value, toast }`.
+  bind         statekey (required)  State key to set to a toast, `{ title, description, variant, duration, icon, action, value }`, to show it: `icon` a picture's address, `action` a button (`{ label, value }`) that fires `action`, and `value` makes the whole toast fire `open` when clicked
+  position     one of: bottom-right, bottom-left, bottom-center, top-right, top-left, top-center  Where the toasts show (default `bottom-right`); left and right swap on a right-to-left page
   duration     number  Milliseconds before a toast hides (default 4000); 0 keeps it until dismissed
   max          number  Toasts shown at once (default 3); the oldest goes first
   parts: toast
@@ -2480,6 +2489,10 @@ ui-flow: A diagram of nodes and edges in React Flow's JSON shape. Node and edge 
   bindEdges    statekey  State key that gets the edges after a connection or a deletion
   bindNode     statekey  State key holding the selected node itself (its `id`, `type`, `data`, …), or null: for a side panel that shows or edits it
   bindSelection statekey  State key holding every selected node and edge: `{ nodes: [ids], edges: [ids] }`
+  snapGrid     any  `[w, h]` (or one number for both): dragged nodes snap to this grid as they move, and the arrow keys move them a cell at a time
+  autoPan      any  Pan the view while a node is dragged near the flow's edge (default: `pan`)
+  dropAllowed  any  Whether a dragged node may land where it is; usually an expression of `bindDrag`. When false the node goes back as it's let go, with no undo step, and the dragged nodes have `data-drop-refused` meanwhile (default true)
+  bindDrag     statekey  State key holding the drag going on, `{ id, ids, node, position, pointer, parent, target }`, or null: `position` as it would be saved, `pointer` in flow coordinates, `target` the `data-flow-drop` value under the pointer
   bindDelete   statekey  With `confirmDelete`: what would be deleted, `{ nodes, edges }`, while the dialog is open
   parts: controls, minimap
   children: yes

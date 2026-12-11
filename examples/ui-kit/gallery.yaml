@@ -46,6 +46,11 @@ state:
   apNet: online
   dsPicked: [u-03, u-07]
   dsPeople: []
+  feedOrders: []
+  feedTotals: { orders: 0, total: 0 }
+  feedStatus: null
+  feedLast: null
+  feedPaused: false
   dsStatus: null
   apInstall: null
   plSeats: []
@@ -153,6 +158,8 @@ state:
   align: left
   volume: 40
   toast: null
+  toastTop: null
+  toastDid: ""
   projects: 3
   colour: ocean
   flavours: [chocolate, vanilla]
@@ -2414,6 +2421,52 @@ root:
                   style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
                   children: *api
 
+            # ---------------------------------------------------------------- stream
+            - type: element
+              props: { tag: section }
+              attrs: { id: stream, aria-labelledby: stream-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.stream }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-text
+                  props: { variant: muted, text: "examples/serve.py's api/live/feed sends an order, cancel or stats event each second: orders are put in the list by id (the last eight), cancelled ones taken out, and the totals merged." }
+                - type: ui-stream
+                  props:
+                    url: api/live/feed
+                    paused: "{{ feedPaused }}"
+                    bindStatus: feedStatus
+                    events:
+                      order: { into: feedOrders, mode: upsert, max: 8 }
+                      cancel: { into: feedOrders, mode: remove }
+                      stats: { into: feedTotals, mode: merge }
+                  on:
+                    message: { action: set_state, key: feedLast, value: "{{ $event.event }}" }
+                - type: stack
+                  props: { direction: row, gap: 8, align: center, wrap: true }
+                  children:
+                    - { type: ui-badge, props: { text: "{{ feedStatus || 'off' }}", variant: "{{ feedStatus == 'live' ? 'success' : 'secondary' }}" } }
+                    - { type: ui-text, props: { variant: muted, text: "{{ feedTotals.orders }} orders · {{ feedTotals.total }} in all · last event: {{ feedLast || '—' }}" } }
+                    - { type: ui-switch, props: { bind: feedPaused, label: Paused } }
+                - type: list
+                  props: { items: "{{ feedOrders }}", as: o, key: id }
+                  style: { display: flex, flex-direction: column, gap: 4 }
+                  children:
+                    - type: stack
+                      props: { direction: row, gap: 8, align: center }
+                      children:
+                        - { type: ui-text, props: { text: "#{{ o.id }}" }, style: { font-variant-numeric: tabular-nums, min-width: 64 } }
+                        - { type: ui-badge, props: { text: "{{ o.status }}", variant: "{{ o.status == 'new' ? 'default' : 'outline' }}" } }
+                        - { type: ui-text, props: { variant: muted, text: "{{ o.region }} · {{ o.amount }}" } }
+                - { type: if, props: { when: "{{ api.stream.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.stream }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
             # ---------------------------------------------------------------- filters
             - type: element
               props: { tag: section }
@@ -3287,6 +3340,20 @@ root:
                     - type: ui-button
                       props: { label: Stays until closed, variant: outline }
                       on: { click: { action: set_state, key: toast, value: { title: Upload paused, description: Reconnect to carry on., variant: warning, duration: 0 } } }
+                    - type: ui-button
+                      props: { label: With an Undo, variant: outline }
+                      on: { click: { action: set_state, key: toast, value: { title: "Moved: A · 12 · 3", description: From B · 4 · 1., variant: success, action: { label: Undo, value: undo } } } }
+                    - type: ui-button
+                      props: { label: Clickable, variant: outline }
+                      on: { click: { action: set_state, key: toast, value: { title: New comment, description: Ada replied to your note. Click to open it., value: comment-42 } } }
+                    - type: ui-button
+                      props: { label: With a picture, variant: outline }
+                      on: { click: { action: set_state, key: toast, value: { title: Photos shared, description: Ada added 3 photos to Lisbon trip., icon: blocks/media/tram.svg } } }
+                    - type: ui-button
+                      props: { label: At the top, variant: outline }
+                      on: { click: { action: set_state, key: toastTop, value: { title: Saved, description: This toaster's position is top-center. } } }
+                - { type: if, props: { when: "{{ toastDid != '' }}" }, children: [ { type: ui-text, props: { variant: muted, text: "Last: {{ toastDid }}" } } ] }
+                - { type: ui-toaster, props: { bind: toastTop, position: top-center } }
                 - { type: if, props: { when: "{{ api.toast.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.toast }}", as: c }
@@ -4953,5 +5020,9 @@ root:
                   style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
                   children: *api
 
-            - { type: ui-toaster, props: { bind: toast } }
+            - type: ui-toaster
+              props: { bind: toast }
+              on:
+                action: { action: set_state, key: toastDid, value: "action: {{ $event.value }}" }
+                open: { action: set_state, key: toastDid, value: "open: {{ $event.value }}" }
 

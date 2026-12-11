@@ -21,6 +21,41 @@ pub fn service_worker(told: &Json) -> String {
     format!("const APP = {told};\n{OFFLINE}\n{WORKER}")
 }
 
+/// The service worker for a host that renders pages as they're asked for, rather than
+/// writing a folder for `irender app` to scan: nothing is kept up front, pages come from
+/// the network (from what's kept when it doesn't answer in time) and the rest is kept as
+/// it's used. `also` are other sites' files to keep, such as [`page_libraries`] of a
+/// rendered page. Serve it as `sw.js` at the app's `base` (the pages register it there,
+/// with that scope), with `app.manifest(…)` as `manifest.webmanifest` beside it. Its
+/// version changes with the app's settings, `also` and this crate's version, so a
+/// browser updates it then.
+pub fn host_worker(app: &irender_core::AppSpec, also: &[String]) -> String {
+    let told = app.worker("", &[], also);
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for b in env!("CARGO_PKG_VERSION").bytes().chain(told.to_string().bytes()) {
+        hash = (hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    service_worker(&app.worker(&format!("{hash:016x}"), &["./manifest.webmanifest".into()], also))
+}
+
+/// What a rendered page loads from jsDelivr (the kits' libraries, pinned to a version),
+/// for a service worker to keep.
+pub fn page_libraries(html: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, _) in html.match_indices("https://cdn.jsdelivr.net/npm/") {
+        let url: String = html[i..].chars().take_while(|c| !matches!(c, '"' | '\'' | '<' | '>' | '&' | ' ' | '\\' | ')' | '`')).collect();
+        // Only whole files: a script that builds addresses has pieces of them too.
+        if [".js", ".mjs", ".wasm", ".css"].iter().any(|e| url.ends_with(e)) && !out.contains(&url) {
+            out.push(url);
+        }
+    }
+    // pdf.js has its worker beside it.
+    for w in out.clone().iter().filter(|u| u.contains("pdfjs-dist") && u.ends_with("pdf.min.mjs")) {
+        out.push(w.replace("pdf.min.mjs", "pdf.worker.min.mjs"));
+    }
+    out
+}
+
 /// Adds what keeps things on the device.
 pub(crate) fn offline(cx: &mut RenderCx<'_>) {
     widget::device_kit(cx);

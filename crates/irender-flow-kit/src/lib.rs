@@ -116,6 +116,10 @@ const FLOW_PROPS: &[PropDef] = &[
     PropDef::new("bindEdges", PropKind::StateKey, "State key that gets the edges after a connection or a deletion"),
     PropDef::new("bindNode", PropKind::StateKey, "State key holding the selected node itself (its `id`, `type`, `data`, …), or null: for a side panel that shows or edits it"),
     PropDef::new("bindSelection", PropKind::StateKey, "State key holding every selected node and edge: `{ nodes: [ids], edges: [ids] }`"),
+    PropDef::new("snapGrid", PropKind::Any, "`[w, h]` (or one number for both): dragged nodes snap to this grid as they move, and the arrow keys move them a cell at a time"),
+    PropDef::new("autoPan", PropKind::Any, "Pan the view while a node is dragged near the flow's edge (default: `pan`)"),
+    PropDef::new("dropAllowed", PropKind::Any, "Whether a dragged node may land where it is; usually an expression of `bindDrag`. When false the node goes back as it's let go, with no undo step, and the dragged nodes have `data-drop-refused` meanwhile (default true)"),
+    PropDef::new("bindDrag", PropKind::StateKey, "State key holding the drag going on, `{ id, ids, node, position, pointer, parent, target }`, or null: `position` as it would be saved, `pointer` in flow coordinates, `target` the `data-flow-drop` value under the pointer"),
     PropDef::new("bindDelete", PropKind::StateKey, "With `confirmDelete`: what would be deleted, `{ nodes, edges }`, while the dialog is open"),
 ];
 
@@ -124,7 +128,7 @@ const LIVE: &[&str] = &[
     "nodes", "edges", "layout", "direction", "nodeGap", "rankGap", "nodeOrigin", "edgePath", "fit", "fitPadding",
     "viewport", "center", "highlight", "selectable", "draggable", "pan", "zoom", "wheel", "minZoom", "maxZoom",
     "editable", "connectable", "reconnectable", "remapPasted", "deletable", "connect", "newEdge", "newNode", "confirmDelete", "search", "filter",
-    "filterNeighbors", "nodeStyles",
+    "filterNeighbors", "nodeStyles", "snapGrid", "autoPan", "dropAllowed",
 ];
 
 struct Flow;
@@ -198,6 +202,7 @@ impl Component for Flow {
             "bindMatches": cx.prop_string(node, "bindMatches"),
             "bindNode": cx.prop_string(node, "bindNode"),
             "bindHistory": cx.prop_string(node, "bindHistory"),
+            "bindDrag": cx.prop_string(node, "bindDrag"),
             // Documents the policy doesn't trust can't load URLs through node styles.
             "safe": !(policy.allow_event_attributes && policy.allow_unsafe_urls),
         });
@@ -890,6 +895,7 @@ static NODE_BOX: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("&[data-active]", pairs(&[("outline", "2px solid #f59e0b"), ("outline-offset", "3px")]))
     .nest("&[data-selected]", pairs(&[("outline", &format!("2px solid {PRIMARY}")), ("outline-offset", "2px")]))
     .nest("&:focus-visible", pairs(&[("outline", &format!("2px solid {RING}")), ("outline-offset", "2px")]))
+    .nest("&[data-drop-refused]", pairs(&[("cursor", "no-drop"), ("outline", "2px solid var(--color-destructive, #dc2626)"), ("outline-offset", "2px")]))
     .nest("&[data-dimmed]", pairs(&[("opacity", "0.3")]))
     // A shaped node shows its state on its outline, not as a box around it.
     .nest("&[data-shape]", pairs(&[("isolation", "isolate")]))

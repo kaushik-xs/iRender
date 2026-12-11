@@ -64,6 +64,16 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
 - **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too, and is null for the browser's own events and `mount`; the `$` keeps it apart from a state key called `event`.
+  - **A `call` can be waited for:** a handler that works on hands its promise to `event.detail.wait(promise)`, and the actions after the call wait for it, e.g. a sign-out that tells the server before it navigates. Kits' calls that take time do this.
+  - **`push.subscribe` and `push.unsubscribe`** are built in, so any element can run them (a menu item, a sign-out link, a settings switch). They fire `ui-push-opt-in`'s events on that element: `subscribe` (`{ subscription, endpoint, topics }`), `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go), `refused` and `failed` (`{ error }`), and the actions after the call wait for theirs. `push.subscribe` takes `{ publicKey, topics }`; a subscription under another key is swapped. Any `ui-push-opt-in` on the page shows the change.
+
+    ```yaml
+    - type: ui-menu-item
+      props: { label: Sign out }
+      on:
+        click: [ { action: call, name: push.unsubscribe }, { action: navigate, url: /logout } ]
+        unsubscribe: { action: submit, method: DELETE, endpoint: /api/push, body: { endpoint: "{{ $event.endpoint }}" } }
+    ```
   - **`when`** on any action runs it only when the expression is true: `{ "action": "navigate", "url": "/login", "when": "{{ response.status == 401 }}" }`.
   - **`set_state` into a field:** `key` may be a path into a key's value, `draft.customer`, `rows[0].done`, `fields['first-name']` or `values[{{ f.key }}]`. The objects and lists on the way are copied with that field changed, and made when missing (a list for a number, else an object).
   - **`submit`** takes `headers` (`{ "x-requested-with": "app", "x-id": "{{ id }}" }`; not ones the browser controls, such as `cookie` or `origin`; with `Engine::untrusted()` none at all, unless the host names some with `Policy::with_submit_headers`, since a header is how a server tells its own pages' requests apart), and `on_success` and `on_error` actions. They run with `response` in scope, `{ ok, status, data, error }`: `on_success` for a 2xx answer, `on_error` for any other answer and for no answer at all (`status` 0, and `error` says why). The next action in the list waits for them.
@@ -173,6 +183,14 @@ irender app app.yaml --dir site
 - `irender app` writes `manifest.webmanifest`, the icons (when they're made from letters) and `sw.js` into the folder of rendered pages. Run it last, each time they change: the service worker's version comes from what's in the folder.
 - The service worker keeps the pages and files with the endings in `offline.files`, up to `offline.maxKb` each, and the libraries the pages load from jsDelivr (and `offline.also`). Pages come from the network when it answers in time, else from what's kept. Paths in `offline.skip` always go to the network.
 - It's one app a folder, served over https (or localhost). An untrusted document can't be one.
+- A server that renders pages as they're asked for has no folder to scan. It serves `irender_ui_kit::host_worker(&app, &also)` as `sw.js` and `app.manifest(lang, dir)` as `manifest.webmanifest`, at `base`: nothing is kept up front, pages come from the network (or from what's kept when it doesn't answer in time) and the rest is kept as it's used. `also` are other sites' files to keep, such as `irender_ui_kit::page_libraries(&html)` of a rendered page. Its version follows the app's settings and the crate's version.
+
+  ```rust
+  // GET /app/sw.js
+  let js = irender_ui_kit::host_worker(ir.app.as_ref().unwrap(), &[]);
+  // GET /app/manifest.webmanifest
+  let manifest = ir.app.as_ref().unwrap().manifest(ir.labels.lang.as_deref(), ir.labels.dir());
+  ```
 
 ## Form controls
 
@@ -281,6 +299,33 @@ When `items` reads `state`, `list` also writes its children once into a `<templa
 Inside a rebuilt item, `item` and `index` (or your `as` / `index` names) are known only in the browser. They work in everything that updates live: text, attributes, classes, `{{ }}` style values, `if`, nested `list` and action arguments. Props that a component reads once on the server, such as `tag`, `variant` or `type`, cannot depend on them. Actions in a list run one after another, and `submit` waits for its response, so `loading` flags work as shown above.
 
 Without a `key`, every item is rebuilt when the array changes, so focus and typed input inside an item are lost. Give `list` a `key` (e.g. `"key": "{{ r.id }}"`) and an item whose key is still in the new array keeps its DOM nodes: input values, focus and hidden `if` content survive, `mount` doesn't run again, and only text and attributes that read the item or `index` update. Items are moved only when they're out of order. Keys should be unique; a repeated key reuses one old item per occurrence. A keyed list's server-rendered items are replaced by template items when the page starts, because the server baked their values into plain HTML.
+
+### The page's own events, and watching state
+
+A document's own `on` runs actions for the page as a whole: `mount` (once, after the first update), `visible` and `hidden` (the tab shown again, or hidden), `online` and `offline`. `watch` runs actions when a state key changes, whatever changed it (a control, an action, a component writing its key, the host), with `$event` as `{ key, value, previous }`. A watch that keeps changing what it watches stops after 16 rounds.
+
+```yaml
+state: { orders: [], count: 0 }
+on:
+  visible: { action: submit, method: GET, endpoint: /api/orders, into: orders }
+  online: { action: submit, method: GET, endpoint: /api/orders, into: orders }
+watch:
+  orders:
+    action: set_state
+    key: toast
+    value: { title: "{{ count($event.value) - count($event.previous) }} new orders" }
+    when: "{{ count($event.value) > count($event.previous) }}"
+```
+
+### State kept between visits, and in the address
+
+`remember` keeps state keys in the browser (`localStorage`) and puts them back when a page with them opens, before its first update (the server's first drawing still shows the defaults, for a moment). Pages of one site that remember a key share it. `url` keeps keys in the address's hash: a link with `#section=B` opens the page with it, each change is a step that Back goes back over (changes close together, such as typing, replace the last), and Back and Forward set the keys. A string key's value is its text there, any other is JSON; a key at its default is left out, and a link to a place on the page (`#faq`, with no `=`) leaves the keys as they are. Both take keys declared in `state`. A document rendered with `Engine::untrusted()` can use neither, nor `push.subscribe` / `push.unsubscribe`: the browser's storage, the address and the push subscription are the site's and the host page's, not a piece of it.
+
+```yaml
+state: { section: A, density: comfortable }
+remember: [section, density]
+url: [section]
+```
 
 ### `mount` actions
 

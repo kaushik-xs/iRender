@@ -69,6 +69,8 @@ for app in field-01 keep-01; do
   mkdir -p "$out/blocks/$app"
   $irender render "examples/blocks/$app.yaml" --ui-kit --icon-kit --title "$app" -o "$out/blocks/$app/index.html"
 done
+# The yard is a flow too: units dragged to cells, and from one section to another.
+$irender render examples/blocks/yard-01.yaml --ui-kit --flow-kit --title "yard-01" -o "$out/blocks/yard-01.html"
 # The incident's service map is a flow.
 $irender render examples/blocks/incident-01.yaml --ui-kit --chart-kit --flow-kit --icon-kit --title "incident-01" -o "$out/blocks/incident-01.html"
 # The chat's replies include charts, images and a video.

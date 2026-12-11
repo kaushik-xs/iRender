@@ -28,6 +28,9 @@
       const k = JSON.parse(keep.get(kept));
       if (Array.isArray(k)) chosen = new Set(k.map(String));
     } catch { /* as they start */ }
+    // `push.subscribe` / `push.unsubscribe` run elsewhere on the page: show what's so now.
+    const relook = () => (el.isConnected ? look() : document.removeEventListener("irender:push", relook));
+    document.addEventListener("irender:push", relook);
     const reg = async () => ("serviceWorker" in navigator ? (await navigator.serviceWorker.getRegistration().catch(() => null)) ?? null : null);
     async function look() {
       if (!("Notification" in window)) state = D.ios && !D.standalone() ? "install" : "unsupported";

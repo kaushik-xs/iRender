@@ -328,6 +328,38 @@ impl<'a> RenderCx<'a> {
 
     /// The output: markup, styles, whether it's interactive, its scripts by name and
     /// its early scripts.
+    /// The document's own `on`, `watch`, `remember` and `url`, as JSON for the runtime
+    /// (`data-i-page`), or None when it has none.
+    pub(crate) fn page_js(&mut self, page: &irender_core::PageActions) -> Option<String> {
+        if page.is_empty() {
+            return None;
+        }
+        self.interactive = true;
+        let mut js = String::new();
+        for (i, (field, map)) in [("on", &page.on), ("watch", &page.watch)].into_iter().enumerate() {
+            js.push_str(if i == 0 { "{" } else { "," });
+            let _ = write_json_str(&mut js, field);
+            js.push_str(":{");
+            for (j, (name, actions)) in map.iter().enumerate() {
+                if j > 0 {
+                    js.push(',');
+                }
+                let _ = write_json_str(&mut js, name);
+                js.push_str(":[");
+                for (k, action) in actions.iter().enumerate() {
+                    if k > 0 {
+                        js.push(',');
+                    }
+                    self.write_action_js_in(&mut js, action, &[irender_core::ir::EVENT]);
+                }
+                js.push(']');
+            }
+            js.push('}');
+        }
+        js.push_str(&format!(",\"remember\":{},\"url\":{}}}", serde_json::json!(page.remember), serde_json::json!(page.url)));
+        Some(js.replace('<', "\\u003c"))
+    }
+
     pub(crate) fn finish(self) -> Finished<'a> {
         Finished {
             body: self.out,

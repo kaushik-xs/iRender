@@ -17,11 +17,15 @@ lang: es                                                # optional: the page's l
 labels: { "Rows per page": "Filas por página" }         # optional: the kits' interface text, by its English
 theme: { tokens: { color: { primary: "#4f46e5" } } }   # optional
 state: { count: 0, tab: overview, results: [] }         # optional: browser state, every key you read or set
+on: { visible: { action: submit, method: GET, endpoint: /api/r, into: results } }  # optional: the page's own events
+watch: { tab: { action: set_state, key: count, value: 0 } }   # optional: actions when a state key changes
+remember: [tab]                                         # optional: keys kept in the browser between visits
+url: [tab]                                              # optional: keys kept in the address's hash (#tab=…)
 fragments: { card: { type: stack, children: [] } }      # optional: reusable subtrees
 root: { type: stack, children: [] }                     # required: one node
 ```
 
-Only these seven top-level keys exist. Unknown keys are errors. For a page in another language, set `lang` and give `labels` for the kits' fixed words: [labels.md](labels.md) lists every key, and `{ one, other }` gives a count's plural forms.
+These, and `app` for an installable app, are the only top-level keys. The page's own `on` takes `mount`, `visible` and `hidden` (the tab shown or hidden), `online` and `offline`. `watch` runs when its key changes, whatever changed it, with `$event` = `{ key, value, previous }`. `remember`, `url` and `watch` name keys declared in `state`. Unknown keys are errors. For a page in another language, set `lang` and give `labels` for the kits' fixed words: [labels.md](labels.md) lists every key, and `{ one, other }` gives a count's plural forms.
 
 ## Node
 
@@ -80,7 +84,7 @@ Any string may contain `{{ … }}`.
 | `set_state` | `key`, `value` (usually an expression) |
 | `navigate` | `url` |
 | `submit` | `endpoint`, `method` (default POST), `body` (an object sent field by field, or one value sent as it is: `body: "{{ rows }}"` sends a list kept in state as a bare JSON array; a GET's is its query string, an object), `headers` (object; not `cookie`, `host`, `origin` and the like; refused under `--untrusted`), `into` (state key for the JSON response), `on_success` / `on_error` (actions, with `response`: `{ ok, status, data, error }`), `invalidates` (records of `ui-data-source`s fetched again once it succeeds: `[people]`, or `{ people: "{{ person.id }}" }`) |
-| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only) |
+| `call` | `name`, `args`: dispatches an `irender:call` DOM event for the host app (a kit's own `flow.*` / `map.*` calls go to the kit only). Built in: `push.subscribe` (`args: { publicKey, topics }`) and `push.unsubscribe`, from any element, which then gets `subscribe` / `unsubscribe` / `refused` / `failed` events |
 | `wait` | `ms` (at most 60000) |
 
 There is no other action and no inline JavaScript. Anything custom goes through `call`.
@@ -587,6 +591,14 @@ ui-local-store: Keeps state keys on the device between visits. Draws nothing. No
   bindReady    statekey  State key that's true once what was kept has been put back
   bindSaved    statekey  State key that gets the time they were last kept
   clear        any  When this becomes true, what's kept is let go
+  children: no
+ui-stream: Listens to server-sent events and puts each named event's data into state by its rule. It fires `message` for each (`$event`: `{ event, data, id }`) and `status` as the connection changes. It reconnects by itself, waiting longer each time the server refuses. Draws nothing.
+  url          any (required)  The server-sent events' address, a path or an http(s) URL; may use state (a new one reconnects)
+  params       any  Query parameters added to `url`, e.g. `{ channel: "{{ section }}" }`; a change reconnects
+  events       any (required)  Event name → where its data goes: a state key (replaced), or `{ into, mode, key, max, path }`. `mode`: `replace` (default), `append` / `prepend` (to a list, kept to `max`), `upsert` (items replace those with the same `key`, default `id`, or are added), `remove` (items, or their keys, taken out) or `merge` (fields into an object). `path` picks a field of the data first (`payload.items`). `message` is the events without a name
+  paused       any  While true it's closed; false again, it reconnects
+  withCredentials bool  Send cookies to another site's address too (default false)
+  bindStatus   statekey  State key with `connecting`, `live`, `error` or `paused`
   children: no
 ui-data-source: Says how one kind of record is fetched by id (people, items, accounts), for `expand` on tables and queries. Ids asked for together are fetched together, each once, and kept in memory for `ttl`. Draws nothing.
   name         string (required)  What queries and tables call it in `expand`, e.g. `people`
@@ -2152,8 +2164,9 @@ ui-hover-card: A preview card shown when its trigger is hovered or focused. Chil
   href         any  Make the trigger a link
   parts: trigger, card
   children: yes
-ui-toaster: Shows toasts in a corner of the screen. Set `bind` to a toast to add it to the stack; each one hides after its `duration`, and the key is cleared for the next.
-  bind         statekey (required)  State key to set to a toast, `{ title, description, variant, duration }`, to show it
+ui-toaster: Shows toasts in a corner of the screen. Set `bind` to a toast to add it to the stack; each one hides after its `duration`, and the key is cleared for the next. A toast's action button fires `action`, and a toast with a `value` fires `open` when clicked: `$event` is `{ value, toast }`.
+  bind         statekey (required)  State key to set to a toast, `{ title, description, variant, duration, icon, action, value }`, to show it: `icon` a picture's address, `action` a button (`{ label, value }`) that fires `action`, and `value` makes the whole toast fire `open` when clicked
+  position     one of: bottom-right, bottom-left, bottom-center, top-right, top-left, top-center  Where the toasts show (default `bottom-right`); left and right swap on a right-to-left page
   duration     number  Milliseconds before a toast hides (default 4000); 0 keeps it until dismissed
   max          number  Toasts shown at once (default 3); the oldest goes first
   parts: toast
@@ -2652,6 +2665,10 @@ ui-flow: A diagram of nodes and edges in React Flow's JSON shape. Node and edge 
   bindEdges    statekey  State key that gets the edges after a connection or a deletion
   bindNode     statekey  State key holding the selected node itself (its `id`, `type`, `data`, …), or null: for a side panel that shows or edits it
   bindSelection statekey  State key holding every selected node and edge: `{ nodes: [ids], edges: [ids] }`
+  snapGrid     any  `[w, h]` (or one number for both): dragged nodes snap to this grid as they move, and the arrow keys move them a cell at a time
+  autoPan      any  Pan the view while a node is dragged near the flow's edge (default: `pan`)
+  dropAllowed  any  Whether a dragged node may land where it is; usually an expression of `bindDrag`. When false the node goes back as it's let go, with no undo step, and the dragged nodes have `data-drop-refused` meanwhile (default true)
+  bindDrag     statekey  State key holding the drag going on, `{ id, ids, node, position, pointer, parent, target }`, or null: `position` as it would be saved, `pointer` in flow coordinates, `target` the `data-flow-drop` value under the pointer
   bindDelete   statekey  With `confirmDelete`: what would be deleted, `{ nodes, edges }`, while the dialog is open
   parts: controls, minimap
   children: yes
@@ -2875,6 +2892,16 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
 - **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too, and is null for the browser's own events and `mount`; the `$` keeps it apart from a state key called `event`.
+  - **A `call` can be waited for:** a handler that works on hands its promise to `event.detail.wait(promise)`, and the actions after the call wait for it, e.g. a sign-out that tells the server before it navigates. Kits' calls that take time do this.
+  - **`push.subscribe` and `push.unsubscribe`** are built in, so any element can run them (a menu item, a sign-out link, a settings switch). They fire `ui-push-opt-in`'s events on that element: `subscribe` (`{ subscription, endpoint, topics }`), `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go), `refused` and `failed` (`{ error }`), and the actions after the call wait for theirs. `push.subscribe` takes `{ publicKey, topics }`; a subscription under another key is swapped. Any `ui-push-opt-in` on the page shows the change.
+
+    ```yaml
+    - type: ui-menu-item
+      props: { label: Sign out }
+      on:
+        click: [ { action: call, name: push.unsubscribe }, { action: navigate, url: /logout } ]
+        unsubscribe: { action: submit, method: DELETE, endpoint: /api/push, body: { endpoint: "{{ $event.endpoint }}" } }
+    ```
   - **`when`** on any action runs it only when the expression is true: `{ "action": "navigate", "url": "/login", "when": "{{ response.status == 401 }}" }`.
   - **`set_state` into a field:** `key` may be a path into a key's value, `draft.customer`, `rows[0].done`, `fields['first-name']` or `values[{{ f.key }}]`. The objects and lists on the way are copied with that field changed, and made when missing (a list for a number, else an object).
   - **`submit`** takes `headers` (`{ "x-requested-with": "app", "x-id": "{{ id }}" }`; not ones the browser controls, such as `cookie` or `origin`; with `Engine::untrusted()` none at all, unless the host names some with `Policy::with_submit_headers`, since a header is how a server tells its own pages' requests apart), and `on_success` and `on_error` actions. They run with `response` in scope, `{ ok, status, data, error }`: `on_success` for a 2xx answer, `on_error` for any other answer and for no answer at all (`status` 0, and `error` says why). The next action in the list waits for them.
@@ -2984,6 +3011,14 @@ irender app app.yaml --dir site
 - `irender app` writes `manifest.webmanifest`, the icons (when they're made from letters) and `sw.js` into the folder of rendered pages. Run it last, each time they change: the service worker's version comes from what's in the folder.
 - The service worker keeps the pages and files with the endings in `offline.files`, up to `offline.maxKb` each, and the libraries the pages load from jsDelivr (and `offline.also`). Pages come from the network when it answers in time, else from what's kept. Paths in `offline.skip` always go to the network.
 - It's one app a folder, served over https (or localhost). An untrusted document can't be one.
+- A server that renders pages as they're asked for has no folder to scan. It serves `irender_ui_kit::host_worker(&app, &also)` as `sw.js` and `app.manifest(lang, dir)` as `manifest.webmanifest`, at `base`: nothing is kept up front, pages come from the network (or from what's kept when it doesn't answer in time) and the rest is kept as it's used. `also` are other sites' files to keep, such as `irender_ui_kit::page_libraries(&html)` of a rendered page. Its version follows the app's settings and the crate's version.
+
+  ```rust
+  // GET /app/sw.js
+  let js = irender_ui_kit::host_worker(ir.app.as_ref().unwrap(), &[]);
+  // GET /app/manifest.webmanifest
+  let manifest = ir.app.as_ref().unwrap().manifest(ir.labels.lang.as_deref(), ir.labels.dir());
+  ```
 
 ## Form controls
 
@@ -3092,6 +3127,33 @@ When `items` reads `state`, `list` also writes its children once into a `<templa
 Inside a rebuilt item, `item` and `index` (or your `as` / `index` names) are known only in the browser. They work in everything that updates live: text, attributes, classes, `{{ }}` style values, `if`, nested `list` and action arguments. Props that a component reads once on the server, such as `tag`, `variant` or `type`, cannot depend on them. Actions in a list run one after another, and `submit` waits for its response, so `loading` flags work as shown above.
 
 Without a `key`, every item is rebuilt when the array changes, so focus and typed input inside an item are lost. Give `list` a `key` (e.g. `"key": "{{ r.id }}"`) and an item whose key is still in the new array keeps its DOM nodes: input values, focus and hidden `if` content survive, `mount` doesn't run again, and only text and attributes that read the item or `index` update. Items are moved only when they're out of order. Keys should be unique; a repeated key reuses one old item per occurrence. A keyed list's server-rendered items are replaced by template items when the page starts, because the server baked their values into plain HTML.
+
+### The page's own events, and watching state
+
+A document's own `on` runs actions for the page as a whole: `mount` (once, after the first update), `visible` and `hidden` (the tab shown again, or hidden), `online` and `offline`. `watch` runs actions when a state key changes, whatever changed it (a control, an action, a component writing its key, the host), with `$event` as `{ key, value, previous }`. A watch that keeps changing what it watches stops after 16 rounds.
+
+```yaml
+state: { orders: [], count: 0 }
+on:
+  visible: { action: submit, method: GET, endpoint: /api/orders, into: orders }
+  online: { action: submit, method: GET, endpoint: /api/orders, into: orders }
+watch:
+  orders:
+    action: set_state
+    key: toast
+    value: { title: "{{ count($event.value) - count($event.previous) }} new orders" }
+    when: "{{ count($event.value) > count($event.previous) }}"
+```
+
+### State kept between visits, and in the address
+
+`remember` keeps state keys in the browser (`localStorage`) and puts them back when a page with them opens, before its first update (the server's first drawing still shows the defaults, for a moment). Pages of one site that remember a key share it. `url` keeps keys in the address's hash: a link with `#section=B` opens the page with it, each change is a step that Back goes back over (changes close together, such as typing, replace the last), and Back and Forward set the keys. A string key's value is its text there, any other is JSON; a key at its default is left out, and a link to a place on the page (`#faq`, with no `=`) leaves the keys as they are. Both take keys declared in `state`. A document rendered with `Engine::untrusted()` can use neither, nor `push.subscribe` / `push.unsubscribe`: the browser's storage, the address and the push subscription are the site's and the host page's, not a piece of it.
+
+```yaml
+state: { section: A, density: comfortable }
+remember: [section, density]
+url: [section]
+```
 
 ### `mount` actions
 
@@ -3455,6 +3517,7 @@ cargo run -p irender-cli -- components --ui-kit      # every component and its p
 | `ui-data-table` | see [Data table](#data-table) | Sorting, column filters, search, paging, row selection with bulk actions, expandable rows, a View menu and summaries, over an array of rows. |
 | `ui-data-source` | `name` (required), `key`, `batch`, `one`, `pick`, `ttl`, `missingTtl`, `concurrency`, `wait`, `headers` | Says how one kind of record is fetched by id (many in one call, or one at a time), for `expand`. Draws nothing. See [Data sources](#data-sources). |
 | `ui-data-conflicts` | `source`, `labels`, `nameField`, `title`, `emptyText` | Changes made here that the server changed too, to settle field by field, and refused ones to dismiss. See [Data sources](#data-sources). |
+| `ui-stream` | `url` (required), `events` (required), `params`, `paused`, `withCredentials`, `bindStatus` | Server-sent events into state: each named event's data goes to a key by its rule. Draws nothing. See [Streams](#streams). |
 | `ui-data-query` | `into` (required), `url`, `params`, `pick`, `source`, `ids`, `records`, `expand`, `status`, `refresh`, `paused`, `headers` | Fills a state key with rows from an API, or records by id, joined to the records they name. Draws nothing. See [Data sources](#data-sources). |
 | `ui-virtual-list` | `items` (required), `itemKey`, `height` (default 400), `itemHeight` (default 40), `gap`, `columns`, `minItemWidth`, `scrollTo`, `groupBy`, `groupHeaders`, `bindRange`, `endThreshold` (default 10), `emptyText`, `label` | A long list that keeps only the items in view in the page; children are each item, with `item` and `index` in scope. See below. |
 | `ui-scroll-area` | `height`, `maxHeight`, `label` | Scrolls its children with a thin scrollbar in the theme's colours. Focusable, so the keyboard scrolls it; `label` makes it a named region. |
@@ -3494,7 +3557,7 @@ cargo run -p irender-cli -- components --ui-kit      # every component and its p
 | `ui-split-button` | `label`, `variant`, `size`, `disabled`, `menuLabel` (default `More actions`), `side`, `align` (default `end`), `id` | A primary action joined to an arrow that opens a menu of secondary ones, e.g. Download PDF with Excel and CSV in the menu. Its `on.click` is the primary action; children are the menu's items, as in `ui-dropdown-menu`, keyboard included. Parts: `primary`, `trigger`. |
 | `ui-tooltip` | `text`, `side`, `id` | Shown while its children are hovered or focused. CSS only. The first child (usually a button) gets `aria-describedby` pointing at the tip. |
 | `ui-hover-card` | `trigger`, `href` | Children are the card, shown while the trigger is hovered or focused, below it (above when there's no room) and kept on screen. CSS only; a browser without anchor positioning always shows it below. |
-| `ui-toaster` | `bind`, `duration` (default 4000 ms), `max` (default 3) | Toasts at the bottom right. Setting `bind` to `{ title, description, variant, duration }` adds one to the stack. `variant` is `info`, `success`, `warning` or `destructive`, each with its colour and icon, like `ui-alert`. A bar along the bottom counts down the time left, pausing while the pointer or focus is on the toasts. |
+| `ui-toaster` | `bind`, `duration` (default 4000 ms), `max` (default 3), `position` (bottom-right, bottom-left, bottom-center, top-right, top-left, top-center) | Toasts in a corner, bottom right by default (left and right swap on a right-to-left page; at the top the newest is nearest the edge). Setting `bind` to `{ title, description, variant, duration, icon, action, value }` adds one to the stack. `variant` is `info`, `success`, `warning` or `destructive`, each with its colour and icon, like `ui-alert`; `icon` is a picture's address shown in the icon's place. `action` (`{ label, value }`, or a label alone) is a button that fires `action` and closes the toast; a toast with a `value` fires `open` when clicked (or Enter on it) and closes. Both carry `$event` = `{ value, toast }`: `on: { action: { action: call, name: flow.undo, when: "{{ $event.value == 'undo' }}" } }`. A bar along the bottom counts down the time left, pausing while the pointer or focus is on the toasts. |
 | `ui-resizable` + `ui-resizable-panel` | group: `direction` (`horizontal`, `vertical`), `bind`, `handle`, `height`, `label`; panel: `size`, `min` (default 10), `max` (default 100), `collapsible`, `label` | Panels side by side or stacked with a line between each two that resizes them: drag it (mouse or touch), or focus it and use the arrow keys (5%, Shift for 1%), Home and End. Sizes are percentages: each panel's `size`, the panels without one sharing what's left, or from state with `bind`, which gets them back after each move. A `collapsible` panel folds when dragged under half its `min`, or with Enter on its line, and Enter brings it back to its last size; a double click on a line goes back to the starting sizes. Each line is a focusable `separator` with the size of the panel before it. `handle: true` shows a grip. Groups nest. Part: `handle`; event `resize` with `{ sizes }`. |
 | `ui-rail-layout` + `ui-rail-panel` | layout: `items` (required; `{ id, label, icon, badge, bottom, href }`), `bind` (required), `bindOpen`, `label`, `panelWidth`, `height`, `resizable`, `bindWidth`, `minPanelWidth` (default 180), `maxPanelWidth` (default 560); panel: `for` (required), `title` | An app shell: a rail of icons down the left (labels as tooltips, badges, items at the foot with `bottom`, links with `href`), each opening its own panel beside it, then the main content (the layout's other children). The section shown is `bind`, the panel's open state `bindOpen`: a click on the section shown, or the panel's fold button, folds it. The rail is a vertical tab list (Up, Down, Home, End; one tab stop) and each panel its tabpanel; the server draws the section and panel as state has them. On a phone the panel lies over the page, and a click on the page or Escape folds it. `icon` is an icon kit name or a character (default: the label's first letter). With `resizable`, the panel's edge is a separator to drag (or focus and use the arrow keys: 16 px, Shift for 4, Home and End to the limits, Enter to fold the panel; a double click resets it), and `bindWidth` keeps its width in state. Parts: `rail`, `panels`, `main`; event `resize` with `{ width }`. |
 | `ui-scroll-spy` | `offset` (pixels a sticky header covers; default 0), `label` (default `On this page`), `tag` (default `nav`) | Navigation that follows the reading, for a table of contents or a docs sidebar. Its children hold in-page links (`href="#id"`) in any layout; as the page scrolls, the link for the current section (the last whose top has passed a line just below `offset`, or the last one at the very bottom) gets `aria-current="location"`, shown in bold on the accent colour, and is kept in view inside a list that scrolls on its own, without moving the page. A sticky bar that sets `--site-nav` on the page counts towards the offset. Links that set their own `color` or `background` outrank its highlight, as a document's styles do: give them `"&[aria-current=location]": { … }` too. |
@@ -4855,6 +4918,38 @@ How far the encryption goes: a PIN of four to eight digits is quick to try every
 
 Blocks data-table-09 (a support queue: people many at a time, accounts one at a time) and clinic-01 (a chart, a schedule and a card over joined rows, patients by POST) use them with the example server.
 
+## Streams
+
+`ui-stream` listens to server-sent events and puts each named event's data into state, with no script of the page's own. `events` maps an event name to a state key (its data replaces the key's value) or to a rule, `{ into, mode, key, max, path }`:
+
+| `mode` | what the data does to `into` |
+|---|---|
+| `replace` (default) | becomes its value |
+| `append`, `prepend` | is added to the list, at the end or the start (a list of items is added item by item, newest first for `prepend`); the list keeps the last `max` (or first, for `prepend`) |
+| `upsert` | each item replaces the one with the same `key` (default `id`), or is added at the end; `max` as `append` |
+| `remove` | items, or keys alone, take out those with the same `key` |
+| `merge` | its fields are merged into the object |
+
+`path` picks a field of the data first (`payload.items`). Data that isn't JSON is the text. `message` names the events without an `event:` line; only events named in `events` (and `message`) are heard.
+
+```yaml
+- type: ui-stream
+  props:
+    url: /api/inbox/stream
+    params: { channel: "{{ user.id }}" }     # a change reconnects
+    paused: "{{ !signedIn }}"
+    bindStatus: inboxStatus                 # connecting, live, error or paused
+    events:
+      inbox.new: { into: messages, mode: prepend, max: 100 }
+      inbox.updated: { into: messages, mode: upsert }
+      inbox.deleted: { into: messages, mode: remove }
+      counts: { into: counts, mode: merge }
+  on:
+    message: { action: set_state, key: toast, value: { title: New message }, when: "{{ $event.event == 'inbox.new' }}" }
+```
+
+It fires `message` for each event (`$event`: `{ event, data, id }`, `id` the event's own) and `status` as the connection changes. The browser reconnects after a dropped connection by itself (sending the last event's id as `Last-Event-ID`); a refusal (an error status) is tried again after 1 s, then 2, 4 … up to 30 s, and at once when the browser's back online. A new `url`, `params` or `paused` reconnects. `withCredentials` sends cookies to another site's address (which then has to allow it); on the page's own site they always go. Headers can't be set: the browser's `EventSource` doesn't take them, so a token goes in `params` or a cookie.
+
 ## Pivot table
 
 `ui-pivot` groups `rows` by the fields `down` and `across`, and sums `values` (`sum`, `avg`, `min`, `max`, `count`, `distinct`, `median`, `first`, `last`), as they are or as a share (`show: row`, `column` or `total`), or as a running total (`show: running`: each row added to the ones above it in its group). A calculated value, `{ label: Margin, calc: "{{ (sum.revenue - sum.cost) / sum.revenue }}", format: percent }`, works its cell out from the cell's sums by field (`sum`), their averages, least and most (`avg`, `min`, `max`: `max.price - min.price`) and its count of rows (`count`). A date field's `part` groups it by year, quarter, month, week or day, and a number field's `bins` by range: a width (`bins: 100`: 0–100, 100–200, …) or the edges (`bins: [0, 100, 500]`: under 0, 0–100, 100–500, 500 and over). Outer groups fold, a heading sorts by its column, `heat` tints, `editable` lets people move fields about (kept in `bind`), `bindCell` gets a clicked cell with the rows behind it, and `export` writes Excel or CSV. It works on the rows given to it: sums over more than the browser holds belong on the server.
@@ -4912,9 +5007,10 @@ A document's `app` makes its pages an installable app (see [the main README](htt
 - `ui-install-prompt` offers to install it: the browser's prompt, or the steps for this browser (an iPhone has none). `ui-update-prompt` says when a new version has been fetched, and reloads into it.
 - `ui-offline-indicator` says whether there's a connection. `checkUrl` asks a server, as a device can be on a network that goes nowhere.
 - `ui-offline-queue` keeps requests under `paths` that can't reach the server (the `submit` action, forms, uploads, anything that uses `fetch`) and answers them with `202 { queued: true, id }`. They're sent in order once there's a connection, after the app's been closed too where the browser has background sync (not on iPhones, which send them when it's next opened). One the server refuses (4xx) stays, to be sent again or deleted; one it can't take now (5xx, 429) is tried later. Each has an `x-queued-id` header, so a server can tell one it has had. Events: `queued`, `sent`, `refused`, `drained`.
-- `ui-local-store` keeps state keys on the device. Not for secrets.
+- `ui-local-store` keeps state keys on the device. Not for secrets. For a key or two, a document's own `remember` does it without a component (see [the main README](https://github.com/kaushik-xs/iRender/blob/main/README.md#state-kept-between-visits-and-in-the-address)).
+- A server that renders pages as they're asked for serves `host_worker(&app, &also)` as its `sw.js` (see [the main README](https://github.com/kaushik-xs/iRender/blob/main/README.md#apps)).
 - `ui-app-shell` is the frame. `history` follows the phone's back button; `pullToRefresh` runs `refresh`.
-- `ui-push-opt-in` subscribes with a VAPID `publicKey` and POSTs the subscription to `saveUrl` as `{ subscription, topics }`. For a server that wants another shape, its events carry it: `subscribe` (`{ subscription, endpoint, topics }`, `subscription` the browser's own JSON, `{ endpoint, expirationTime, keys }`; again when the topics change) and `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go, once the page's actions for it have finished), which `on` actions read as `$event`: `on: { subscribe: { action: submit, endpoint: /push/subscriptions, body: "{{ $event.subscription }}" }, unsubscribe: { action: submit, method: DELETE, endpoint: /push/subscriptions, body: { endpoint: "{{ $event.endpoint }}" } } }`. The key may come from state (`publicKey: "{{ vapid.public_key }}"`); when it changes, the subscription is swapped for one under the new key (`unsubscribe`, then `subscribe`), as the server's pushes can't reach the old one. Send pushes as JSON, `{ title, body, url, icon, image, tag, renotify, sticky, actions, count }` (`requireInteraction` or `require_interaction` mean `sticky`); the service worker shows them, sets the badge to `count`, and goes to `url` when one's tapped. One with a `tag` replaces the last with that tag, and alerts again unless `renotify` is false. On an iPhone, only once it's on the home screen.
+- `ui-push-opt-in` subscribes with a VAPID `publicKey` and POSTs the subscription to `saveUrl` as `{ subscription, topics }`. For a server that wants another shape, its events carry it: `subscribe` (`{ subscription, endpoint, topics }`, `subscription` the browser's own JSON, `{ endpoint, expirationTime, keys }`; again when the topics change) and `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go, once the page's actions for it have finished), which `on` actions read as `$event`: `on: { subscribe: { action: submit, endpoint: /push/subscriptions, body: "{{ $event.subscription }}" }, unsubscribe: { action: submit, method: DELETE, endpoint: /push/subscriptions, body: { endpoint: "{{ $event.endpoint }}" } } }`. Elsewhere on the page, `{ action: call, name: push.unsubscribe }` (a sign-out link, say) or `push.subscribe` with `{ publicKey, topics }` do the same from any element, with the same events on it, and the opt-in shows the change. The key may come from state (`publicKey: "{{ vapid.public_key }}"`); when it changes, the subscription is swapped for one under the new key (`unsubscribe`, then `subscribe`), as the server's pushes can't reach the old one. Send pushes as JSON, `{ title, body, url, icon, image, tag, renotify, sticky, actions, count }` (`requireInteraction` or `require_interaction` mean `sticky`); the service worker shows them, sets the badge to `count`, and goes to `url` when one's tapped. One with a `tag` replaces the last with that tag, and alerts again unless `renotify` is false. On an iPhone, only once it's on the home screen.
 - `ui-share-target` takes what's shared with the app: name its page in `app.share`. `ui-share` shares on.
 - `ui-passkey` needs a server that makes WebAuthn options and checks the answer. With `local` there's none, and it proves nothing to one. `ui-app-lock` covers the app; it doesn't encrypt what's on the device.
 
@@ -5537,6 +5633,11 @@ A template's `style` styles the path. Its children are the label, which sits at 
 | `search` | Text to find in the nodes' text and ids, ignoring case and accents. Matches get `data-match`; everything else is dimmed. The view pans to the first match. |
 | `bindMatches` | State key with the ids `search` matches. |
 | `bindHistory` | State key with how many edits can be undone and redone, `{ undo, redo }`, e.g. to disable buttons. |
+| per node: `draggable`, `selectable` | As React Flow has them on a node: `draggable: false` keeps it where it is (dragging it pans, as the background does), `selectable: false` keeps it from being picked (a click on it clears the selection), e.g. a zone drawn under the nodes. |
+| `snapGrid` | `[w, h]` (or one number): dragged nodes snap to this grid as they move, not only when let go, and the arrow keys move them a cell at a time (five with Shift). |
+| `autoPan` | Pan the view while a node is dragged within 40px of the flow's edge, faster the nearer (default: `pan`). |
+| `bindDrag` | State key holding the drag going on, or null: `{ id, ids, node, position, pointer, parent, target }`. `position` is where the node would be saved (as `bindNodes` gets it), `pointer` the pointer in flow coordinates, `parent` the container it would join, `target` the drop target outside the flow under the pointer (below). |
+| `dropAllowed` | Whether a dragged node may land where it is, usually an expression of `bindDrag`. While it's false the dragged nodes have `data-drop-refused`; let go then, they go back where they were, with no undo step (default true). |
 
 Every prop except `background`, `controls`, `minimap`, `height` and `title` can use state.
 
@@ -5545,12 +5646,46 @@ The flow fires these events, which you can handle in `on`. Each fires after its 
 - **`nodeselect`:** the selection changed.
 - **`nodeopen`:** on a double-click, or Enter on a node that is already selected.
 - **`nodemove`:** a node was dragged.
+- **`nodedragstart`**, **`nodedrag`** (once a frame at most, and once more as it's let go) and **`nodedragend`:** a node is being dragged. `$event` is what `bindDrag` holds; `nodedragend`'s also says whether it was `dropped` (landed in the flow) or `cancelled` (Escape, or the nodes went away).
+- **`nodedropout`:** a node was let go on a drop target outside the flow; `$event.target` is the target's value. The node goes back where it was: what happens next is the page's.
+- **`nodehold`:** the pointer stayed on a drop target with `data-flow-hold` that long, while the drag goes on.
 - **`connect`:** an edge was added.
 - **`nodeadd`:** a node was added.
 - **`noderesize`:** a node was resized.
 - **`nodeupdate`:** `flow.update` changed a node's data.
 - **`deleterequest`:** a deletion is waiting for its dialog.
 - **`delete`:** nodes or edges were deleted.
+
+### Feedback while dragging
+
+`bindDrag` holds the drag as it goes, so the page can show where it would land and whether it may, with plain expressions, and `dropAllowed` refuses the drop:
+
+```yaml
+- type: ui-flow
+  props:
+    nodes: "{{ units }}"
+    bindNodes: units
+    draggable: true
+    snapGrid: [40, 40]
+    bindDrag: drag
+    # A cell's free when no other unit is there.
+    dropAllowed: "{{ drag == null || count(units, 'position', drag.position) <= 1 }}"
+- type: text
+  props: { value: "{{ drag != null ? 'Drop at ' + drag.position.x / 40 + ' · ' + drag.position.y / 40 : '' }}" }
+```
+
+Every node moving has `data-dragging`, and the flow has `data-node-dragging`.
+
+Any element on the page with `data-flow-drop` is a drop target: while a node is dragged over it, it has `data-drag-over` and `bindDrag`'s `target` is its value; let go there, the flow fires `nodedropout` and the node goes back. With `data-flow-hold` (milliseconds) it fires `nodehold` when the pointer stays that long, while the drag goes on: a page can show other nodes under it then, and the drag carries on with the nodes of the same id there.
+
+```yaml
+- type: list
+  props: { items: "{{ sections }}", as: s }
+  children:
+    - type: ui-card
+      attrs: { data-flow-drop: "{{ s.id }}", data-flow-hold: 700 }
+      children: [{ type: text, props: { value: "{{ s.name }}" } }]
+```
 
 `ui-flow-panel` children (`position`: `top-left` … `bottom-right`) float above the flow without panning or zooming, so toolbars and legends go there.
 

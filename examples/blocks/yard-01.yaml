@@ -1,0 +1,190 @@
+# Block: a storage yard, a section at a time. Each section is a grid of cells; drag a
+# unit to a free one. While it's dragged it snaps to the cells, the bar says where it
+# would land, and a taken cell or one off the grid turns it red: let go there and it goes
+# back, with no undo step. A move shows a toast with Undo (Ctrl+Z works too).
+#
+# The sections down the side are drop targets: hold a unit over one for a moment and
+# that section opens under the drag, so the unit can be put in a cell there; let go on
+# one instead and the unit goes to that section's intake lane, under its grid.
+#
+# The section shown is in the address (#section=B: a link opens it, Back goes back) and
+# remembered for the next visit. `watch` keeps the section's nodes and the whole yard in
+# step, and works out whether the cell under a drag is free.
+#
+#   cargo run -p irender-cli -- render examples/blocks/yard-01.yaml --ui-kit --flow-kit -o yard-01.html
+version: 1
+state:
+  section: A
+  sections:
+    - { id: A, name: Section A, cols: 10, rows: 6 }
+    - { id: B, name: Section B, cols: 8, rows: 6 }
+    - { id: C, name: Section C, cols: 12, rows: 4 }
+  # Every section's nodes: its grid (a zone that neither drags nor selects) and its units.
+  yard:
+    A:
+      - { id: zone-A, type: zone, position: { x: 0, y: 0 }, draggable: false, selectable: false, style: { width: 400, height: 240 }, data: { label: Section A } }
+      - { id: U-101, type: unit, position: { x: 0, y: 0 }, data: { label: "101", kind: dry } }
+      - { id: U-102, type: unit, position: { x: 40, y: 0 }, data: { label: "102", kind: dry } }
+      - { id: U-103, type: unit, position: { x: 120, y: 40 }, data: { label: "103", kind: cold } }
+      - { id: U-104, type: unit, position: { x: 200, y: 120 }, data: { label: "104", kind: dry } }
+      - { id: U-105, type: unit, position: { x: 320, y: 200 }, data: { label: "105", kind: hazard } }
+    B:
+      - { id: zone-B, type: zone, position: { x: 0, y: 0 }, draggable: false, selectable: false, style: { width: 320, height: 240 }, data: { label: Section B } }
+      - { id: U-201, type: unit, position: { x: 80, y: 80 }, data: { label: "201", kind: cold } }
+      - { id: U-202, type: unit, position: { x: 240, y: 160 }, data: { label: "202", kind: dry } }
+    C:
+      - { id: zone-C, type: zone, position: { x: 0, y: 0 }, draggable: false, selectable: false, style: { width: 480, height: 160 }, data: { label: Section C } }
+      - { id: U-301, type: unit, position: { x: 0, y: 120 }, data: { label: "301", kind: dry } }
+  nodes: []
+  drag: null
+  fits: true
+  carry: null
+  toast: null
+remember: [section]
+url: [section]
+on:
+  mount: { action: set_state, key: nodes, value: "{{ yard[section] }}" }
+watch:
+  # Another section: its nodes in the flow, fitted to the view unless a unit is being carried there.
+  section:
+    - { action: set_state, key: nodes, value: "{{ yard[section] }}" }
+    - { action: call, name: flow.fit, when: "{{ drag == null }}" }
+  # Whatever changed the section's nodes (a move, an undo), the yard follows.
+  nodes: { action: set_state, key: "yard[{{ section }}]", value: "{{ nodes }}" }
+  # A unit fits a cell on the grid that no other unit is in.
+  drag:
+    action: set_state
+    key: fits
+    value: "{{ drag == null || drag.target != null || (drag.position.x >= 0 && drag.position.y >= 0 && drag.position.x < find(sections, 'id', section).cols * 40 && drag.position.y < find(sections, 'id', section).rows * 40 && count(filter(filter(nodes, 'type', 'unit'), 'id', drag.id, '!='), 'position', drag.position) == 0) }}"
+root:
+  type: stack
+  props: { gap: 16 }
+  style:
+    max-width: 1120px
+    margin: 0 auto
+    padding: 24px
+    font-family: $font.body
+    color: $color.text
+    background: $color.surface
+  children:
+    - { type: ui-heading, props: { level: 2, text: Yard } }
+    - type: element
+      style: { display: grid, grid-template-columns: 1fr, gap: 16, align-items: start, "@md": { grid-template-columns: "220px 1fr" } }
+      children:
+        # The sections: open one with a click, or hold a unit over it.
+        - type: list
+          props: { items: "{{ sections }}", as: s, key: id }
+          style: { display: flex, flex-direction: column, gap: 8 }
+          children:
+            - type: element
+              props: { tag: button }
+              attrs:
+                type: button
+                data-flow-drop: "{{ s.id }}"
+                data-flow-hold: 700
+                aria-current: "{{ s.id == section ? 'true' : 'false' }}"
+              style:
+                display: flex
+                flex-direction: column
+                align-items: start
+                gap: 4
+                padding: 12px 14px
+                border: 1px solid $color.border
+                border-radius: $radius.md
+                background: $color.surface
+                color: inherit
+                font: inherit
+                text-align: start
+                cursor: pointer
+                transition: border-color .15s, background .15s
+                "&[aria-current=true]": { border-color: $color.primary, background: "color-mix(in srgb, var(--color-primary) 6%, transparent)" }
+                "&[data-drag-over]": { border-color: $color.primary, border-style: dashed, background: "color-mix(in srgb, var(--color-primary) 12%, transparent)" }
+              on: { click: { action: set_state, key: section, value: "{{ s.id }}" } }
+              children:
+                - { type: text, props: { value: "{{ s.name }}" }, style: { font-weight: 600 } }
+                - type: text
+                  props: { value: "{{ count(filter(yard[s.id], 'type', 'unit')) }} units · {{ s.cols * s.rows - count(filter(yard[s.id], 'type', 'unit')) }} free" }
+                  style: { font-size: 13px, color: $color.muted }
+                - type: if
+                  props: { when: "{{ drag != null && s.id != section }}" }
+                  children: [ { type: text, props: { value: Hold to open · let go to send }, style: { font-size: 12px, color: $color.primary } } ]
+        - type: ui-card
+          props: { title: "{{ find(sections, 'id', section).name }}" }
+          children:
+            # Where the drag would land, from `bindDrag` and `fits`.
+            - type: text
+              props:
+                tag: p
+                value: "{{ drag == null ? 'Drag a unit to a free cell, or hold it over another section to carry it there.' : drag.target != null ? 'Let go to send it to Section ' + drag.target + ', or hold to open it' : fits ? 'Drop at ' + section + ' · ' + (drag.position.x / 40 + 1) + ' · ' + (drag.position.y / 40 + 1) : 'Won’t fit here' }}"
+              style:
+                margin: 0 0 12px
+                font-size: 14px
+                color: "{{ drag != null && !fits ? 'var(--color-destructive)' : 'var(--color-muted)' }}"
+            - type: ui-flow
+              attrs: { id: yard }
+              props:
+                nodes: "{{ nodes }}"
+                bindNodes: nodes
+                bindDrag: drag
+                draggable: true
+                snapGrid: [40, 40]
+                dropAllowed: "{{ fits }}"
+                height: 420
+                background: none
+                fitPadding: 0.08
+                title: The section's cells and units
+              on:
+                nodemove:
+                  action: set_state
+                  key: toast
+                  value:
+                    title: "Moved: {{ $event.id }}"
+                    description: "To {{ section }} · {{ find(nodes, 'id', $event.id).position.x / 40 + 1 }} · {{ find(nodes, 'id', $event.id).position.y / 40 + 1 }}"
+                    variant: success
+                    action: { label: Undo, value: undo }
+                # Held over another section: the unit moves there, and the drag carries on in it.
+                nodehold:
+                  - { action: set_state, key: "yard[{{ section }}]", value: "{{ filter(nodes, 'id', $event.id, '!=') }}", when: "{{ $event.target != section }}" }
+                  - { action: set_state, key: "yard[{{ $event.target }}]", value: "{{ flat([yard[$event.target], [$event.node]]) }}", when: "{{ $event.target != section }}" }
+                  - { action: set_state, key: section, value: "{{ $event.target }}" }
+                # Let go on another section: into its intake lane, under its grid.
+                nodedropout:
+                  - { action: set_state, key: carry, value: { id: "{{ $event.node.id }}", type: unit, data: "{{ $event.node.data }}", position: { x: "{{ count(filter(yard[$event.target], 'type', 'unit')) % find(sections, 'id', $event.target).cols * 40 }}", y: "{{ find(sections, 'id', $event.target).rows * 40 + 40 }}" } }, when: "{{ $event.target != section }}" }
+                  - { action: set_state, key: nodes, value: "{{ filter(nodes, 'id', $event.id, '!=') }}", when: "{{ $event.target != section }}" }
+                  - { action: set_state, key: "yard[{{ $event.target }}]", value: "{{ flat([yard[$event.target], [carry]]) }}", when: "{{ $event.target != section }}" }
+                  - { action: set_state, key: toast, value: { title: "Sent {{ $event.id }} to Section {{ $event.target }}", description: In its intake lane. }, when: "{{ $event.target != section }}" }
+              children:
+                # The grid: a cell every 40px.
+                - type: ui-flow-node
+                  props: { type: zone, variant: plain }
+                  style:
+                    box-sizing: border-box
+                    border: 1px solid $color.border
+                    border-radius: 6px
+                    background-color: "color-mix(in srgb, var(--color-success, #16a34a) 6%, transparent)"
+                    background-image: "linear-gradient(to right, var(--color-border) 1px, transparent 1px), linear-gradient(to bottom, var(--color-border) 1px, transparent 1px)"
+                    background-size: 40px 40px
+                  children:
+                    - { type: text, props: { value: "{{ node.data.label }}" }, style: { position: absolute, top: -22px, left: 0, font-size: 12px, color: $color.muted } }
+                - type: ui-flow-node
+                  props: { type: unit, variant: plain }
+                  style:
+                    box-sizing: border-box
+                    width: 40px
+                    height: 40px
+                    display: grid
+                    place-items: center
+                    border: 3px solid transparent
+                    background-clip: padding-box
+                    border-radius: 8px
+                    background-color: "{{ node.data.kind == 'cold' ? 'var(--color-info, #2563eb)' : node.data.kind == 'hazard' ? 'var(--color-warning, #d97706)' : 'var(--color-primary)' }}"
+                    color: white
+                    font-size: 11px
+                    font-weight: 600
+                    "&[data-dragging]": { opacity: 0.85 }
+                  children:
+                    - { type: text, props: { value: "{{ node.data.label }}" } }
+    - type: ui-toaster
+      props: { bind: toast, position: top-right }
+      on:
+        action: { action: call, name: flow.undo, args: { flow: yard }, when: "{{ $event.value == 'undo' }}" }

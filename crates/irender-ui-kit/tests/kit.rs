@@ -108,6 +108,7 @@ fn every_component_is_prefixed_documented_and_renders() {
         ("ui-scheduler", json!({ "resources": [], "events": [] })),
         ("ui-qr-code", json!({ "value": "x" })),
         ("ui-local-store", json!({ "keys": ["k"] })),
+        ("ui-stream", json!({ "url": "/events", "events": { "tick": "k" } })),
         ("ui-data-source", json!({ "name": "people", "one": "/api/people/{id}" })),
         ("ui-data-query", json!({ "url": "/api/rows", "into": "k" })),
         ("ui-data-conflicts", json!({})),
@@ -233,7 +234,7 @@ fn every_component_is_prefixed_documented_and_renders() {
         }
     }
     assert!(broken.is_empty(), "\n{}", broken.join("\n"));
-    assert_eq!(kit, 214);
+    assert_eq!(kit, 215);
     // The built-ins are untouched.
     for builtin in ["element", "text", "stack", "button", "input", "select", "textarea", "list", "if"] {
         assert!(engine.registry.get(builtin).is_some(), "{builtin}");
@@ -2677,4 +2678,32 @@ fn form_remote_rules_are_checked() {
     assert!(form(json!({ "url": "/check", "with": { "space": "workspace" } })).is_ok());
     assert!(form(json!({ "url": "/check", "method": "PUT" })).unwrap_err().to_string().contains("GET or POST"));
     assert!(form(json!({ "url": "/check", "with": "workspace" })).unwrap_err().to_string().contains("`remote.with`"));
+}
+
+#[test]
+fn a_host_serves_the_service_worker_from_the_crate() {
+    let app = |name: &str| serde_json::from_value::<irender_core::AppSpec>(json!({ "name": name, "base": "/yard/" })).unwrap();
+    let libs = irender_ui_kit::page_libraries(r#"<script src="https://cdn.jsdelivr.net/npm/x@1/x.min.js"></script><a href="https://cdn.jsdelivr.net/npm/x@1/">"#);
+    assert_eq!(libs, ["https://cdn.jsdelivr.net/npm/x@1/x.min.js"]);
+    let sw = irender_ui_kit::host_worker(&app("Yard"), &libs);
+    let told: Json = serde_json::from_str(sw.lines().next().unwrap().trim_start_matches("const APP = ").trim_end_matches(';')).unwrap();
+    assert_eq!(told["files"], json!(["./manifest.webmanifest"]), "nothing else kept up front");
+    assert_eq!(told["also"], json!(libs));
+    assert!(sw.contains("addEventListener(\"push\""), "it shows pushes");
+    assert_eq!(irender_ui_kit::host_worker(&app("Yard"), &libs), sw, "the same app, the same worker");
+    let other: Json = serde_json::from_str(irender_ui_kit::host_worker(&app("Yard 2"), &libs).lines().next().unwrap().trim_start_matches("const APP = ").trim_end_matches(';')).unwrap();
+    assert_ne!(other["version"], told["version"], "new settings, a new version");
+}
+
+#[test]
+fn stream_rules_are_checked() {
+    let stream = |events: Json, url: &str| render_with(json!({ "type": "ui-stream", "props": { "url": url, "events": events } }), json!({}), json!({}));
+    let html = stream(json!({ "tick": "tick", "unit": { "into": "units", "mode": "upsert", "key": "id", "max": 50 } }), "/events").unwrap().fragment();
+    assert!(html.contains("data-i-x=\"ui-stream\"") && html.contains(" hidden"), "{html}");
+    let err = |events: Json, url: &str| stream(events, url).unwrap_err().to_string();
+    assert!(err(json!({ "a": { "into": "x", "mode": "push" } }), "/e").contains("`mode` is one of replace, append"));
+    assert!(err(json!({ "a": { "into": "x", "every": 2 } }), "/e").contains("unknown field `every`"));
+    assert!(err(json!({ "a": "not a key" }), "/e").contains("isn't a state key"));
+    assert!(err(json!(["a"]), "/e").contains("`events` is"));
+    assert!(err(json!({ "a": "x" }), "javascript:alert(1)").contains("path or an http(s) URL"));
 }

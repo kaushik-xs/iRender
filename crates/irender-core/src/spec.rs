@@ -31,6 +31,22 @@ pub struct Document {
     /// Initial client-side state. Expressions that reference these keys are reactive.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub state: IndexMap<String, Json>,
+    /// Actions the page as a whole runs: on `mount`, when the tab is shown again
+    /// (`visible`) or hidden (`hidden`), and when the browser goes `online` or `offline`.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub on: IndexMap<String, OneOrMany<ActionSpec>>,
+    /// Actions run when a state key changes, whatever changed it (a control, an action,
+    /// a component, the host): `$event` is `{ key, value, previous }`.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub watch: IndexMap<String, OneOrMany<ActionSpec>>,
+    /// State keys kept in the browser (`localStorage`) and put back when a page with them
+    /// opens, before its first update. Pages of one site that remember a key share it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remember: Vec<String>,
+    /// State keys kept in the address's hash (`#section=2`): a link opens the page with
+    /// them, each change is a step Back goes back over, and Back and Forward set them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub url: Vec<String>,
     /// Named subtrees that nodes pull in with `{ "type": "include", "props": { "name": … } }`.
     /// Looked up before the engine's [`Fragments`](crate::Fragments) source.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]

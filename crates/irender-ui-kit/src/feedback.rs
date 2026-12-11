@@ -12,11 +12,19 @@ pub(crate) const SCRIPT: &str = include_str!("toaster.js");
 pub struct Toaster;
 
 const TOASTER_PROPS: &[PropDef] = &[
-    PropDef::new("bind", PropKind::StateKey, "State key to set to a toast, `{ title, description, variant, duration }`, to show it")
-        .required(),
+    PropDef::new(
+        "bind",
+        PropKind::StateKey,
+        "State key to set to a toast, `{ title, description, variant, duration, icon, action, value }`, to show it: `icon` a picture's address, \
+         `action` a button (`{ label, value }`) that fires `action`, and `value` makes the whole toast fire `open` when clicked",
+    )
+    .required(),
+    PropDef::new("position", PropKind::Enum(POSITIONS), "Where the toasts show (default `bottom-right`); left and right swap on a right-to-left page"),
     PropDef::new("duration", PropKind::Number, "Milliseconds before a toast hides (default 4000); 0 keeps it until dismissed"),
     PropDef::new("max", PropKind::Number, "Toasts shown at once (default 3); the oldest goes first"),
 ];
+
+const POSITIONS: &[&str] = &["bottom-right", "bottom-left", "bottom-center", "top-right", "top-left", "top-center"];
 
 static REGION: LazyLock<StyleBlock> = LazyLock::new(|| {
     StyleBlock::from_pairs(&[
@@ -29,8 +37,12 @@ static REGION: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("flex-direction", "column"),
         ("gap", gap!(8)),
     ])
+    // At the top the newest is nearest the edge too, and comes in from above.
+    .nest("&[data-position^=top]", StyleBlock::from_pairs(&[("top", "16px"), ("bottom", "auto"), ("flex-direction", "column-reverse"), ("--toast-from", "-8px")]))
+    .nest("&[data-position$=left]", StyleBlock::from_pairs(&[("inset-inline-start", "16px"), ("inset-inline-end", "auto")]))
+    .nest("&[data-position$=center]", StyleBlock::from_pairs(&[("inset-inline", "0"), ("margin-inline", "auto")]))
 });
-pub(crate) const TOAST_IN: &str = "@keyframes ui-toast-in {\n  from { opacity: 0; transform: translateY(8px) scale(0.98); }\n}";
+pub(crate) const TOAST_IN: &str = "@keyframes ui-toast-in {\n  from { opacity: 0; transform: translateY(var(--toast-from, 8px)) scale(0.98); }\n}";
 
 static TOAST: LazyLock<StyleBlock> = LazyLock::new(|| {
     let mut b = crate::on_background(StyleBlock::from_pairs(&[
@@ -82,6 +94,40 @@ static TOAST: LazyLock<StyleBlock> = LazyLock::new(|| {
         ]),
     )
     .nest(":dir(rtl) [data-progress]", StyleBlock::from_pairs(&[("transform-origin", "right")]))
+    // A toast's own picture, in the icon's place.
+    .nest(
+        "& [data-picture]",
+        StyleBlock::from_pairs(&[
+            ("grid-column", "1"),
+            ("grid-row", "1 / span 3"),
+            ("width", "36px"),
+            ("height", "36px"),
+            ("border-radius", "var(--radius-sm)"),
+            ("object-fit", "cover"),
+        ]),
+    )
+    .nest(
+        "& [data-action]",
+        StyleBlock::from_pairs(&[
+            ("grid-column", "-2"),
+            ("justify-self", "start"),
+            ("margin-top", "8px"),
+            ("height", ctl!(28)),
+            ("padding-inline", "10px"),
+            ("border", "var(--border-width, 1px) solid color-mix(in srgb, var(--tone) var(--tint), var(--color-border))"),
+            ("border-radius", "var(--radius-sm)"),
+            ("background", "transparent"),
+            ("color", "inherit"),
+            ("font", "inherit"),
+            ("font-size", fs!(13)),
+            ("font-weight", "var(--font-weight-medium, 500)"),
+            ("cursor", "pointer"),
+        ])
+        .nest(":hover", StyleBlock::from_pairs(&[("background", "color-mix(in srgb, var(--tone) 14%, transparent)")]))
+        .nest(":focus-visible", StyleBlock::from_pairs(&[("outline", "2px solid var(--color-ring)"), ("outline-offset", "1px")])),
+    )
+    .nest("&[data-clickable]", StyleBlock::from_pairs(&[("cursor", "pointer")]))
+    .nest("&[data-clickable]:focus-visible", StyleBlock::from_pairs(&[("outline", "2px solid var(--color-ring)"), ("outline-offset", "2px")]))
     .nest("@media (prefers-reduced-motion: reduce)", StyleBlock::from_pairs(&[("animation", "none")]));
     for (name, color, _) in crate::NOTICES {
         b = b
@@ -91,7 +137,8 @@ static TOAST: LazyLock<StyleBlock> = LazyLock::new(|| {
             )
             .nest(format!("&[data-variant={name}] [data-icon={name}]"), StyleBlock::from_pairs(&[("display", "flex")]));
     }
-    b
+    b.nest("&[data-has-picture]", StyleBlock::from_pairs(&[("grid-template-columns", "auto 1fr")]))
+        .nest("&[data-has-picture][data-variant] [data-icon]", StyleBlock::from_pairs(&[("display", "none")]))
 });
 static TITLE: LazyLock<StyleBlock> = LazyLock::new(|| {
     StyleBlock::from_pairs(&[("font-weight", "var(--font-weight-semibold, 600)"), ("color", "color-mix(in srgb, var(--tone) calc(var(--tint) + 5%), var(--color-text))")])
@@ -128,7 +175,8 @@ impl Component for Toaster {
     fn info(&self) -> ComponentInfo {
         ComponentInfo {
             doc: "Shows toasts in a corner of the screen. Set `bind` to a toast to add it to the stack; each one hides after \
-                  its `duration`, and the key is cleared for the next.",
+                  its `duration`, and the key is cleared for the next. A toast's action button fires `action`, and a toast with \
+                  a `value` fires `open` when clicked: `$event` is `{ value, toast }`.",
             props: TOASTER_PROPS,
             parts: &["toast"],
             children: false,
@@ -142,7 +190,13 @@ impl Component for Toaster {
         cx.global_js("ui-toaster", SCRIPT);
         cx.global_css("ui-toast-in", TOAST_IN);
         let mut region = cx.element("div", node);
-        region.base_style_ref(&REGION).attr("role", "status").attr("aria-live", "polite").behavior("ui-toaster", config);
+        let position = cx.prop_string(node, "position").filter(|p| POSITIONS.contains(&p.as_str())).unwrap_or_else(|| "bottom-right".into());
+        region
+            .base_style_ref(&REGION)
+            .attr("role", "status")
+            .attr("aria-live", "polite")
+            .attr("data-position", lit(position.as_str()))
+            .behavior("ui-toaster", config);
         cx.open(&region, node)?;
 
         // One toast, copied by the behaviour for each one it shows.

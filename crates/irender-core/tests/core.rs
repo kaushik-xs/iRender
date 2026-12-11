@@ -569,3 +569,46 @@ fn diagnostics_severity() {
     assert!(strict.has_errors());
     assert_eq!(strict.0[0].severity, Severity::Error);
 }
+
+#[test]
+fn page_events_watches_and_kept_keys() {
+    let ok = check(json!({ "version": 1, "state": { "n": 0, "tab": "a" },
+        "on": { "mount": { "action": "set_state", "key": "n", "value": 1 }, "visible": [] },
+        "watch": { "tab": { "action": "set_state", "key": "n", "value": "{{ $event.previous == 'a' ? 2 : 3 }}" } },
+        "remember": ["tab", "tab"], "url": ["n"],
+        "root": { "type": "leaf" } }))
+    .unwrap();
+    assert_eq!(ok.page.on.len(), 2);
+    assert_eq!(ok.page.watch["tab"].len(), 1);
+    assert_eq!(ok.page.remember, ["tab"], "each key once");
+    assert_eq!(ok.page.url, ["n"]);
+    let errs = errors(json!({ "version": 1, "state": { "n": 0 },
+        "on": { "click": [] }, "watch": { "m": [] }, "remember": ["m"], "url": ["n", "x"],
+        "root": { "type": "leaf" } }));
+    assert_eq!(
+        errs,
+        [
+            "on.click: a page's own events are `mount`, `visible`, `hidden`, `online`, `offline`",
+            "watch.m: `m` isn't a state key: declare it in `state`",
+            "remember[0]: `m` isn't a state key: declare it in `state`",
+            "url[1]: `x` isn't a state key: declare it in `state`",
+        ]
+    );
+}
+
+#[test]
+fn untrusted_documents_keep_nothing_and_leave_push_alone() {
+    let doc = json!({ "version": 1, "state": { "n": 0 }, "remember": ["n"], "url": ["n"],
+        "on": { "mount": { "action": "call", "name": "push.unsubscribe" } },
+        "root": { "type": "leaf" } });
+    let errs: Vec<String> = check_with(doc.clone(), &Policy::untrusted()).unwrap_err().iter().map(|d| d.to_string()).collect();
+    assert_eq!(
+        errs,
+        [
+            "on.mount[0].name: an untrusted document can't change the push subscription",
+            "remember: an untrusted document can't use `remember`",
+            "url: an untrusted document can't use `url`",
+        ]
+    );
+    assert!(check(doc).is_ok(), "a trusted one can");
+}

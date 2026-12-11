@@ -356,6 +356,7 @@ impl Engine {
             let _span = tracing::debug_span!("irender.render.tree").entered();
             cx.render(&ir.root)?;
         }
+        let page_actions = cx.page_js(&ir.page);
         let stats = cx.take_stats();
         let render::Finished { body, styles, interactive, scripts: named, early } = cx.finish();
         // Only a whole page links files: an embedded piece's scripts must be in it.
@@ -413,7 +414,7 @@ impl Engine {
         let labels = (!ir.labels.is_empty() || ir.labels.lang.is_some()).then(|| ir.labels.to_json());
         let dir = ir.labels.dir();
         let mut page =
-            Page { css, body, state, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, marks: self.marks, stats: None };
+            Page { css, body, state, page_actions, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, marks: self.marks, stats: None };
         if let Some(mut stats) = stats {
             stats.markup_bytes = page.body.len() as u64;
             stats.css_bytes = (page.css.len() + page.linked.as_ref().map_or(0, |l| l.head_css.len())) as u64;
@@ -440,6 +441,9 @@ pub struct Page {
     pub css: String,
     pub body: String,
     pub state: Json,
+    /// The document's own `on`, `watch`, `remember` and `url`, as the runtime reads them
+    /// (`<script data-i-page>`), when it has any.
+    pub page_actions: Option<String>,
     /// Whether the page has bindings or actions and therefore needs the runtime.
     pub interactive: bool,
     /// Client behaviour scripts the page's components need (see
@@ -527,6 +531,7 @@ impl Page {
                 "<script type=\"application/json\" data-i-state>{}</script>",
                 escape::script_json(&self.state)
             ));
+            s.push_str(&self.page_json());
             s.push_str(&self.labels_json());
         }
         s.push_str("</div>\n");
@@ -564,6 +569,7 @@ impl Page {
         s.push_str(&format!("<style>\n{}</style>\n<div data-i-root{} style=\"display:contents\">{}", self.css, self.root_attrs(), self.body));
         if self.interactive {
             s.push_str(&format!("<script type=\"application/json\" data-i-state>{}</script>", escape::script_json(&self.state)));
+            s.push_str(&self.page_json());
             s.push_str(&self.labels_json());
         }
         s.push_str("</div>\n");
@@ -580,6 +586,11 @@ impl Page {
             (false, true) => " data-i-marks",
             (false, false) => "",
         }
+    }
+
+    /// The page's own actions for the runtime, beside the state.
+    fn page_json(&self) -> String {
+        self.page_actions.as_ref().map_or_else(String::new, |p| format!("<script type=\"application/json\" data-i-page>{p}</script>"))
     }
 
     /// The labels for the runtime, beside the state.

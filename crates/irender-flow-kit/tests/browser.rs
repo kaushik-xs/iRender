@@ -902,3 +902,236 @@ fn kit_calls_skip_the_host() {
     let Some(lines) = run("kit-calls", doc, driver) else { return };
     check(&lines, &["selected 2", "host save"]);
 }
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn drag_feedback_refused_drops_and_targets_outside() {
+    let doc = json!({ "version": 1,
+        "state": {
+            "units": [
+                { "id": "u1", "position": { "x": 0, "y": 0 }, "data": { "label": "One" } },
+                { "id": "u2", "position": { "x": 120, "y": 0 }, "data": { "label": "Two" } } ],
+            "drag": null, "ok": true, "hist": null, "vp": null,
+            "starts": 0, "frames": 0, "end": "", "outs": "", "holds": "", "moves": 0 },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-flow", "attrs": { "id": "d", "style": "width: 600px" },
+              "props": { "nodes": "{{ units }}", "bindNodes": "units", "draggable": true, "fit": false,
+                         "viewport": { "x": 100, "y": 100, "zoom": 1 }, "controls": false, "background": "none", "height": 400,
+                         "snapGrid": [40, 40], "bindDrag": "drag", "dropAllowed": "{{ ok }}", "bindHistory": "hist", "bindViewport": "vp" },
+              "on": {
+                  "nodedragstart": { "action": "set_state", "key": "starts", "value": "{{ starts + 1 }}" },
+                  "nodedrag": [
+                      { "action": "set_state", "key": "frames", "value": "{{ frames + 1 }}" },
+                      { "action": "set_state", "key": "ok", "value": "{{ $event.position.x < 200 }}" } ],
+                  "nodedragend": { "action": "set_state", "key": "end", "value": "{{ $event.id + ':' + $event.dropped + ':' + $event.cancelled }}" },
+                  "nodedropout": { "action": "set_state", "key": "outs", "value": "{{ outs + $event.id + '>' + $event.target + ' ' }}" },
+                  "nodehold": { "action": "set_state", "key": "holds", "value": "{{ holds + $event.target + ' ' }}" },
+                  "nodemove": { "action": "set_state", "key": "moves", "value": "{{ moves + 1 }}" } } },
+            { "type": "element", "attrs": { "id": "s2", "data-flow-drop": "s2", "data-flow-hold": "200", "style": "width: 300px; height: 80px" } } ] } });
+    let driver = r##"
+        const f = "d", fl = flow(f), target = document.getElementById("s2");
+        const pos = (id) => S().units.find((u) => u.id === id)?.position;
+        const frame = () => wait(80);
+        const drag = async (id, moves, end = "pointerup") => {
+          const n = node(f, id), r = n.getBoundingClientRect(), x0 = r.left + 5, y0 = r.top + 5;
+          pointer(n, "pointerdown", x0, y0);
+          for (const [dx, dy] of moves) { pointer(n, "pointermove", x0 + dx, y0 + dy); await frame(); }
+          return { n, x0, y0, end: (dx, dy) => pointer(n, end, x0 + dx, y0 + dy) };
+        };
+
+        // Snapped while it moves, the drag in state, and let go it lands.
+        let d = await drag("u1", [[10, 10], [45, 33]]);
+        log("during", S().drag?.id, JSON.stringify(S().drag?.position), d.n.hasAttribute("data-dragging"), fl.hasAttribute("data-node-dragging"), at(d.n).join(","));
+        d.end(45, 33);
+        log("landed", JSON.stringify(pos("u1")), String(S().drag), d.n.hasAttribute("data-dragging"), fl.hasAttribute("data-node-dragging"), S().hist.undo, S().moves, S().starts, S().frames > 0);
+
+        // Past x 200 the page says no: refused while there, and back when let go, with no undo step.
+        d = await drag("u1", [[100, 0], [260, 0]]);
+        log("refusing", S().ok, d.n.hasAttribute("data-drop-refused"));
+        d.end(260, 0);
+        log("refused", JSON.stringify(pos("u1")), at(d.n).join(","), S().hist.undo, S().moves, d.n.hasAttribute("data-drop-refused"));
+
+        // Escape takes a drag back.
+        set("ok", true);
+        d = await drag("u1", [[80, 80]]);
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        d.end(80, 80);
+        log("escaped", JSON.stringify(pos("u1")), at(d.n).join(","), String(S().drag), S().end);
+
+        // Onto a drop target outside the flow: marked, held, and let go there, the page is told.
+        const t = target.getBoundingClientRect();
+        let n = node(f, "u2"), r = n.getBoundingClientRect();
+        d = await drag("u2", [[20, 20], [t.left + 50 - r.left - 5, t.top + 20 - r.top - 5]]);
+        log("over", target.hasAttribute("data-drag-over"), S().drag?.target);
+        await wait(300);
+        log("held", S().holds.trim());
+        // The page shows other nodes under the drag; the same node carries on.
+        set("units", [{ id: "u2", position: { x: 0, y: 160 }, data: {} }, { id: "u3", position: { x: 200, y: 160 }, data: {} }]);
+        await frame();
+        log("swapped", !!node(f, "u1") && node(f, "u1").style.display !== "none", node(f, "u2").hasAttribute("data-dragging"), S().drag?.id);
+        d.end(t.left + 50 - r.left - 5, t.top + 20 - r.top - 5);
+        log("out", S().outs.trim(), target.hasAttribute("data-drag-over"), JSON.stringify(pos("u2")), S().end, S().hist.undo);
+
+        // Near the edge the view pans while dragging.
+        const fr = fl.getBoundingClientRect();
+        n = node(f, "u3"); r = n.getBoundingClientRect();
+        d = await drag("u3", [[10, 0], [fr.right - 8 - r.left - 5, 0]]);
+        await wait(400);
+        const far = S().drag.position.x;
+        d.end(fr.right - 8 - r.left - 5, 0);
+        await wait(200);
+        log("panned", S().vp.x < 80, far > fr.right - fr.left - 100, far % 40 === 0);
+
+        // The keys move a cell at a time.
+        node(f, "u2").focus();
+        node(f, "u2").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        await wait(400);
+        log("keys", JSON.stringify(pos("u2")));
+    "##;
+    let Some(lines) = run("dragfeedback", doc, driver) else { return };
+    check(
+        &lines,
+        &[
+            "during u1 {\"x\":40,\"y\":40} true true 40,40",
+            "landed {\"x\":40,\"y\":40} null false false 1 1 1 true",
+            "refusing false true",
+            "refused {\"x\":40,\"y\":40} 40,40 1 1 false",
+            "escaped {\"x\":40,\"y\":40} 40,40 null u1:false:true",
+            "over true s2",
+            "held s2",
+            "swapped false true u2",
+            "out u2>s2 false {\"x\":0,\"y\":160} u2:false:false 1",
+            "panned true true true",
+            "keys {\"x\":40,\"y\":160}",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn nodes_that_neither_drag_nor_select() {
+    let doc = json!({ "version": 1,
+        "state": { "ns": [
+            { "id": "zone", "position": { "x": 0, "y": 0 }, "draggable": false, "selectable": false, "data": { "label": "Zone" }, "style": { "width": 300, "height": 200 } },
+            { "id": "u", "position": { "x": 400, "y": 0 }, "draggable": false, "data": { "label": "Fixed" } } ],
+            "sel": null, "vp": null },
+        "root": { "type": "ui-flow", "attrs": { "id": "z" },
+            "props": { "nodes": "{{ ns }}", "bindNodes": "ns", "bind": "sel", "draggable": true, "fit": false, "viewport": { "x": 0, "y": 0, "zoom": 1 },
+                       "controls": false, "background": "none", "height": 300, "bindViewport": "vp" } } });
+    let driver = r##"
+        const f = "z", zone = node(f, "zone"), u = node(f, "u");
+        log("flags", zone.hasAttribute("data-draggable"), zone.hasAttribute("data-selectable"), zone.tabIndex, u.hasAttribute("data-draggable"), u.hasAttribute("data-selectable"));
+        click(zone);
+        log("zoneClick", String(S().sel));
+        click(u);
+        log("fixedClick", S().sel);
+        // Dragging either pans the view; neither moves.
+        const r = zone.getBoundingClientRect();
+        pointer(zone, "pointerdown", r.left + 20, r.top + 20);
+        pointer(zone, "pointermove", r.left + 40, r.top + 20);
+        pointer(zone, "pointermove", r.left + 80, r.top + 50);
+        pointer(zone, "pointerup", r.left + 80, r.top + 50);
+        await wait(250);
+        log("panned", S().vp?.x > 0, JSON.stringify(S().ns[0].position), at(zone).join(","));
+        node(f, "u").focus();
+        node(f, "u").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        await wait(400);
+        log("keys", JSON.stringify(S().ns[1].position));
+    "##;
+    let Some(lines) = run("fixednodes", doc, driver) else { return };
+    check(&lines, &["flags false false -1 false true", "zoneClick null", "fixedClick u", "panned true {\"x\":0,\"y\":0} 0,0", "keys {\"x\":400,\"y\":0}"]);
+}
+
+/// Block yard-01 end to end: a move and its Undo, a refused drop, holding a unit over
+/// another section to carry it there, and letting go on one to send it.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn yard_block_places_carries_and_sends_units() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/blocks/yard-01.yaml")).unwrap();
+    let doc = serde_json::to_value(irender_core::parse(&src, Format::Yaml).unwrap()).unwrap();
+    let driver = r##"
+        const fl = flow("yard"), n = (id) => node("yard", id);
+        const bar = () => fl.parentElement.querySelector("p")?.textContent;
+        const zone = () => n("zone-" + S().section).getBoundingClientRect();
+        const k = () => zone().width / (S().sections.find((s) => s.id === S().section).cols * 40);
+        const cell = (cx, cy) => [zone().left + (cx * 40 + 20) * k(), zone().top + (cy * 40 + 20) * k()];
+        const pos = (sec, id) => JSON.stringify(S().yard[sec].find((x) => x.id === id)?.position ?? null);
+        const card = (id) => document.querySelector(`[data-flow-drop="${id}"]`);
+        const drag = async (id, to) => {
+          const r = n(id).getBoundingClientRect(), x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
+          pointer(n(id), "pointerdown", x0, y0);
+          pointer(n(id), "pointermove", x0 + 6, y0 + 6); await wait(80);
+          pointer(n(id), "pointermove", to[0], to[1]); await wait(80);
+          return { end: (p) => pointer(n(id), "pointerup", p[0], p[1]), move: async (p) => { pointer(n(id), "pointermove", p[0], p[1]); await wait(80); } };
+        };
+        // A run that stopped half way may have left another section remembered.
+        if (S().section !== "A") { set("section", "A"); await wait(100); }
+        log("start", S().section, S().nodes.length);
+        let d = await drag("U-101", cell(2, 1));
+        log("during", bar(), S().fits);
+        d.end(cell(2, 1)); await wait(100);
+        log("moved", pos("A", "U-101"), document.querySelectorAll("[role=status] [data-action]").length);
+        document.querySelector("[role=status] [data-action]").click(); await wait(100);
+        log("undone", pos("A", "U-101"));
+        d = await drag("U-102", cell(3, 1));
+        log("refusing", bar(), n("U-102").hasAttribute("data-drop-refused"));
+        d.end(cell(3, 1)); await wait(100);
+        log("refused", pos("A", "U-102"));
+        let cr = card("B").getBoundingClientRect();
+        d = await drag("U-104", [cr.left + 30, cr.top + 20]);
+        log("over", card("B").hasAttribute("data-drag-over"), bar());
+        await wait(900);
+        log("held", S().section, location.hash, n("U-104").hasAttribute("data-dragging"));
+        await d.move(cell(1, 4));
+        log("inB", bar());
+        d.end(cell(1, 4)); await wait(100);
+        log("placed", pos("B", "U-104"), pos("A", "U-104"), localStorage.getItem("irender:state:section"));
+        cr = card("C").getBoundingClientRect();
+        d = await drag("U-201", [cr.left + 30, cr.top + 20]);
+        d.end([cr.left + 30, cr.top + 20]); await wait(100);
+        log("sent", pos("C", "U-201"), pos("B", "U-201"), S().section);
+        card("A").click(); await wait(100);
+        log("clicked", S().section, JSON.stringify(location.hash));
+        localStorage.removeItem("irender:state:section");
+    "##;
+    let Some(lines) = run("yard", doc, driver) else { return };
+    check(
+        &lines,
+        &[
+            "start A 6",
+            "during Drop at A · 3 · 2 true",
+            "moved {\"x\":80,\"y\":40} 1",
+            "undone {\"x\":0,\"y\":0}",
+            "refusing Won’t fit here true",
+            "refused {\"x\":40,\"y\":0}",
+            "over true Let go to send it to Section B, or hold to open it",
+            "held B #section=B true",
+            "inB Drop at B · 2 · 5",
+            "placed {\"x\":40,\"y\":160} null \"B\"",
+            "sent {\"x\":40,\"y\":200} null B",
+            "clicked A \"\"",
+        ],
+    );
+}
+
+/// A flow without `bindNodes` writes nothing when a node lands, but the node still stops
+/// looking dragged.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn a_drop_without_bind_nodes_clears_the_drag() {
+    let doc = json!({ "version": 1,
+        "root": { "type": "ui-flow", "attrs": { "id": "p" },
+            "props": { "nodes": [ { "id": "a", "position": { "x": 100, "y": 100 }, "data": { "label": "A" } } ],
+                       "draggable": true, "fit": false, "viewport": { "x": 0, "y": 0, "zoom": 1 }, "controls": false, "background": "none" } } });
+    let driver = r##"
+        const n = node("p", "a"), r = n.getBoundingClientRect();
+        pointer(n, "pointerdown", r.left + 5, r.top + 5);
+        pointer(n, "pointermove", r.left + 30, r.top + 25);
+        pointer(n, "pointermove", r.left + 60, r.top + 45);
+        log("dragging", n.hasAttribute("data-dragging"), Number(n.style.zIndex) >= 1000);
+        pointer(n, "pointerup", r.left + 60, r.top + 45);
+        log("dropped", n.hasAttribute("data-dragging"), Number(n.style.zIndex) < 1000, flow("p").hasAttribute("data-node-dragging"), at(n)[0] > 100);
+    "##;
+    let Some(lines) = run("nobind", doc, driver) else { return };
+    check(&lines, &["dragging true true", "dropped false true false true"]);
+}

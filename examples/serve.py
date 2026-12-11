@@ -702,6 +702,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.patient_changes()
         if path.endswith("/api/live/stream"):
             return self.stream()
+        if path.endswith("/api/live/feed"):
+            return self.feed()
+        if path.endswith("/api/live/log"):
+            return self.log_lines()
         if path.endswith("/api/push/vapid-public-key"):
             return self.send_json({"public_key": PUSH_PUBLIC_KEY})
         if path.endswith("/api/push/subscriptions"):
@@ -1197,6 +1201,58 @@ class Handler(SimpleHTTPRequestHandler):
                     "amount": round(random.lognormvariate(5.5, 0.6)),
                 }
                 self.wfile.write(f"data: {json.dumps(order)}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(1)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def feed(self):
+        """Named server-sent events for `ui-stream`: `order` (new or changed orders),
+        `cancel` (an order's id) and `stats` (fields of the totals), one a second."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        n, open_ids, total = int(time.time()) % 100000, [], 0
+        try:
+            while True:
+                n += 1
+                roll = random.random()
+                if open_ids and roll < 0.2:
+                    gone = open_ids.pop(random.randrange(len(open_ids)))
+                    self.wfile.write(f"event: cancel\ndata: {json.dumps(gone)}\n\n".encode())
+                elif open_ids and roll < 0.4:
+                    order = {"id": random.choice(open_ids), "status": "packed", "amount": round(random.lognormvariate(5.5, 0.6))}
+                    self.wfile.write(f"event: order\ndata: {json.dumps(order)}\n\n".encode())
+                else:
+                    order = {"id": n, "status": "new", "region": random.choice(REGIONS), "amount": round(random.lognormvariate(5.5, 0.6))}
+                    open_ids = (open_ids + [n])[-8:]
+                    total += order["amount"]
+                    self.wfile.write(f"event: order\nid: {n}\ndata: {json.dumps(order)}\n\n".encode())
+                    self.wfile.write(f"event: stats\ndata: {json.dumps({'orders': n, 'total': total})}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(1)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def log_lines(self):
+        """A job's log as it runs, for `ui-stream` (block ops-01): a `line` event a second."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        said = [
+            ("debug", "source", "Polling meter_readings"),
+            ("info", "source", "Read {n} rows"),
+            ("info", "load", "Loaded {n} rows into billing.daily"),
+            ("warn", "clean", "{n} readings below zero were set aside"),
+            ("success", "load", "Batch committed"),
+        ]
+        try:
+            while True:
+                level, source, text = random.choice(said)
+                line = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"), "level": level, "source": source, "text": text.format(n=random.randint(10, 9000))}
+                self.wfile.write(f"event: line\ndata: {json.dumps(line)}\n\n".encode())
                 self.wfile.flush()
                 time.sleep(1)
         except (BrokenPipeError, ConnectionResetError):

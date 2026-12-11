@@ -95,7 +95,8 @@
   "ui-iframe": "2026-11-25",
   "ui-data-source": "2026-11-27",
   "ui-data-query": "2026-11-27",
-  "ui-data-conflicts": "2026-11-27"
+  "ui-data-conflicts": "2026-11-27",
+  "ui-stream": "2026-12-11"
  },
  "sections": [
   {
@@ -519,6 +520,16 @@
    ]
   },
   {
+   "id": "stream",
+   "group": "Data display",
+   "title": "Stream",
+   "summary": "Server-sent events into state, with no script of the page's own. Each named event has a rule: a state key it replaces, or { into, mode, key, max, path }, where mode is replace, append or prepend (to a list, kept to max), upsert (items replace those with the same key, or are added), remove (items, or their keys, taken out) or merge (fields into an object). It fires message for each event and status as the connection changes, reconnects when its url or params change, and tries again, waiting longer each time, when the server refuses.",
+   "usage": "- type: ui-stream\n  props:\n    url: /api/live/feed\n    bindStatus: feedStatus\n    events:\n      order: { into: orders, mode: upsert, max: 8 }\n      cancel: { into: orders, mode: remove }\n      stats: { into: totals, mode: merge }\n  on:\n    message: { action: set_state, key: lastEvent, value: \"{{ $event.event }}\" }",
+   "components": [
+    "ui-stream"
+   ]
+  },
+  {
    "id": "filters",
    "group": "Data display",
    "title": "Filters",
@@ -805,8 +816,8 @@
    "id": "toast",
    "group": "Feedback",
    "title": "Toast",
-   "summary": "A message that shows for a few seconds at the bottom of the screen. Put one toaster on the page, bound to a state key; setting that key to a title and description shows a toast. `variant` (`info`, `success`, `warning`, `destructive`) gives it a colour and an icon, and a bar counts down its time.",
-   "usage": "- { type: ui-toaster, props: { bind: toast } }\n- type: ui-button\n  props: { label: Save }\n  on: { click: { action: set_state, key: toast, value: { title: Saved, description: Your changes are live., variant: success } } }",
+   "summary": "A message that shows for a few seconds in a corner of the screen (`position`, bottom right by default). Put one toaster on the page, bound to a state key; setting that key to a title and description shows a toast. `variant` (`info`, `success`, `warning`, `destructive`) gives it a colour and an icon, and a bar counts down its time. A toast's `action` is a button (Undo, say) that fires the toaster's `action` event, one with a `value` fires `open` when it's clicked, and `icon` shows a picture in the icon's place.",
+   "usage": "- type: ui-toaster\n  props: { bind: toast, position: top-right }\n  on:\n    action: { action: call, name: flow.undo, when: \"{{ $event.value == 'undo' }}\" }\n- type: ui-button\n  props: { label: Save }\n  on: { click: { action: set_state, key: toast, value: { title: Moved, description: A · 12 · 3, variant: success, action: { label: Undo, value: undo } } } }",
    "components": [
     "ui-toaster"
    ]

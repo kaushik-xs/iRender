@@ -2,7 +2,8 @@
 // the stack and clears the key, so the next one can follow. Each toast hides after
 // its own `duration`; timers pause while the pointer is over the toasts or focus is
 // in them, so one being read doesn't vanish, and a bar along the bottom counts down
-// what is left.
+// what is left. A toast's `action` is a button that fires `action`, and one with a
+// `value` fires `open` when clicked; both close it.
 (window.__irenderBehaviors ||= {})["ui-toaster"] = (el, api) => {
   const { key, duration, max } = api.config;
   const tpl = el.querySelector("template");
@@ -73,6 +74,38 @@
     text("[data-title]", toast.title);
     text("[data-description]", toast.description);
     if (toast.variant) node.dataset.variant = toast.variant;
+    // A picture in the icon's place: an address or a path only.
+    if (typeof toast.icon === "string" && /^(https?:|\/|\.{0,2}\/|[\w-]+\/)/i.test(toast.icon)) {
+      const img = document.createElement("img");
+      img.src = toast.icon;
+      img.alt = "";
+      img.dataset.picture = "";
+      node.prepend(img);
+      node.dataset.hasPicture = "";
+    }
+    const said = (value) => ({ value: value ?? null, toast });
+    const act = toast.action !== null && typeof toast.action === "object" ? toast.action : typeof toast.action === "string" ? { label: toast.action } : null;
+    if (act && act.label != null && act.label !== "") {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.action = "";
+      b.textContent = String(act.label);
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        api.emit("action", said(act.value ?? act.label));
+        remove(t);
+      });
+      node.querySelector("[data-description]")?.after(b) ?? node.querySelector("[data-title]")?.after(b) ?? node.prepend(b);
+    }
+    if (toast.value !== undefined && toast.value !== null) {
+      node.dataset.clickable = "";
+      node.tabIndex = 0;
+      const open = () => { api.emit("open", said(toast.value)); remove(t); };
+      node.addEventListener("click", (e) => { if (!e.target.closest("button")) open(); });
+      node.addEventListener("keydown", (e) => {
+        if (e.target === node && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); }
+      });
+    }
     const ms = Number(toast.duration ?? duration);
     const left = Number.isFinite(ms) && ms > 0 ? ms : 0;
     const bar = node.querySelector("[data-progress]");

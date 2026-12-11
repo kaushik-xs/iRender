@@ -441,6 +441,8 @@
     let writing = false; // while the flow writes its selection to state
     let fitted = false, centred;
     const dragged = new Map(); // id → position set by dragging
+    const draggingIds = new Set(); // the nodes a pointer drag is moving now
+    let refused = false; // `dropAllowed` is false for the drag going on
     const sized = new Map(); // id → { w, h } set by resizing
     let history = [], future = [], batching = 0; // undo and redo
     let found = null, query = "", active = 0; // `search`'s matches
@@ -631,6 +633,14 @@
       }
       byId = new Map(nodes.map((n) => [str(n.id), n]));
       for (const id of dragged.keys()) if (!byId.has(id)) dragged.delete(id);
+      // New nodes mid-drag (another part of a map shown under it, say): the drag goes on
+      // with the nodes still there, under the pointer; with none left, it's over.
+      if (gesture?.kind === "node" && gesture.moved) {
+        const g = gesture;
+        g.group = g.group.filter(([id]) => byId.has(id));
+        for (const id of [...draggingIds]) if (!byId.has(id)) draggingIds.delete(id);
+        if (!g.group.length) queueMicrotask(() => gesture === g && endDrag(g, true));
+      }
       const els = nodeEls();
       for (const [id, nodeEl] of els) {
         const n = byId.get(id);
@@ -733,15 +743,17 @@
         nodeEl.style.transform = `translate(${g.x}px, ${g.y}px)`;
         // Containers under their children; a dragged node above everything.
         const d = depth(id) * 3 + (typeOf(byId.get(id)).container ? 0 : 2);
-        nodeEl.style.zIndex = nodeEl.hasAttribute("data-dragging") ? 1000 + d : d;
+        flag(nodeEl, "data-dragging", draggingIds.has(id));
+        flag(nodeEl, "data-drop-refused", draggingIds.has(id) && refused);
+        nodeEl.style.zIndex = draggingIds.has(id) ? 1000 + d : d;
         flag(nodeEl, "data-selected", picked.nodes.has(id));
         flag(nodeEl, "data-dimmed", (focusing && !near.has(id)) || (hits && !hits.has(id)));
         flag(nodeEl, "data-match", !!hits?.has(id));
         flag(nodeEl, "data-neighbor", neighbours.has(id));
         flag(nodeEl, "data-active", id === activeId);
-        flag(nodeEl, "data-selectable", selectable);
-        flag(nodeEl, "data-draggable", draggable);
-        if (selectable) nodeEl.tabIndex = 0;
+        flag(nodeEl, "data-selectable", selectable && nodeSelectable(id));
+        flag(nodeEl, "data-draggable", draggable && nodeDraggable(id));
+        if (selectable && nodeSelectable(id)) nodeEl.tabIndex = 0;
         else nodeEl.removeAttribute("tabindex");
       }
       drawEdges(sel, focusing, hits);
@@ -929,7 +941,7 @@
       drawMinimap();
       if (cfg.bindViewport && !quiet) {
         clearTimeout(viewTimer);
-        viewTimer = setTimeout(() => api.set(cfg.bindViewport, { x: view.x, y: view.y, zoom: view.zoom }), 150);
+        viewTimer = setTimeout(() => { viewTimer = null; api.set(cfg.bindViewport, { x: view.x, y: view.y, zoom: view.zoom }); }, 150);
       }
     }
     function bounds(ids) {
@@ -1048,7 +1060,11 @@
       } else if (set.has(id)) set.delete(id);
       else set.add(id);
     };
-    const selectNode = (id, add, open) => choose(() => toggle(picked.nodes, id, add), open);
+    // A node with `selectable: false` (as React Flow has it) isn't picked: a click on it
+    // clears the selection, as one on the background does.
+    const nodeSelectable = (id) => byId.get(id)?.selectable !== false;
+    const nodeDraggable = (id) => byId.get(id)?.draggable !== false;
+    const selectNode = (id, add, open) => (nodeSelectable(id) ? choose(() => toggle(picked.nodes, id, add), open) : add || clearSelection());
     const selectEdge = (id, add) => choose(() => toggle(picked.edges, id, add));
     const clearSelection = () => choose(() => { picked.nodes.clear(); picked.edges.clear(); });
 
@@ -1482,7 +1498,7 @@
     // node whose parent moves with it.
     function grab(id) {
       if (!picked.nodes.has(id)) selectNode(id);
-      const ids = picked.nodes.has(id) ? [...picked.nodes] : [id];
+      const ids = (picked.nodes.has(id) ? [...picked.nodes] : [id]).filter(nodeDraggable);
       const set = new Set(ids);
       const under = (n) => { for (let p = byId.get(str(n.parentId)), i = 0; p && i < 64; p = byId.get(str(p.parentId)), i++) if (set.has(str(p.id))) return true; return false; };
       return ids.filter((x) => byId.has(x) && !under(byId.get(x))).map((x) => [x, { ...relative(byId.get(x)) }]);
@@ -1513,18 +1529,27 @@
         el.setAttribute("data-panning", "");
         setView({ x: g.view.x + dx, y: g.view.y + dy, zoom: view.zoom });
       } else if (g.kind === "node") {
-        if (!can("draggable")) return;
-        if (!g.moved) { g.group = grab(g.id); g.el.setAttribute("data-dragging", ""); }
-        start(e);
-        for (const [id, from] of g.group) dragged.set(id, inside(id, { x: from.x + dx / view.zoom, y: from.y + dy / view.zoom }));
-        place();
-        // The container it would drop into.
-        const into = g.group.length ? landing(g.group[0][0]) : null;
-        if (g.into !== into) {
-          if (g.into) nodeEls().get(g.into)?.removeAttribute("data-drop-target");
-          if (into) nodeEls().get(into)?.setAttribute("data-drop-target", "");
-          g.into = into;
+        // Dragging a node with `draggable: false` pans, as the background does.
+        if (!nodeDraggable(g.id) && !g.moved) {
+          if (on("pan", true)) Object.assign(g, { kind: "pan", view: { ...view } });
+          return;
         }
+        if (!can("draggable")) return;
+        if (!g.moved) {
+          g.group = grab(g.id);
+          // Where the press was, in flow coordinates: the drag follows the pointer from
+          // there, so the view panning under it (auto-pan) moves the nodes too.
+          g.from = toFlow({ clientX: g.x, clientY: g.y });
+          g.had = new Map(g.group.filter(([id]) => dragged.has(id)).map(([id]) => [id, dragged.get(id)]));
+          for (const [id] of g.group) draggingIds.add(id);
+        }
+        const first = !g.moved;
+        start(e);
+        g.last = { clientX: e.clientX, clientY: e.clientY };
+        dragTo(g);
+        if (first) beginDrag(g);
+        else dragFrame(g);
+        autoPan(g);
       } else if (g.kind === "resize") {
         start(e);
         const t = typeOf(byId.get(g.id));
@@ -1573,16 +1598,16 @@
       if (g.kind === "connect" || g.kind === "reconnect") stopConnecting();
       if (g.kind === "reconnect") edgeEls().get(g.id)?.svg?.removeAttribute("data-reconnecting");
       if (g.kind === "box") { box?.remove(); box = null; }
-      if (e.type === "pointercancel") return;
+      if (e.type === "pointercancel") {
+        if (g.kind === "node" && g.moved) endDrag(g, true);
+        return;
+      }
       if (g.kind === "pan" && !g.moved) {
         if (g.edge !== undefined && g.edge !== null) selectEdge(g.edge, g.shift);
         else if (!g.shift) clearSelection();
       } else if (g.kind === "node" && !g.moved) selectNode(g.id, g.shift);
-      else if (g.kind === "node") {
-        g.el.removeAttribute("data-dragging");
-        if (g.into) nodeEls().get(g.into)?.removeAttribute("data-drop-target");
-        moved(g.group.map(([id]) => id));
-      } else if (g.kind === "resize" && g.moved) {
+      else if (g.kind === "node") endDrag(g, false);
+      else if (g.kind === "resize" && g.moved) {
         const size = sized.get(g.id);
         if (size && writes("bindNodes", "resize nodes"))
           edit(() => api.set(cfg.bindNodes, rawNodes().map((n) => (isObj(n) && str(n.id) === g.id ? { ...n, width: size.w, height: size.h } : n))));
@@ -1623,24 +1648,8 @@
       const at = new Map(ids.filter((id) => dragged.has(id)).map((id) => [id, dragged.get(id)]));
       if (!at.size) return;
       if (cfg.bindNodes) {
-        const [ox, oy] = origin();
-        const parents = new Map();
-        for (const id of at.keys()) {
-          const into = landing(id), now = byId.has(str(byId.get(id)?.parentId)) ? str(byId.get(id).parentId) : null;
-          if (into !== now) parents.set(id, into);
-        }
-        const position = (id) => {
-          const g = geo.get(id) || { x: 0, y: 0, w: 0, h: 0 };
-          if (parents.has(id)) {
-            // The node stays where it is on screen: its corner, relative to the new parent.
-            const pg = parents.get(id) === null ? { x: 0, y: 0 } : geo.get(parents.get(id));
-            return { x: Math.round(g.x - pg.x + ox * g.w), y: Math.round(g.y - pg.y + oy * g.h) };
-          }
-          const p = at.get(id);
-          // Laid-out positions are corners; saved positions follow `nodeOrigin`.
-          const laid = laidOut.has(id);
-          return { x: Math.round(p.x + (laid ? ox * g.w : 0)), y: Math.round(p.y + (laid ? oy * g.h : 0)) };
-        };
+        const parents = newParents(at.keys());
+        const position = (id) => savedPosition(id, parents);
         let list = rawNodes().map((n) => {
           if (!isObj(n) || !at.has(str(n.id))) return n;
           const id = str(n.id), next = { ...n, position: position(id) };
@@ -1674,6 +1683,202 @@
       }
       for (const id of at.keys()) api.emit("nodemove", { id: outId(id) });
     }
+    // The nodes of `ids` whose container changes where they are now: id → the new
+    // parent's id, or null for none.
+    function newParents(ids) {
+      const parents = new Map();
+      for (const id of ids) {
+        const into = landing(id), now = byId.has(str(byId.get(id)?.parentId)) ? str(byId.get(id).parentId) : null;
+        if (into !== now) parents.set(id, into);
+      }
+      return parents;
+    }
+    // A dragged node's position as `bindNodes` gets it: relative to its parent (the new
+    // one, from `newParents`) and following `nodeOrigin`.
+    function savedPosition(id, parents) {
+      const [ox, oy] = origin();
+      const g = geo.get(id) || { x: 0, y: 0, w: 0, h: 0 };
+      if (parents.has(id)) {
+        // The node stays where it is on screen: its corner, relative to the new parent.
+        const pg = parents.get(id) === null ? { x: 0, y: 0 } : geo.get(parents.get(id)) || { x: 0, y: 0 };
+        return { x: Math.round(g.x - pg.x + ox * g.w), y: Math.round(g.y - pg.y + oy * g.h) };
+      }
+      const p = dragged.get(id) ?? relative(byId.get(id) || { id });
+      // Laid-out positions are corners; saved positions follow `nodeOrigin`.
+      const laid = laidOut.has(id);
+      return { x: Math.round(p.x + (laid ? ox * g.w : 0)), y: Math.round(p.y + (laid ? oy * g.h : 0)) };
+    }
+
+    // ------------------------------------------------ dragging: feedback
+    // The next frame, or 50ms on where frames don't come (a tab in the background, a
+    // headless browser): whichever is first. Gives back what cancels it.
+    const nextFrame = (fn) => {
+      let done = false;
+      const go = () => { if (!done) { done = true; cancelAnimationFrame(a); clearTimeout(t); fn(); } };
+      const a = requestAnimationFrame(go), t = setTimeout(go, 50);
+      return () => { done = true; cancelAnimationFrame(a); clearTimeout(t); };
+    };
+    // `snapGrid: [w, h]`: positions land on the grid while dragging, not only on drop.
+    const grid = () => {
+      const s = opt("snapGrid", null);
+      const v = Array.isArray(s) ? [num(s[0], 0), num(s[1] ?? s[0], 0)] : typeof s === "number" ? [s, s] : null;
+      return v && v[0] > 0 && v[1] > 0 ? v : null;
+    };
+    const snap = (p) => {
+      const s = grid();
+      return s ? { x: Math.round(p.x / s[0]) * s[0], y: Math.round(p.y / s[1]) * s[1] } : p;
+    };
+    // Moves the dragged nodes to follow the pointer (`g.last`), and marks the container
+    // they'd drop into and the drop target outside the flow under the pointer.
+    function dragTo(g) {
+      const p = toFlow(g.last), dx = p.x - g.from.x, dy = p.y - g.from.y;
+      for (const [id, from] of g.group) dragged.set(id, inside(id, snap({ x: from.x + dx, y: from.y + dy })));
+      place();
+      const into = g.group.length ? landing(g.group[0][0]) : null;
+      if (g.into !== into) {
+        if (g.into) nodeEls().get(g.into)?.removeAttribute("data-drop-target");
+        if (into) nodeEls().get(into)?.setAttribute("data-drop-target", "");
+        g.into = into;
+      }
+      overTarget(g);
+    }
+    // What the drag events and `bindDrag` say: the node (as given), every node moving,
+    // where it would be saved, the pointer in flow coordinates, the container it
+    // would join and the drop target outside the flow it's over.
+    function dragInfo(g) {
+      const ids = g.group.map(([id]) => id), id = ids.includes(g.id) ? g.id : ids[0] ?? g.id;
+      const parents = newParents([id]);
+      const into = parents.has(id) ? parents.get(id) : byId.has(str(byId.get(id)?.parentId)) ? str(byId.get(id).parentId) : null;
+      const p = toFlow(g.last);
+      return {
+        id: outId(id), ids: ids.map(outId), node: byId.get(id) ?? null,
+        position: savedPosition(id, parents),
+        pointer: { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 },
+        parent: into === null ? null : outId(into),
+        target: g.target ?? null,
+      };
+    }
+    // Tells the page, once per frame at most: `nodedrag` and `bindDrag`. `dropAllowed`
+    // is read after, so it can be worked out from them.
+    function report(g, name) {
+      const info = dragInfo(g);
+      if (cfg.bindDrag) api.set(cfg.bindDrag, info);
+      api.emit(name, info);
+      const was = refused;
+      refused = g.target == null && !dropOk();
+      if (refused !== was) place();
+      return info;
+    }
+    // `dropAllowed: false` refuses the drop; anything else (unset, null) lets it land.
+    const dropOk = () => props.dropAllowed !== false;
+    function beginDrag(g) {
+      refused = false;
+      el.setAttribute("data-node-dragging", "");
+      // Escape drops nothing: the nodes go back. Wherever focus is, as a drag needn't
+      // have moved it into the flow.
+      g.esc = (e) => {
+        if (e.key !== "Escape" || gesture !== g) return;
+        e.preventDefault();
+        e.stopPropagation();
+        endDrag(g, true);
+      };
+      document.addEventListener("keydown", g.esc, true);
+      report(g, "nodedragstart");
+    }
+    function dragFrame(g) {
+      if (g.frame) return;
+      g.frame = nextFrame(() => {
+        g.frame = null;
+        if (gesture === g) report(g, "nodedrag");
+      });
+    }
+    // Let go (or cancelled: Escape, the pointer lost): the nodes land, unless the drop
+    // is refused or on a target outside the flow; then they go back where they were,
+    // and no undo step is kept.
+    function endDrag(g, cancelled) {
+      g.frame?.();
+      g.pan?.();
+      clearTimeout(g.hold);
+      document.removeEventListener("keydown", g.esc, true);
+      g.frame = g.pan = null;
+      if (gesture === g) gesture = null;
+      // The last word on where it is, read as it's let go.
+      const info = cancelled ? dragInfo(g) : report(g, "nodedrag");
+      const ok = !cancelled && g.target == null && dropOk();
+      if (g.into) nodeEls().get(g.into)?.removeAttribute("data-drop-target");
+      if (g.over) g.over.removeAttribute("data-drag-over");
+      draggingIds.clear();
+      refused = false;
+      el.removeAttribute("data-node-dragging");
+      const ids = g.group.map(([id]) => id);
+      if (ok) moved(ids);
+      else {
+        for (const [id] of g.group) {
+          if (g.had.has(id)) dragged.set(id, g.had.get(id));
+          else dragged.delete(id);
+        }
+      }
+      // Drawn again either way: without `bindNodes` a drop writes nothing that would.
+      place();
+      if (!ok && !cancelled && g.target != null) api.emit("nodedropout", info);
+      if (cfg.bindDrag) api.set(cfg.bindDrag, null);
+      api.emit("nodedragend", { ...info, dropped: ok, cancelled: !!cancelled });
+    }
+
+    // Near the flow's edge, the view pans while a node is dragged, faster the nearer.
+    function autoPan(g) {
+      if (!on("autoPan", on("pan", true)) || g.pan) return;
+      const step = () => {
+        g.pan = null;
+        if (gesture !== g || !g.last) return;
+        const r = el.getBoundingClientRect(), edge = 40, most = 12;
+        const push = (v, lo, hi) => (v < lo + edge ? Math.min(edge, lo + edge - v) : v > hi - edge ? -Math.min(edge, v - (hi - edge)) : 0);
+        const { clientX: x, clientY: y } = g.last;
+        // Only while the pointer is over the flow: off it, it's over a drop target, maybe.
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+        const vx = (push(x, r.left, r.right) / edge) * most, vy = (push(y, r.top, r.bottom) / edge) * most;
+        if (!vx && !vy) return;
+        apply({ x: view.x + vx, y: view.y + vy, zoom: view.zoom });
+        dragTo(g);
+        dragFrame(g);
+        g.pan = nextFrame(step);
+      };
+      g.pan = nextFrame(step);
+    }
+
+    // ------------------------------------------ dragging: onto other elements
+    // An element with `data-flow-drop` (its value: what the page is told) is a target
+    // a node can be dropped on outside the flow; `data-flow-hold` (ms) on it fires
+    // `nodehold` when the pointer stays that long, while the drag goes on.
+    function overTarget(g) {
+      const { clientX: x, clientY: y } = g.last;
+      let over = null;
+      for (const t of document.elementsFromPoint(x, y)) {
+        const d = t.closest("[data-flow-drop]");
+        // Not a node's own, nor one round the whole flow.
+        if (d && !nodeLayer.contains(d) && !d.contains(el)) { over = d; break; }
+        // The flow covers whatever is behind it.
+        if (t === el) break;
+      }
+      if (over === g.over) return;
+      if (g.over) g.over.removeAttribute("data-drag-over");
+      clearTimeout(g.hold);
+      g.over = over;
+      g.target = over ? targetValue(over) : null;
+      if (!over) return;
+      over.setAttribute("data-drag-over", "");
+      const ms = Number(over.getAttribute("data-flow-hold"));
+      if (ms > 0) g.hold = setTimeout(() => {
+        if (gesture !== g || g.over !== over) return;
+        api.emit("nodehold", dragInfo(g));
+      }, ms);
+    }
+    // The target's value: JSON when it reads as JSON (a number, say), else the text.
+    const targetValue = (t) => {
+      const v = t.getAttribute("data-flow-drop");
+      try { const j = JSON.parse(v); return typeof j === "object" && j !== null ? v : j; } catch { return v; }
+    };
+
     // The innermost container under a node's centre, not counting the node itself
     // or anything inside it; null for none.
     function landing(id) {
@@ -1891,9 +2096,11 @@
         e.preventDefault();
         const [dx, dy] = arrows[e.key];
         const step = e.shiftKey ? 50 : 10;
-        if (id !== null && can("draggable") && byId.has(id)) {
+        if (id !== null && can("draggable") && byId.has(id) && nodeDraggable(id)) {
           const group = grab(id);
-          for (const [x, from] of group) dragged.set(x, inside(x, { x: from.x + dx * step, y: from.y + dy * step }));
+          // On a `snapGrid`, a cell at a time (five with Shift).
+          const s = grid(), [sx, sy] = s ? [s[0] * (e.shiftKey ? 5 : 1), s[1] * (e.shiftKey ? 5 : 1)] : [step, step];
+          for (const [x, from] of group) dragged.set(x, inside(x, snap({ x: from.x + dx * sx, y: from.y + dy * sy })));
           place();
           clearTimeout(el.__moveTimer);
           el.__moveTimer = setTimeout(() => moved(group.map(([x]) => x)), 300);
@@ -1936,7 +2143,8 @@
         if (cfg.bindViewport && isObj(state[cfg.bindViewport])) {
           const v = state[cfg.bindViewport];
           if (Math.abs(num(v.x, 0) - view.x) > 0.5 || Math.abs(num(v.y, 0) - view.y) > 0.5 || Math.abs(num(v.zoom, 1) - view.zoom) > 0.001)
-            if (!gesture && !anim) apply({ x: num(v.x, 0), y: num(v.y, 0), zoom: num(v.zoom, 1) }, true);
+            // Not while the view's own write is waiting: state is behind it till then.
+            if (!gesture && !anim && !viewTimer) apply({ x: num(v.x, 0), y: num(v.y, 0), zoom: num(v.zoom, 1) }, true);
         }
         const dir = direction();
         refresh(dir !== this.dir);

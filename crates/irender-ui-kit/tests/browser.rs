@@ -660,6 +660,66 @@ fn form_controls_follow_the_theme_toggle_in_chrome() {
     );
 }
 
+/// A toast's action button and a clickable toast fire their events and close it; a
+/// picture takes the icon's place; `position` puts the stack at the top, newest first.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn toast_actions_clicks_pictures_and_position_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "toast": null, "did": "" },
+        "root": { "type": "ui-toaster", "props": { "bind": "toast", "duration": 0, "position": "top-center" },
+            "on": {
+                "action": { "action": "set_state", "key": "did", "value": "{{ did + 'action:' + $event.value + ':' + $event.toast.title + ' ' }}" },
+                "open": { "action": "set_state", "key": "did", "value": "{{ did + 'open:' + $event.value + ' ' }}" } } } });
+    let driver = r#"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      const root = document.querySelector("[data-i-root]");
+      const region = document.querySelector("[role=status]");
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const live = () => [...region.querySelectorAll(":scope > div:not([data-leaving])")];
+      const add = async (toast) => { root.__irender.set("toast", toast); await wait(0); };
+      const r = region.getBoundingClientRect();
+      out.push("position " + region.dataset.position + " " + (r.top < 40) + " " + (Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2) + " " + getComputedStyle(region).flexDirection);
+      await add({ title: "Moved", description: "A · 12 · 3", action: { label: "Undo", value: "undo" }, icon: "/pic.png", variant: "success" });
+      await add({ title: "Unit", value: 42 });
+      await add({ title: "Bad", icon: "javascript:alert(1)", action: "Retry" });
+      const [moved, unit, bad] = live();
+      const img = moved.querySelector("[data-picture]");
+      out.push("picture " + !!img + " " + img?.getAttribute("src") + " " + moved.hasAttribute("data-has-picture") + " " + getComputedStyle(moved.querySelector("[data-icon=success]")).display + " " + !bad.querySelector("[data-picture]"));
+      out.push("buttons " + moved.querySelector("[data-action]")?.textContent + " " + bad.querySelector("[data-action]")?.textContent + " " + !unit.querySelector("[data-action]") + " " + unit.hasAttribute("data-clickable") + " " + !moved.hasAttribute("data-clickable"));
+      moved.querySelector("[data-action]").click();
+      unit.querySelector("[data-title]").click();
+      bad.querySelector("[data-action]").click();
+      await wait(300);
+      out.push("did " + root.__irender.state.did.trim() + " left " + live().length);
+      await add({ title: "Keys", value: "k" });
+      live()[0].focus();
+      live()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await wait(300);
+      out.push("keys " + root.__irender.state.did.trim().split(" ").at(-1) + " left " + live().length);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"#;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("toast-actions", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "position top-center true true column-reverse",
+            "picture true /pic.png true none true",
+            "buttons Undo Retry true true true",
+            "did action:undo:Moved open:42 action:Retry:Bad left 0",
+            "keys open:k left 0",
+        ],
+        "\n{result}"
+    );
+}
+
 /// Toasts stack, each hiding on its own timer: a newer toast no longer hides early,
 /// `max` drops the oldest, `duration: 0` stays until dismissed, and hovering pauses
 /// the timers.
@@ -12450,4 +12510,106 @@ fn data_sources_write_offline_and_settle_conflicts_in_chrome() {
     assert!(log.iter().all(|q| !q.contains("tmp-")), "{log:?}");
     assert_eq!(log.iter().filter(|q| q.starts_with("PATCH /cards/c1") && q.contains("ownerId")).collect::<Vec<_>>().len(), 1, "{log:?}");
     assert!(log.iter().any(|q| q.starts_with("PATCH /cards/c1") && q.contains("\"ownerId\":\"p10\"")), "{log:?}");
+}
+
+/// Server-sent events for `ui-stream`: `/refuse` answers 503 the first time, then the
+/// events; `/events?ch=…` sends named events (and one without a name) and closes.
+fn stream_server() -> u16 {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let mut refused = false;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let request = read_request(&mut stream);
+            let cors = "Access-Control-Allow-Origin: *";
+            if request.starts_with("GET /refuse") && !refused {
+                refused = true;
+                let _ = write!(stream, "HTTP/1.1 503 Service Unavailable\r\n{cors}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            }
+            let ch = request.split_whitespace().nth(1).and_then(|p| p.split("ch=").nth(1)).map(|c| c.split('&').next().unwrap_or("").to_string()).unwrap_or_default();
+            // A long retry, so a closed stream doesn't come back during the test.
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\n{cors}\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nretry: 60000\n\n");
+            let events = [
+                "event: tick\ndata: 1\n\n".to_string(),
+                "event: tick\ndata: 2\n\n".into(),
+                "event: unit\nid: e1\ndata: {\"id\":1,\"at\":\"A\"}\n\n".into(),
+                "event: unit\ndata: [{\"id\":2,\"at\":\"B\"},{\"id\":1,\"at\":\"C\"}]\n\n".into(),
+                "event: log\ndata: {\"lines\":[\"a\",\"b\",\"c\"]}\n\n".into(),
+                "event: gone\ndata: 2\n\n".into(),
+                "event: counts\ndata: {\"unread\":3}\n\n".into(),
+                "event: counts\ndata: {\"total\":9}\n\n".into(),
+                format!("data: {{\"ch\":\"{ch}\"}}\n\n"),
+            ];
+            for e in events {
+                let _ = stream.write_all(e.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+    port
+}
+
+/// `ui-stream` puts each named event into state by its rule, fires `message` and
+/// `status`, reconnects when its `params` change, and tries again after a refusal.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn stream_events_into_state_in_chrome() {
+    let port = stream_server();
+    let base = format!("http://127.0.0.1:{port}");
+    let doc = serde_json::json!({ "version": 1,
+        "state": { "ch": "one", "tick": null, "units": [{ "id": 3, "at": "Z" }], "lines": [], "counts": { "unread": 0 }, "status": null, "heard": 0, "last": null, "retried": null },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-stream", "props": { "url": format!("{base}/events"), "params": { "ch": "{{ ch }}" }, "bindStatus": "status",
+                "events": {
+                    "tick": "tick",
+                    "unit": { "into": "units", "mode": "upsert" },
+                    "log": { "into": "lines", "mode": "append", "path": "lines", "max": 2 },
+                    "gone": { "into": "units", "mode": "remove" },
+                    "counts": { "into": "counts", "mode": "merge" } } },
+              "on": { "message": [
+                  { "action": "set_state", "key": "heard", "value": "{{ heard + 1 }}" },
+                  { "action": "set_state", "key": "last", "value": "{{ $event.event + ':' + json($event.data) }}" } ] } },
+            { "type": "ui-stream", "props": { "url": format!("{base}/refuse"), "events": { "message": "retried" } } } ] } });
+    let driver = r#"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      for (let i = 0; i < 40 && S().heard < 9; i++) await wait(50);
+      out.push("tick " + JSON.stringify(S().tick));
+      out.push("units " + S().units.map((u) => u.id + u.at).join(","));
+      out.push("lines " + S().lines.join(","));
+      out.push("counts " + JSON.stringify(S().counts));
+      out.push("heard " + S().heard + " " + S().last);
+      root.__irender.set("ch", "two");
+      for (let i = 0; i < 40 && S().heard < 18; i++) await wait(50);
+      out.push("again " + S().heard + " " + S().last);
+      for (let i = 0; i < 60 && !S().retried; i++) await wait(50);
+      out.push("retried " + JSON.stringify(S().retried));
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"#;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("stream", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "tick 2",
+            "units 3Z,1C",
+            "lines b,c",
+            "counts {\"unread\":3,\"total\":9}",
+            "heard 9 message:{\"ch\":\"one\"}",
+            "again 18 message:{\"ch\":\"two\"}",
+            "retried {\"ch\":\"\"}",
+        ],
+        "\n{result}"
+    );
 }

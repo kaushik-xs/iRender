@@ -120,6 +120,7 @@ mod overlay;
 mod pickers;
 mod pivot;
 mod pwa;
+mod stream;
 mod scheduler;
 mod scroll_spy;
 mod share;
@@ -133,7 +134,7 @@ mod upload;
 mod widget;
 
 pub use chat::{render_message_ui, render_ui, ui_document};
-pub use pwa::service_worker;
+pub use pwa::{host_worker, page_libraries, service_worker};
 pub use theme::{apply_theme, theme};
 
 use indexmap::IndexMap;
@@ -184,6 +185,7 @@ pub fn register(registry: &mut Registry) {
         .register(pwa::OfflineIndicator)
         .register(pwa::OfflineQueue)
         .register(pwa::LocalStore)
+        .register(stream::Stream)
         .register(data_source::DataSource)
         .register(data_source::DataQuery)
         .register(data_source::DataConflicts)
@@ -982,6 +984,7 @@ fn declare_assets(registry: &mut Registry) {
     registry.script("ui-sidebar", sidebar::SCRIPT);
     registry.script("ui-sortable-list", sortable::SCRIPT);
     registry.script("ui-stat", stat::SCRIPT);
+    registry.script("ui-stream", stream::SCRIPT);
     registry.script("ui-timeline", status::TIMELINE_SCRIPT);
     registry.script("ui-tree", tree::SCRIPT);
     registry.script("ui-file-upload", upload::SCRIPT);
