@@ -797,8 +797,15 @@ window.addEventListener("load", async () => {
     set("section", "sec-4");
     set("n", 0);
     log("pushed", location.hash);
+    // Until the browser has gone back (its popstate or hashchange), not a set time: a slow
+    // one takes longer.
+    let went = false;
+    const gone = () => (went = true);
+    addEventListener("popstate", gone, { once: true });
+    addEventListener("hashchange", gone, { once: true });
     history.back();
-    await wait(300);
+    for (let i = 0; i < 300 && !went; i++) await wait(10);
+    await wait(50);
     log("back", S().section, S().n, S().last);
     location.hash = "#faq";
     await wait(100);
