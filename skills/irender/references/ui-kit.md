@@ -1117,9 +1117,28 @@ The block [`kanban-03`](https://github.com/kaushik-xs/iRender/blob/main/examples
     hint: Images, PDFs or spreadsheets, up to 10 MB each
 ```
 
-**State.** `bind` holds the files as `{ id, name, size, type, url, status, progress, error }`, so a form can send the list, and files already there (with a `url`) are shown too. `status` is `uploading`, `done`, `error`, or `local` for a file kept in the browser.
+**State.** `bind` holds the files as `{ id, name, size, type, url, status, progress, error }`, so a form can send the list, and files already there (with a `url`) are shown too. `status` is `uploading`, `done`, `error`, `local` for a file kept in the browser, or `held` for one waiting for `upload.send`.
 
 **Uploading.** With `url`, each file is sent as `multipart/form-data` (the file as `file`, with the `params` fields), three at a time, showing its progress. A JSON answer is merged into the file's entry: answer `{ id, url }` and the entry takes your id and the address to show it from. A failed upload shows the server's `error` (or `message`) with a retry button. Without `url`, files stay in the browser: they can be previewed, removed and zipped, and a host can read them with the `add` event.
+
+**Sending later.** `hold: true` checks and lists the files as they're added but keeps them in the browser (`status: held`) until a `call` of `upload.send` sends them all, so a form can make its record first and attach the files to it. `url` and `params` are read when it's called, and `params` are worked out for each file, with `file` (`{ id, name, size, type }`) in scope. The actions after the call wait until every file is in or has failed, and `sent` fires with `{ uploaded, queued, failed, files }` (`files`: the ones in, with the server's answers). Failed files stay, with their retry button, and the next `upload.send` sends them again. `args.target` is the element's id or its file input's (`id`); without it, the call reaches the page's only `ui-file-upload`.
+
+```yaml
+- type: ui-file-upload
+  attrs: { id: attachments }
+  props:
+    bind: files
+    hold: true
+    url: "/api/claims/{{ claim.id }}/attachments"
+    params: { attachmentName: "{{ file.name }}", fileType: "{{ file.type }}" }
+- type: button
+  props: { label: Save }
+  on:
+    click:
+      - { action: submit, url: /api/claims, into: claim }
+      - { action: call, name: upload.send, args: { target: attachments } }
+      - { action: set_state, key: saved, value: true }
+```
 
 **Straight to storage.** With `sign`, a file doesn't go through your server: `sign` is POSTed `{ name, size, type, ...params }` (as JSON, with `headers`) and answers where it goes, `{ url, method, headers, fields, id, key, fileUrl }`. Without `fields` the file is PUT to `url` with its type and those `headers` (an S3, GCS or Azure presigned PUT); with `fields`, it's a form POST of the fields and then the file (S3's presigned POST). The entry takes `id` and `key`, and `fileUrl` as its `url` (else the PUT's address without its query, where the signature was). The storage has to allow your site to send to it (CORS), and `headers` never go there.
 
@@ -1140,7 +1159,7 @@ The block [`kanban-03`](https://github.com/kaushik-xs/iRender/blob/main/examples
 
 **Download all** saves the files as one zip (`zipName`, default `attachments`), named so that two files of the same name both arrive. Files on a server are fetched, so they must be on the same site or allow it (CORS).
 
-**Events.** `add` (`{ files }`), `uploaded` and `error` (`{ file }`), `remove` (`{ file }`: delete it on your server here) and `download` (`{ count }`), all bubbling, for `on:` actions or a host.
+**Events.** `add` (`{ files }`), `uploaded` and `error` (`{ file }`), `sent` (`{ uploaded, queued, failed, files }`, after `upload.send`), `remove` (`{ file }`: delete it on your server here) and `download` (`{ count }`), all bubbling, for `on:` actions or a host.
 
 **Keyboard and screen readers.** The zone is a label around the file input, so Tab reaches it and Enter or Space opens the picker. Each file is a button that opens its preview, with its remove (and retry) buttons after it. Additions, uploads, failures and removals are announced; after a removal, focus goes to the next file.
 

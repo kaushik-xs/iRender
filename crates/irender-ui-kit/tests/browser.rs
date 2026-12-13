@@ -2954,6 +2954,13 @@ fn data_table_remote_rows_in_chrome() {
         log("desc", rows(sc).length, rows(sc)[0].textContent, st(sc), sc.querySelector("[data-dt-scroll]").scrollTop);
         root.__irender.set("fail", 1); await wait(300); await idle(sc);
         log("failed", rows(sc).length, sc.querySelector("[data-dt-retry]").hidden, sc.querySelector("[data-dt-empty]").textContent);
+        // The table's own Retry asks again (it fails again: `fail` is still set).
+        let busy = false;
+        const seen = new MutationObserver(() => (busy ||= sc.hasAttribute("data-loading")));
+        seen.observe(sc, { attributes: true, attributeFilter: ["data-loading"] });
+        sc.querySelector("[data-dt-retry]").click(); await wait(300); await idle(sc);
+        seen.disconnect();
+        log("retry", busy, sc.querySelector("[data-dt-retry]").hidden);
         root.__irender.set("fail", null); await wait(300); await idle(sc);
         log("recovered", rows(sc).length, st(sc));
 
@@ -2979,6 +2986,7 @@ fn data_table_remote_rows_in_chrome() {
             // Ascending, then descending: each starts over from the first batch, at the top.
             "desc 20 64 Showing 20 of 65 0",
             "failed 0 false Couldn't load rows.",
+            "retry true false",
             "recovered 20 Showing 20 of 65",
             "pages 30 Rows 1–30 of 65 Page 1 of 3",
             "last 5 60 Rows 61–65 of 65 true",
@@ -2988,6 +2996,8 @@ fn data_table_remote_rows_in_chrome() {
     let log = log.lock().unwrap();
     assert!(log.iter().any(|q| q == "offset=20&limit=20"), "{log:?}");
     assert!(log.iter().any(|q| q.contains("sort=-n")), "{log:?}");
+    // Failed once, and once more from Retry.
+    assert!(log.iter().filter(|q| q.contains("fail=1")).count() >= 2, "{log:?}");
 }
 
 /// Export from a table of rows from `url` asks the API for every row of the query (its
@@ -4601,6 +4611,91 @@ fn file_upload_direct_and_resumable_in_chrome() {
     assert_eq!(u2, ["PATCH /tus/u2 from 0 262144", "HEAD /tus/u2 at 262144", "PATCH /tus/u2 from 262144 45056"], "{log:?}");
     assert_eq!(log.iter().filter(|l| l.starts_with("POST /tus")).count(), 2, "{log:?}");
     assert!(has(&format!("POST /complete \"big.bin\" null null \"{files}/tus/u1\"")), "{log:?}");
+}
+
+/// `hold`: files added are kept (`held`) until a `call` of `upload.send` sends them all,
+/// with `params` worked out for each file then (`{{ file.name }}`) and `url` as it is then;
+/// the actions after the call wait for them, and `sent` says how many went in. A failed
+/// one stays, and the next `upload.send` sends it again.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn file_upload_held_in_chrome() {
+    let port = upload_server();
+    let at = |p: &str| format!("http://127.0.0.1:{port}{p}");
+    let doc = serde_json::json!({ "version": 1,
+        "state": { "files": [], "bad": [], "claim": null, "base": at(""), "path": "/nowhere" },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-file-upload", "attrs": { "id": "main" }, "props": { "bind": "files", "hold": true, "url": "{{ base }}{{ path }}",
+                "params": { "folder": "{{ claim }}/{{ file.name }}/{{ file.type }}" } } },
+            { "type": "ui-file-upload", "props": { "id": "bad-input", "bind": "bad", "hold": true, "url": at("/fail") } },
+            { "type": "button", "attrs": { "id": "go" }, "props": { "label": "Send" }, "on": { "click": [
+                { "action": "set_state", "key": "claim", "value": "c9" },
+                { "action": "set_state", "key": "path", "value": "/upload" },
+                { "action": "call", "name": "upload.send", "args": { "target": "main" } },
+                { "action": "call", "name": "after" } ] } },
+            { "type": "button", "attrs": { "id": "go-bad" }, "props": { "label": "Send bad" }, "on": { "click": { "action": "call", "name": "upload.send", "args": { "target": "bad-input" } } } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f) => { for (let i = 0; i < 3000 && !f(); i++) await wait(10); };
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
+      const U = (id) => document.getElementById(id);
+      const $ = (s, from) => from.querySelector(s);
+      const pick = (el, files) => {
+        const dt = new DataTransfer();
+        files.forEach(([name, text, type]) => dt.items.add(new File([text], name, { type: type ?? "" })));
+        const input = $("[data-up-input]", el);
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const sent = [];
+      document.addEventListener("sent", (e) => e.target.closest?.("[data-i-x=ui-file-upload]") && sent.push(JSON.stringify({ ...e.detail, files: e.detail.files.map((f) => f.folder) })));
+      let after = null;
+      document.addEventListener("irender:call", (e) => e.detail.name === "after" && (after = S().files.map((f) => f.status).join(",")));
+      try {
+        const M = U("main");
+        pick(M, [["a.txt", "a", "text/plain"], ["b.csv", "b", "text/csv"]]);
+        await wait(300);
+        log("held", S().files.map((f) => f.name + ":" + f.status).join(", "), [...M.querySelectorAll("[data-up-file]")].map((c) => c.getAttribute("data-status")).join(","));
+        U("go").click();
+        await until(() => after !== null);
+        log("after", after);
+        log("sent", sent.join(" "));
+        log("files", S().files.map((f) => f.id.replace(/^s\d+$/, "s*") + ":" + f.status + ":" + f.folder).join(", "));
+        // A failure stays, and is sent again by the next call.
+        const B = U("bad-input").closest("[data-i-x=ui-file-upload]");
+        pick(B, [["c.txt", "c"]]);
+        await wait(0);
+        U("go-bad").click();
+        await until(() => sent.length === 2);
+        log("bad", sent[1], S().bad[0].status, S().bad[0].error, !!$("[data-up-retry]", B));
+        U("go-bad").click();
+        await until(() => sent.length === 3);
+        log("again", sent[2]);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("upload-held", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "held a.txt:held, b.csv:held held,held",
+            // The action after the call ran once both were in.
+            "after done,done",
+            r#"sent {"uploaded":2,"queued":0,"failed":0,"files":["c9/a.txt/text/plain","c9/b.csv/text/csv"]}"#,
+            "files s*:done:c9/a.txt/text/plain, s*:done:c9/b.csv/text/csv",
+            r#"bad {"uploaded":0,"queued":0,"failed":1,"files":[]} error Disk full true"#,
+            r#"again {"uploaded":0,"queued":0,"failed":1,"files":[]}"#,
+        ],
+        "\n{result}"
+    );
 }
 
 /// File upload: checks against accept, size and count; uploads with the server's answer

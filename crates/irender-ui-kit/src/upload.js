@@ -1,7 +1,8 @@
 // irender-ui-kit: the `ui-file-upload` behaviour. The files live in state under `bind`:
 //   { id, name, size, type, url, status, progress, error }
-// status: "uploading", "done", "error", "local" (kept in the browser: no `url` prop), or
-// "queued" (sent later, by `ui-offline-queue`).
+// status: "uploading", "done", "error", "local" (kept in the browser: no `url` prop),
+// "held" (with `hold`: kept until a `call` of `upload.send`), or "queued" (sent later, by
+// `ui-offline-queue`).
 // The File objects themselves can't go in state, so they stay here, by id, for previews,
 // retries and the zip. Each file goes as one `multipart/form-data` POST to `url`; with
 // `sign`, straight to storage at an address the page's server signs; with `resumable`, in
@@ -18,12 +19,14 @@
   // Interface text in the document's words (its `labels`), by the English.
   const L = (text, vars) => window.__irender.label(text, vars);
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-  const resolve = (v) => {
-    if (Array.isArray(v)) return v.map(resolve);
+  // `file` is in scope for `params` worked out for each file: `{{ file.name }}`.
+  const resolve = (v, file) => {
+    if (Array.isArray(v)) return v.map((x) => resolve(x, file));
     if (!isObj(v)) return v;
-    if ("$irender" in v && Object.keys(v).length === 1) return window.__irender.evaluate(v.$irender, api.state);
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)]));
+    if ("$irender" in v && Object.keys(v).length === 1) return window.__irender.evaluate(v.$irender, file ? { ...api.state, file } : api.state);
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x, file)]));
   };
+  const about = (id, file) => ({ id, name: file.name, size: file.size, type: file.type || "" });
 
   // ---- the files
   const files = () => (Array.isArray(api.state[cfg.bind]) ? api.state[cfg.bind] : []);
@@ -87,7 +90,7 @@
       const id = newId();
       local.set(id, file);
       blobs.set(id, URL.createObjectURL(file));
-      return { id, name: file.name, size: file.size, type: file.type || "", status: url ? "uploading" : "local", progress: 0 };
+      return { id, name: file.name, size: file.size, type: file.type || "", status: !url ? "local" : cfg.hold ? "held" : "uploading", progress: 0 };
     });
     // One file in place of the other when only one is allowed.
     const kept = cfg.multiple ? files() : [];
@@ -95,13 +98,21 @@
     write([...kept, ...entries]);
     say(entries.length === 1 ? L("{name} added", { name: entries[0].name }) : L(["{n} file added", "{n} files added"], { n: entries.length }));
     api.emit("add", { files: entries });
-    if (url) entries.forEach((e) => send(e.id));
+    if (url && !cfg.hold) entries.forEach((e) => send(e.id));
   }
 
   // ---- uploading, three at a time
   const queue = [];
+  // id → resolve, for `upload.send`: with `{ id, event }` (`uploaded`, `queued` or `error`),
+  // the id the server gave it if it gave one.
+  const waiting = new Map();
+  const settle = (id, event = "error", now = id) => {
+    const r = waiting.get(id);
+    waiting.delete(id);
+    r?.({ id: now, event });
+  };
   function send(id) {
-    queue.push(id);
+    if (!queue.includes(id) && !sending.has(id)) queue.push(id);
     pump();
   }
   function pump() {
@@ -111,9 +122,9 @@
     const file = local.get(id), url = resolve(cfg.url);
     if (file && cfg.sign) return run(id, file, direct);
     if (file && cfg.resumable && url) return run(id, file, tus);
-    if (!file || !url) return;
+    if (!file || !url) return settle(id);
     const form = new FormData();
-    for (const [k, v] of Object.entries(resolve(cfg.params) ?? {})) if (v !== null && v !== undefined) form.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+    for (const [k, v] of Object.entries(resolve(cfg.params, about(id, file)) ?? {})) if (v !== null && v !== undefined) form.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
     form.append("file", file, file.name);
     const xhr = new XMLHttpRequest();
     sending.set(id, xhr);
@@ -135,10 +146,11 @@
         }
         patch(id, change);
         const f = files().find((x) => String(x.id) === now);
+        settle(id, event, now);
         api.emit(event, { file: f });
         if (event === "queued") return void (say(L("{name} will be sent when there's a connection", { name: f.name })), pump());
         say(event === "uploaded" ? L("{name} uploaded", { name: f.name }) : L("{name} failed: {error}", { name: f.name, error: f.error }));
-      }
+      } else settle(id);
       pump();
     };
     xhr.onload = () => {
@@ -183,14 +195,15 @@
       if (now !== id) for (const m of [local, blobs]) if (m.has(id)) m.set(now, m.get(id)), m.delete(id);
       patch(id, change);
       const f = files().find((x) => String(x.id) === now);
+      settle(id, event, now);
       api.emit(event, { file: f });
       say(event === "uploaded" ? L("{name} uploaded", { name: f.name }) : L("{name} failed: {error}", { name: f.name, error: f.error }));
-    }
+    } else settle(id);
     pump();
   }
   // `headers` go to the page's own server (`url`, `sign`, `complete`), never to storage.
   const headers = () => Object.fromEntries(Object.entries(resolve(cfg.headers) ?? {}).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
-  const fields = () => Object.fromEntries(Object.entries(resolve(cfg.params) ?? {}).filter(([, v]) => v != null));
+  const fields = (id, file) => Object.fromEntries(Object.entries(resolve(cfg.params, about(id, file)) ?? {}).filter(([, v]) => v != null));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // An http(s) address, or a path on this site: nothing a link couldn't be.
   const okUrl = (u) => {
@@ -248,18 +261,19 @@
     try {
       const change = await how(ctl, file, progress, id);
       // Registered with the page's server once it's in, its answer merged in too.
-      const done = cfg.complete ? { ...change, ...(await json(ctl, resolve(cfg.complete), { ...fields(), ...change, name: file.name, size: file.size, type: file.type || "" })) } : change;
+      const done = cfg.complete ? { ...change, ...(await json(ctl, resolve(cfg.complete), { ...fields(id, file), ...change, name: file.name, size: file.size, type: file.type || "" })) } : change;
       if (!ctl.stopped) finish(id, { ...done, status: "done", progress: 100, error: null }, "uploaded");
     } catch (e) {
       if (!ctl.stopped) finish(id, { status: "error", error: e.message || L("Upload failed") }, "error");
+      else settle(id);
     }
   }
 
   // ---- `sign`: the page's server answers where the file goes, `{ url, method, headers,
   // fields, id, fileUrl }`: a PUT of the file (default), or with `fields` a form POST
   // (S3's presigned POST), and the file is sent there, not through the page's server.
-  async function direct(ctl, file, progress) {
-    const t = await json(ctl, resolve(cfg.sign), { ...fields(), name: file.name, size: file.size, type: file.type || "" });
+  async function direct(ctl, file, progress, id) {
+    const t = await json(ctl, resolve(cfg.sign), { ...fields(id, file), name: file.name, size: file.size, type: file.type || "" });
     if (typeof t.url !== "string" || !okUrl(t.url)) throw new Error(L("The upload wasn't signed"));
     let body = file, head = { "content-type": file.type || "application/octet-stream" };
     if (isObj(t.fields)) {
@@ -296,7 +310,7 @@
     let loc = recall(k), offset = null;
     if (loc) offset = await offsetOf(loc).catch(() => null);
     if (offset === null) {
-      const meta = Object.entries({ ...fields(), filename: file.name, filetype: file.type || "application/octet-stream" }).map(([n, v]) => `${n} ${b64(typeof v === "object" ? JSON.stringify(v) : String(v))}`).join(",");
+      const meta = Object.entries({ ...fields(id, file), filename: file.name, filetype: file.type || "application/octet-stream" }).map(([n, v]) => `${n} ${b64(typeof v === "object" ? JSON.stringify(v) : String(v))}`).join(",");
       const xhr = await request(ctl, "POST", url, { head: { ...own, "upload-length": String(file.size), "upload-metadata": meta } });
       const at = xhr.getResponseHeader("location");
       if (xhr.status !== 201 || !at) throw new Error(xhr.status === 201 ? L("The server didn't say where the upload is") : reason(xhr));
@@ -339,6 +353,7 @@
     sending.delete(id);
     const q = queue.indexOf(id);
     if (q >= 0) queue.splice(q, 1);
+    settle(id);
     local.delete(id);
     if (blobs.has(id)) URL.revokeObjectURL(blobs.get(id));
     blobs.delete(id);
@@ -387,6 +402,7 @@
       const p = make("progress", { max: 100, value: f.progress ?? 0, "aria-label": L("Uploading {name}", { name: f.name }) });
       meta.append(make("span", { "data-up-size": "" }, L("Uploading… {progress}%", { progress: String(f.progress ?? 0) })), p);
     } else if (f.status === "queued") meta.append(make("span", {}, L("Sent when there's a connection")));
+    else if (f.status === "held") meta.append(make("span", { "data-up-size": "" }, L("{size}, not sent yet", { size: size(f.size) })));
     else if (f.status === "error") meta.append(make("span", { "data-up-error": "" }, f.error || L("Upload failed")));
     else meta.append(make("span", { "data-up-size": "" }, size(f.size)));
     open.append(thumb, meta);
@@ -575,6 +591,38 @@
     const f = files()[current];
     if (f) list.querySelector(`[data-up-file="${CSS.escape(String(f.id))}"] [data-up-open]`)?.focus();
   });
+
+  // ---- `upload.send`: every held file (and any that failed) goes now, with `url` and
+  // `params` as they are now. The actions after the call wait for them all, and `sent`
+  // fires with how many went in and how many didn't; the failed ones stay, to send again.
+  async function sendAll() {
+    const ids = files().map((f) => String(f.id)).filter((id) => local.has(id) && ["held", "error"].includes(files().find((f) => String(f.id) === id)?.status));
+    const outcomes = await Promise.all(ids.map((id) => new Promise((r) => {
+      settle(id);
+      waiting.set(id, r);
+      send(id);
+    })));
+    const by = (event) => new Set(outcomes.filter((o) => o.event === event).map((o) => String(o.id)));
+    const ok = by("uploaded"), later = by("queued");
+    const sent = files().filter((f) => ok.has(String(f.id)));
+    const detail = { uploaded: ok.size, queued: later.size, failed: ids.length - ok.size - later.size, files: sent };
+    api.emit("sent", detail);
+    return detail;
+  }
+  (window.__irenderKitCalls ||= new Set()).add("upload");
+  const mine = (d) => {
+    const t = d.args?.target;
+    if (t != null && t !== "") return String(t) === el.id || String(t) === cfg.input;
+    return document.querySelectorAll('[data-i-x="ui-file-upload"]').length === 1;
+  };
+  const onCall = (e) => {
+    const d = e.detail;
+    if (!el.isConnected) return document.removeEventListener("irender:kit-call", onCall);
+    if (d?.name !== "upload.send" || !mine(d)) return;
+    const p = sendAll();
+    d.wait?.(p);
+  };
+  document.addEventListener("irender:kit-call", onCall);
 
   let drawn = null;
   draw();

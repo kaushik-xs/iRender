@@ -6,7 +6,7 @@
 
 use crate::overlay::{DIALOG_X, SHEETS};
 use crate::{ACCENT, MUTED, PRIMARY, TEXT, forms, id_with, instance_id, lit};
-use irender_core::{ComponentInfo, Node, PropDef, PropKind, StyleBlock, expr};
+use irender_core::{ComponentInfo, Node, PropDef, PropKind, StyleBlock, Val, expr};
 use irender_html::{Component, Element, RenderCx, RenderError};
 use serde_json::{Value as Json, json};
 use std::sync::LazyLock;
@@ -20,7 +20,16 @@ pub struct FileUpload;
 const PROPS: &[PropDef] = &[
     PropDef::new("bind", PropKind::StateKey, "State key for the files: `[{ id, name, size, type, url, status, progress, error }]`. Files already there (with a `url`) are shown too").required(),
     PropDef::new("url", PropKind::Any, "Where to upload: each file is POSTed as `multipart/form-data` (field `file`), and a JSON answer is merged into its entry, e.g. `{ id, url }`. Without it, files stay in the browser"),
-    PropDef::new("params", PropKind::Any, "More form fields sent with each file, e.g. `{ folder: \"{{ claim.id }}\" }`"),
+    PropDef::new(
+        "params",
+        PropKind::Any,
+        "More form fields sent with each file, e.g. `{ folder: \"{{ claim.id }}\" }`; worked out for each file as it's sent, so they may read it: `{ fileName: \"{{ file.name }}\", fileType: \"{{ file.type }}\" }` (`file` is `{ id, name, size, type }`)",
+    ),
+    PropDef::new(
+        "hold",
+        PropKind::Bool,
+        "Keep the files added in the browser (`status: \"held\"`) until a `call` of `upload.send` (`args: { target: <id> }`, the element's or its file input's id) sends them all; `url` and `params` are read then. Actions after the call wait for them, and `sent` fires with `{ uploaded, queued, failed, files }` (failed ones stay, to send again)",
+    ),
     PropDef::new(
         "sign",
         PropKind::Any,
@@ -51,6 +60,21 @@ const PROPS: &[PropDef] = &[
 
 fn pairs(p: &[(&str, &str)]) -> StyleBlock {
     StyleBlock::from_pairs(p)
+}
+
+/// `params`, with templates that read `file` left for the browser to work out for each file
+/// (`file` is a name only it knows), and the others as [`dynamic`](crate::data_table::dynamic).
+fn per_file(cx: &mut RenderCx<'_>, node: &Node, v: &Val) -> Result<Json, RenderError> {
+    match v {
+        Val::Tpl(t) if t.references(&|r| r == "file") => Ok(json!({ "$irender": cx.client_val_js(v, &["file"]) })),
+        Val::Lit(Json::String(s)) if irender_core::Template::is_template(s) => {
+            let t = irender_core::Template::parse(s).map_err(|e| RenderError::new(node, format!("`params`: {e}")))?;
+            per_file(cx, node, &Val::Tpl(t))
+        }
+        Val::Lit(Json::Array(items)) => Ok(Json::Array(items.iter().map(|i| per_file(cx, node, &Val::Lit(i.clone()))).collect::<Result<_, _>>()?)),
+        Val::Lit(Json::Object(o)) => Ok(Json::Object(o.iter().map(|(k, x)| Ok((k.clone(), per_file(cx, node, &Val::Lit(x.clone()))?))).collect::<Result<_, RenderError>>()?)),
+        other => crate::data_table::dynamic(cx, node, "params", other),
+    }
 }
 
 /// Bytes from `10 MB`, `500 KB`, `1.5 GB` or a plain number.
@@ -270,7 +294,7 @@ impl Component for FileUpload {
         crate::sheets(cx);
         cx.global_js("ui-file-upload", SCRIPT);
         let params = match node.prop("params") {
-            Some(p) => crate::data_table::dynamic(cx, node, "params", p)?,
+            Some(p) => per_file(cx, node, p)?,
             None => Json::Null,
         };
         let url = match node.prop("url") {
@@ -297,9 +321,13 @@ impl Component for FileUpload {
         if !complete.is_null() && sign.is_null() && resumable.is_null() {
             return Err(RenderError::new(node, "`complete` goes with `sign` or `resumable`; a plain `url` upload's answer is merged in already"));
         }
+        if flag(cx, "hold", false) && url.is_null() && sign.is_null() {
+            return Err(RenderError::new(node, "`hold` keeps files until they're sent: it needs `url` or `sign`"));
+        }
         let mut config = json!({
             "bind": key, "url": url, "params": params, "accept": accept, "multiple": multiple,
             "maxFiles": max_files, "maxSize": max_size, "view": view, "removable": removable, "readOnly": read_only,
+            "hold": flag(cx, "hold", false), "input": cx.eval(&id),
             "zipName": cx.prop_string(node, "zipName").unwrap_or_else(|| cx.label("attachments")),
         });
         for (k, v) in [("sign", sign), ("complete", complete), ("headers", headers), ("resumable", resumable)] {

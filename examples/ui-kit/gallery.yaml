@@ -218,6 +218,8 @@ state:
   rate: 1250.5
   large: []
   signed: []
+  later: []
+  laterNote: ""
   attachments:
     - { id: r1, name: taxi-receipt.svg, size: 1169, type: image/svg+xml, url: blocks/files/taxi-receipt.svg, status: done }
     - { id: r2, name: hotel-invoice.pdf, size: 781, type: application/pdf, url: blocks/files/hotel-invoice.pdf, status: done }
@@ -1495,6 +1497,21 @@ root:
                   props: { variant: muted, text: "api/upload-sign answers an address signed for one PUT, as S3 or GCS would, and the file goes there, not through the page's server." }
                 - type: ui-file-upload
                   props: { bind: signed, sign: api/upload-sign, accept: "image/*,.pdf,.txt", maxSize: 10 MB, view: list, zipName: signed }
+                - { type: ui-heading, props: { level: 4, text: "Sent later" }, style: { margin-top: 8 } }
+                - type: ui-text
+                  props: { variant: muted, text: "With hold, files wait in the browser until Send files calls upload.send; each goes with its own name and type as fields, and the actions after the call wait for them all." }
+                - type: ui-file-upload
+                  attrs: { id: later-files }
+                  props: { bind: later, hold: true, url: api/upload, params: { attachmentName: "{{ file.name }}", fileType: "{{ file.type }}" }, view: list, zipName: later }
+                  on:
+                    sent: { action: set_state, key: laterNote, value: "{{ $event.uploaded }} sent, {{ $event.failed }} failed" }
+                - type: stack
+                  props: { direction: row, gap: 12, align: center }
+                  children:
+                    - type: button
+                      props: { label: Send files }
+                      on: { click: { action: call, name: upload.send, args: { target: later-files } } }
+                    - { type: ui-text, props: { variant: muted, text: "{{ laterNote }}" } }
                 - { type: if, props: { when: "{{ api.file_upload.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.file_upload }}", as: c }

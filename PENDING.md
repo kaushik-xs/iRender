@@ -2,7 +2,7 @@
 
 Work we deferred on purpose, and known limitations. Keep it current: tick or remove an item when it lands, and add new ones as they come up. Newest decisions go at the top of each section.
 
-_Last updated: 2026-12-12._
+_Last updated: 2026-12-13._
 
 ## Suggested next
 
@@ -12,6 +12,7 @@ _Last updated: 2026-12-12._
 
 ## Gaps you'd hit in real use
 
+- [ ] **`ui-file-upload` sent later, and the table's Retry** (issue #4, 2026-12-13; released in 0.18.0; gallery's Sent later): `hold: true` keeps files (`status: held`) until a `call` of `upload.send` (`args.target`: the element's or its input's id) sends them, reading `url` and `params` then; the actions after the call wait, and `sent` fires `{ uploaded, queued, failed, files }`; failed ones stay for the next call. `params` are worked out for each file with `file` (`{ id, name, size, type }`) in scope, for plain, `sign`, `resumable` and `complete` uploads. `ui-data-table`'s own Retry (rows that failed to load) asks again; the joined cells' retry had been taking its clicks. Not done: no `upload.clear` or per-file `upload.send` (by id), and a held file is lost with a reload (the File can't be kept in state).
 - [ ] **Yard placement map and runtime gaps** (issue #3, 2026-12-11; released in 0.17.0; block yard-01, which a browser test drives end to end):
   - `ui-flow` while dragging: `nodedragstart` / `nodedrag` (once a frame at most, and once more as it's let go) / `nodedragend` and `bindDrag` (`{ id, ids, node, position, pointer, parent, target }`), `snapGrid` (the arrow keys move a cell at a time), `dropAllowed` (false sends the nodes back with no undo step, and marks them `data-drop-refused` meanwhile), Escape to take a drag back, `data-dragging` on every node moving and `data-node-dragging` on the flow, and auto-pan within 40px of the edge (`autoPan`, default `pan`). Per node, React Flow's `draggable: false` (dragging it pans) and `selectable: false`.
   - Drop targets outside the flow: any element with `data-flow-drop` gets `data-drag-over`, `bindDrag.target` and `nodedropout`; `data-flow-hold` (ms) fires `nodehold` while the drag goes on, and the drag carries on when the page swaps `nodes` under it (same id). Found with `elementsFromPoint`, so a target under something else (an overlay) isn't. Not done: the drop target is only told, never given a `ui-flow`'s own node (the page moves it, as yard-01 does with `watch`).

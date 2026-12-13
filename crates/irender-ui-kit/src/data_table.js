@@ -1995,7 +1995,9 @@
       // Its header row was redrawn: focus its new button.
       return groupRows.get(k)?.querySelector("[data-dt-fold]")?.focus();
     }
-    if (t.matches("[data-dt-retry]")) {
+    // A joined cell's retry names its column; the table's own (rows that failed to load)
+    // names none and is handled below.
+    if (t.matches("[data-dt-retry]") && t.getAttribute("data-dt-retry")) {
       const e = cfg.expand?.[t.getAttribute("data-dt-retry")];
       return e && D?.retry(e.source, null);
     }

@@ -2359,6 +2359,7 @@ root: …
 "Uploading {name}": "Uploading {name}"
 "Uploading… {progress}%": "Uploading… {progress}%"
 "Sent when there's a connection": "Sent when there's a connection"
+"{size}, not sent yet": "{size}, not sent yet"
 "Try {name} again": "Try {name} again"
 "Try again": "Try again"
 "Remove {name}": "Remove {name}"
