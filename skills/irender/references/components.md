@@ -503,6 +503,142 @@ ui-app-screen: A screen of a `ui-app-shell`.
   children: yes
 ui-app-actions: What's at the end of a `ui-app-shell`'s bar: buttons, badges, an offline indicator.
   children: yes
+ui-image: A picture with art direction: a shape it's cropped to and a point to keep in view, a gradient over it, content on it (children), a caption, parallax; a placeholder, and a prompt for the host, until it has one.
+  src          any  The picture's address; without one, a placeholder in the theme's colour shows `alt` (or `prompt`) until there is
+  alt          any  What the picture shows, for screen readers; empty (`""`) for a decorative one
+  ratio        any  Its shape, width over height: `16/9`, `4/3`, `1`, `3/4`, `21/9` or any `w/h`; it's cropped to fit
+  focus        any  What to keep in view when it's cropped: `center` (default), `top`, `bottom`, `left`, `right`, or a point as `x% y%`, e.g. `50% 30%` for a face
+  fit          one of: cover, contain  Fill the shape, cropping (`cover`, default), or show it all (`contain`)
+  overlay      one of: none, bottom, top, start, full  A dark gradient over it from that edge (or an even shade, `full`), so text on it reads; default `bottom` with children, else `none`
+  scrim        number  How dark the overlay is at its darkest, 0 to 1 (default 0.6)
+  align        one of: start, center, end  Where children sit on it, top to bottom (default `end`)
+  caption      any  A line under it
+  radius       any  Its corners (default the theme's card radius); 0 for square
+  parallax     number  Move it within its frame as the page scrolls, -1 to 1, e.g. 0.2 (needs `ratio` or a height)
+  priority     bool  Load it at once, first: for the picture at the top of the page (default false: loaded as it nears the view)
+  prompt       any  What picture is wanted, for the host to fill in later (a generated or stock one): written to `data-image-prompt`, and shown in the placeholder while there's no `src`
+  parts: frame, img, content, caption
+  children: yes
+ui-hero: A page's opening: an eyebrow, a big title in the heading font, a line under it and actions (children), alone, beside a picture or over one.
+  title        any (required)  The big line
+  eyebrow      any  A short line over it, small and in capitals: a category, a launch, a date
+  description  any  A sentence or two under it
+  image        any  A picture's address: beside the words (`layout: split`) or behind them (`layout: background`)
+  imageAlt     any  What the picture shows, for screen readers
+  focus        any  With `layout: background`, what to keep in view as it's cropped, as `x% y%` (default `50% 50%`)
+  layout       one of: stack, split, background  Words alone (`stack`, default without `image`), beside the picture (`split`, default with one) or over it (`background`)
+  align        one of: start, center  The words' alignment (default `center` for `stack`, else `start`)
+  size         one of: md, lg, xl  How tall it is and how big the title is (default `lg`)
+  level        number  The title's heading level (default 1)
+  parts: copy, eyebrow, title, description, actions, media
+  children: yes
+ui-feature-grid: A grid of `ui-feature`s (or anything) that wraps to fit: plain, in cards, or with lines between.
+  columns      number  Across on a wide screen, 1 to 6 (default: as many as fit at 240px each)
+  variant      one of: plain, cards, divided  Plain (default), each in a card, or lines between
+  min          any  The narrowest a feature gets before the grid wraps (default 240)
+  children: yes
+ui-feature: One thing something does or has: an icon, a title and a line or two; children follow (a link, a picture).
+  title        any (required)  What it is
+  description  any  A sentence or two on it
+  icon         any  An icon name (with the icon kit) or a character, in a tinted square
+  iconStyle    one of: tinted, plain  The icon in a tinted square (default) or alone
+  href         any  The whole feature is a link
+  level        number  The title's heading level (default 3)
+  parts: icon, title, description
+  children: yes
+ui-bento: A grid of tiles of different sizes (`ui-bento-item` with `colSpan` and `rowSpan`), packed with no gaps; one column on a phone.
+  columns      number  Columns on a wide screen, 2 to 6 (default 3); one on a phone
+  rowHeight    any  The shortest a row is (default 200)
+  children: yes
+ui-bento-item: A tile in a `ui-bento`: its size in columns and rows, words, a picture behind them or a tone; children go above the words (a chart, a stat, a picture).
+  colSpan      number  Columns it takes (default 1)
+  rowSpan      number  Rows it takes (default 1)
+  eyebrow      any  A small line over the title
+  title        any  Its title
+  description  any  A line or two under it
+  image        any  A picture's address, filling the tile behind its words
+  imageAlt     any  What the picture shows (default: decorative)
+  tone         one of: default, muted, primary, dark  Its background (default the card's)
+  href         any  The whole tile is a link
+  parts: body, title, description
+  children: yes
+ui-testimonial: A quote from a customer or reviewer, with who said it, their picture or initials, and stars; in a card, plain, or large on its own.
+  quote        any (required)  What they said
+  author       any (required)  Who said it
+  role         any  Their role, company or place
+  avatar       any  A picture of them; their initials otherwise
+  rating       number  Stars out of 5
+  variant      one of: card, plain, large  In a card (default), plain, or large in the heading font, for one quote on its own
+  parts: quote, author
+  children: no
+ui-logo-cloud: A row of customers', partners' or press logos, grey until hovered, wrapping or scrolling by in a loop.
+  title        any  A line over them, e.g. `Trusted by teams at`
+  items        any (required)  The logos, as `{ name, src, href }`: a picture of each (`src`) or its name in text; read when the page is rendered
+  grayscale    bool  Grey until hovered (default true)
+  height       any  Each logo's height (default 28)
+  marquee      bool  Scroll by in a loop instead of wrapping (default false), as `ui-marquee`
+  parts: title
+  children: no
+ui-site-header: A site's header: its brand, its pages and actions (children: buttons), sticky and translucent once the page scrolls, optionally clear over a hero; on a phone the links and actions open from a menu button.
+  brand        any  The site's name
+  logo         any  A picture of its logo, before the name (or in its place, with `brand` as its alt text)
+  logoOnly     bool  Show the logo without the name (default false)
+  href         any  Where the brand links (default `/`)
+  links        any  The site's pages, as `{ label, href, current }`; read when the page is rendered
+  align        one of: start, center  The links after the brand (default) or in the middle
+  sticky       bool  Stays at the top as the page scrolls (default true), turning translucent with a line under it once it has
+  transparent  bool  Over the top of what follows (a hero with a picture), clear with light text until the page scrolls (default false)
+  label        any  Names its navigation for screen readers (default `Main`)
+  parts: brand, links, actions, menu
+  children: yes
+ui-site-footer: A site's footer: its name and a line on it, columns of links, and the small print, with children beside it (social links, a language picker, a theme toggle).
+  brand        any  The site's name
+  description  any  A line on what it is
+  columns      any  Columns of links, as `{ title, links: [{ label, href }] }`; read when the page is rendered
+  note         any  The small print at the foot, e.g. `© 2026 Northwind`
+  tone         one of: default, muted  Its background: the page's (default), or a step off it
+  parts: brand, columns, bottom
+  children: yes
+ui-pattern: A picture drawn from settings, for backgrounds and covers: a dither of a gradient or a picture, halftone dots, a drifting mesh of colour, or grain; children sit on it. Still for readers who prefer less motion.
+  kind         one of: dither, dots, mesh, grain  What it draws: `dither` (default: a gradient, or `src`, in pixels of `colors`), `dots` (halftone dots), `mesh` (soft blobs of colour drifting) or `grain` (noise over `colors[0]`)
+  colors       any  The colours, darkest first: theme tokens (`$color.primary`, `$color.surface`) or CSS colours (`#1e1b4b`, `rgb(…)`). Default: the text colour and the page's background for `dither` and `dots`, the primary and its neighbours for `mesh`
+  src          any  With `dither` or `dots`: a picture to draw in them instead of a gradient (from the same site, or one that allows it)
+  angle        number  The gradient's direction in degrees (default 160: light at the top, dark at the foot)
+  cell         number  The size of a pixel or dot, in px (default 4 for `dither`, 10 for `dots`)
+  animate      bool  Move: a dither's light drifts, the mesh's blobs wander, grain flickers (default true for `mesh`, false otherwise)
+  speed        number  How fast it moves, 0.1 to 4 (default 1)
+  height       any  Its height when its content doesn't set one (default 160)
+  label        any  What it shows, for screen readers; without one it's decorative
+  parts: content
+  children: yes
+ui-reveal: Its children fade or slide in as they scroll into view, one after another with `stagger`; shown at once without scripts, in print, and for readers who prefer less motion.
+  effect       one of: up, down, left, right, fade, scale, blur  How the children come in: rising `up` (default), from above, from the end or the start of the line, fading, growing, or out of a blur
+  stagger      number  Milliseconds between one child and the next (default 0: all at once), e.g. 80 for a grid of cards
+  delay        number  Milliseconds before the first one (default 0)
+  duration     number  Milliseconds each takes (default 700)
+  distance     number  How far they travel, in px (default 24)
+  offset       number  How far into the view, as a percentage of its height from the bottom, before they come in (default 12)
+  once         bool  Stay shown after scrolling past (default true); false hides them again once out of view, to come in again
+  children: yes
+ui-parallax: Its content moves a little slower or faster than the page as it scrolls, for depth behind a hero or between sections; still for readers who prefer less motion.
+  speed        number  How much it moves against the page as it scrolls, from -1 to 1 (default 0.15): above 0 it lags behind, like something far away, and below 0 it runs ahead
+  clip         bool  Keep it inside its own box (default false): for a picture that moves within its frame. Give the box a height; its content is made taller by as much as it moves, and a picture in it fills it
+  parts: layer
+  children: yes
+ui-tilt: It leans towards the pointer in 3D while the pointer is over it, with an optional glare; for a product shot or a feature card. Not on touch, nor for readers who prefer less motion.
+  max          number  The most it leans, in degrees (default 6)
+  scale        number  How much it grows while the pointer is on it (default 1.02)
+  glare        bool  A soft light that follows the pointer across it (default false)
+  children: yes
+ui-marquee: Its children scroll by in a row, round and round: logos, quotes, tags. It stops under the pointer, and is a row that scrolls by hand for readers who prefer less motion.
+  speed        number  How fast it moves, in px a second (default 40)
+  direction    one of: left, right  Which way it moves (default `left`)
+  gap          any  Space between items (default 48)
+  pauseOnHover bool  Stop while the pointer or focus is on it (default true)
+  fade         bool  Fade out at both ends (default true)
+  label        any  What it shows, for screen readers, e.g. `Our customers`
+  parts: track
+  children: yes
 ui-badge: A small status label.
   text         any (required)  Badge text
   icon         any  An icon name (with the icon kit) or a character, before the text
@@ -1427,6 +1563,7 @@ ui-stat: A figure: its label, value, change from before, a small trend line and 
   variant      one of: card, plain  Default `card`
   loading      any  Placeholders in place of the figures
   locale       string  How numbers are written (default: the document's `lang`, else the browser's)
+  countUp      any  Count up from 0 to a number the first time it scrolls into view: `true`, or how long it takes in ms (default 1200). Not for readers who prefer less motion
   parts: label, value
   children: yes
 ui-description-list: Labels and their values, as at the top of a record's page. Children are `ui-description-item`s.

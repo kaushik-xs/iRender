@@ -24,13 +24,13 @@ root:
         # the previews below follow live.
         - { type: ui-heading, props: { level: 1, text: Blocks } }
         - type: ui-text
-          props: { variant: lead, text: "Whole pages to start from: a dashboard, a report builder, an incident room, a sales pipeline, data tables, a tree, a kanban board, a calendar, an AI chat, a docs page, sidebars, login and sign-up, settings, pricing, a Markdown editor, a theme customizer, forms and imports, a pivot table, a scheduler, a floor plan, and error pages and empty states. Each is one document using the UI kit, chart kit, Markdown kit and icon kit; open it, or read its source." }
+          props: { variant: lead, text: "Whole pages to start from: a dashboard, a report builder, an incident room, a sales pipeline, data tables, a tree, a kanban board, a calendar, an AI chat, a docs page, sidebars, login and sign-up, settings, pricing, a Markdown editor, a theme customizer, landing pages, forms and imports, a pivot table, a scheduler, a floor plan, and error pages and empty states. Each is one document using the UI kit, chart kit, Markdown kit and icon kit; open it, or read its source." }
         - type: ui-toggle-group
           props:
             bind: filter
             variant: outline
             size: sm
-            options: [{ value: all, label: All }, { value: dashboard, label: Dashboard }, { value: table, label: Data table }, { value: map, label: Map }, { value: twin, label: Digital twin }, { value: sidebar, label: Sidebar }, { value: login, label: Login }, { value: signup, label: Sign up }, { value: forms, label: Forms }, { value: settings, label: Settings }, { value: errors, label: Errors and empty states }, { value: app, label: Apps }, { value: pricing, label: Pricing }, { value: chat, label: Chat }, { value: editor, label: Editor }, { value: docs, label: Docs }, { value: theme, label: Theme }]
+            options: [{ value: all, label: All }, { value: dashboard, label: Dashboard }, { value: table, label: Data table }, { value: map, label: Map }, { value: twin, label: Digital twin }, { value: sidebar, label: Sidebar }, { value: login, label: Login }, { value: signup, label: Sign up }, { value: forms, label: Forms }, { value: settings, label: Settings }, { value: errors, label: Errors and empty states }, { value: app, label: Apps }, { value: pricing, label: Pricing }, { value: landing, label: Landing pages }, { value: chat, label: Chat }, { value: editor, label: Editor }, { value: docs, label: Docs }, { value: theme, label: Theme }]
 
     - type: list
       props:
@@ -121,6 +121,8 @@ root:
           - { id: settings, category: settings, title: "Account settings: a section menu, a form per section and a danger zone", kits: [ui-kit, icon-kit], height: 900 }
           - { id: markdown, category: editor, title: "Writing a post: edited as readers see it, saved as Markdown, with a File / Edit / View menubar and a split Publish button", kits: [ui-kit, markdown-kit], height: 900 }
           - { id: theme, category: theme, title: "A theme customizer: palette, chart colours, radius, density, text size, font", kits: [ui-kit, chart-kit, icon-kit], height: 1300 }
+          - { id: landing-01, category: landing, title: "A product's landing page: a sticky header, a hero beside the app, logos that scroll by, features and a bento grid that come in as they scroll into view, figures that count up, quotes and a footer; set in Geist", kits: [ui-kit, chart-kit, icon-kit], height: 1400 }
+          - { id: landing-02, category: landing, title: "An editorial landing page for a place to stay: a header clear over a hero picture, pictures cropped with captions and parallax, a row of words that scrolls by, rooms in a bento grid and one large quote; set in Newsreader and Instrument Serif", kits: [ui-kit, icon-kit], height: 1400 }
           - { id: pricing, category: pricing, title: "Pricing: a site header with a navigation menu, a monthly / yearly switch, plans, a comparison table and questions", kits: [ui-kit, icon-kit], height: 1000 }
       style: { display: flex, flex-direction: column, gap: 48 }
       children:

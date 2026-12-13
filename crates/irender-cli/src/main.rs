@@ -44,6 +44,11 @@ enum Command {
         /// Treat CSS warnings as errors.
         #[arg(long)]
         strict_css: bool,
+        /// Also review the design, as warnings: text with too little contrast against
+        /// what's behind it (the theme's own pairs too), spacing off the 4px scale, more
+        /// than six text sizes, and long runs of cards that are all alike.
+        #[arg(long)]
+        design: bool,
         /// Directory that `include` nodes read fragments from (`<name>.json` / `.yaml`).
         /// Repeatable: the first directory that has a fragment wins.
         #[arg(long, value_name = "DIR")]
@@ -118,6 +123,11 @@ enum Command {
         /// GOOGLE_MAPS_API_KEY environment variable). Pages carry it, so restrict it to your sites.
         #[arg(long, value_name = "KEY")]
         google_maps_key: Option<String>,
+        /// With --ui-kit: give each `ui-image` that has a `prompt` and no `src` this
+        /// address, `{prompt}` replaced by its prompt (URL-encoded): a picture generator
+        /// or stock search the host runs, e.g. `/api/picture?prompt={prompt}`.
+        #[arg(long, value_name = "TEMPLATE")]
+        picture_url: Option<String>,
         #[command(flatten)]
         icons: IconArgs,
         /// Emit an embeddable fragment instead of a full HTML document.
@@ -274,6 +284,7 @@ struct Kits {
     map: bool,
     twin: bool,
     google_maps_key: Option<String>,
+    picture_url: Option<String>,
     icons: IconArgs,
 }
 
@@ -348,6 +359,9 @@ fn engine(untrusted: bool, sandboxed_frames: bool, frame_sites: Vec<String>, str
 
 struct Loaded {
     ir: irender_core::Ir,
+    /// The document, with the kits' themes merged in, and its theme as written.
+    doc: Document,
+    own_theme: irender_core::theme::ThemeSpec,
     parse: Duration,
     resolve: Duration,
 }
@@ -360,7 +374,11 @@ fn load(engine: &Engine, file: &Path, kits: &Kits) -> Result<Loaded, String> {
     };
     let start = Instant::now();
     let mut doc = irender_core::parse(&src, format).map_err(problems)?;
+    let own_theme = doc.theme.clone();
     kits.apply_themes(&mut doc);
+    if let (true, Some(template)) = (kits.ui, &kits.picture_url) {
+        irender_ui_kit::fill_pictures(&mut doc, |prompt| Some(irender_ui_kit::picture_url(template, prompt)));
+    }
     if kits.ui {
         // Messages whose `ui` is a document or node show it, rendered now.
         irender_ui_kit::render_message_ui(&mut doc, |ui| embed(engine, kits, ui))
@@ -373,7 +391,7 @@ fn load(engine: &Engine, file: &Path, kits: &Kits) -> Result<Loaded, String> {
     for w in ir.warnings.iter() {
         eprintln!("{}: {w}", file.display());
     }
-    Ok(Loaded { ir, parse, resolve })
+    Ok(Loaded { ir, doc, own_theme, parse, resolve })
 }
 
 /// Server data from `--data` (JSON or YAML), or an empty object.
@@ -443,12 +461,18 @@ fn summary(times: &mut [Duration]) -> String {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        Command::Validate { file, data, untrusted, sandboxed_frames, frame_sites, strict_css, fragments, ui_kit, chart_kit, flow_kit, markdown_kit, map_kit, twin_kit, icons } => {
-            let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key: None, icons };
+        Command::Validate { file, data, untrusted, sandboxed_frames, frame_sites, strict_css, design, fragments, ui_kit, chart_kit, flow_kit, markdown_kit, map_kit, twin_kit, icons } => {
+            let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key: None, picture_url: None, icons };
             let engine = engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?;
-            let Loaded { ir, .. } = load(&engine, &file, &kits)?;
+            let Loaded { ir, doc, own_theme, .. } = load(&engine, &file, &kits)?;
             // Rendered too: some problems only show then.
             engine.check(&ir, &read_data(data)?).map_err(|d| format!("{}: 1 problem\n{d}", file.display()))?;
+            if design {
+                let theme = irender_core::Theme::resolve(&doc.theme, &mut irender_core::Diagnostics::default());
+                for w in irender_core::design::review(&doc, &theme, &own_theme).iter() {
+                    eprintln!("{}: design: {w}", file.display());
+                }
+            }
             println!("{}: ok", file.display());
         }
         Command::Render {
@@ -467,6 +491,7 @@ fn run(command: Command) -> Result<(), String> {
             map_kit,
             twin_kit,
             google_maps_key,
+            picture_url,
             icons,
             fragment,
             embed,
@@ -479,7 +504,7 @@ fn run(command: Command) -> Result<(), String> {
             assets,
             marks,
         } => {
-            let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key, icons };
+            let kits = Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key, picture_url, icons };
             let mut engine = engine(untrusted, sandboxed_frames, frame_sites, strict_css, fragments, &kits)?;
             engine.minify = minify;
             engine.parallel_min_items = parallel;
@@ -490,7 +515,7 @@ fn run(command: Command) -> Result<(), String> {
             if engine.assets.is_some() {
                 engine.registry.theme("theme", &kits.theme());
             }
-            let Loaded { ir, parse, resolve } = load(&engine, &file, &kits)?;
+            let Loaded { ir, parse, resolve, .. } = load(&engine, &file, &kits)?;
             let data = read_data(data)?;
             let mut render_times = Vec::new();
             let mut serialize_times = Vec::new();
@@ -555,7 +580,7 @@ fn run(command: Command) -> Result<(), String> {
             println!("{}", serde_json::to_string_pretty(&schema).map_err(|e| e.to_string())?);
         }
         Command::Components { ui_kit, chart_kit, flow_kit, markdown_kit, map_kit, twin_kit, icons, json } => {
-            let engine = engine(false, false, Vec::new(), false, Vec::new(), &Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key: None, icons })?;
+            let engine = engine(false, false, Vec::new(), false, Vec::new(), &Kits { ui: ui_kit, chart: chart_kit, flow: flow_kit, markdown: markdown_kit, map: map_kit, twin: twin_kit, google_maps_key: None, picture_url: None, icons })?;
             if json {
                 let components: Vec<Json> = engine
                     .registry

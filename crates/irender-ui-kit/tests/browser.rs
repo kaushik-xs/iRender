@@ -1607,6 +1607,63 @@ fn theme_options_apply_and_persist_in_chrome() {
     );
 }
 
+/// A style the document starts in sets its options' defaults; picking another picks
+/// each of them (cleared where it's the page's default) and the pickers follow, and an
+/// option picked afterwards changes only that one.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn styles_pick_several_options_in_chrome() {
+    let doc = serde_json::json!({ "version": 1,
+        "theme": { "options": { "style": { "default": "crisp" } } },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-theme-option", "props": { "option": "style" }, "attrs": { "id": "style" } },
+            { "type": "ui-theme-option", "props": { "option": "font" }, "attrs": { "id": "font" } },
+            { "type": "ui-card", "props": { "title": "Probe" }, "attrs": { "id": "probe" } } ] } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    irender_ui_kit::apply_theme(&mut doc);
+    let ir = engine.resolve(&doc).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test");
+    let driver = r##"<style>* { transition: none !important; }</style><script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      const tick = () => new Promise((r) => setTimeout(r, 50));
+      const html = document.documentElement;
+      const pressed = (id) => document.querySelector(`#${id} [aria-pressed=true]`).dataset.choice;
+      const attrs = () => ["style", "font", "heading-font", "radius", "density", "card-style"].map((o) => `${o}=${html.getAttribute("data-theme-" + o)}`).join(" ");
+      const font = () => getComputedStyle(document.body).fontFamily.split(",")[0];
+      const radius = () => getComputedStyle(document.getElementById("probe")).borderTopLeftRadius;
+      out.push(`start ${pressed("style")} ${pressed("font")} ${font()} ${radius()} ${attrs()}`);
+      document.querySelector("#style [data-choice=editorial]").click(); await tick();
+      out.push(`editorial ${pressed("style")} ${pressed("font")} ${font()} ${attrs()}`);
+      document.querySelector("#font [data-choice=inter]").click(); await tick();
+      out.push(`inter ${pressed("style")} ${pressed("font")} ${attrs()}`);
+      document.querySelector("#style [data-choice=crisp]").click(); await tick();
+      out.push(`crisp ${pressed("font")} ${attrs()} stored ${localStorage.getItem("irender-theme-options")}`);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"##;
+    let html = html
+        .replace("<head>", r#"<head><script>localStorage.removeItem("irender-theme-options")</script>"#)
+        .replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("theme-styles", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            // Crisp's choices are the page's defaults: Geist, small corners, nothing set.
+            "start crisp geist Geist 6px style=null font=null heading-font=null radius=null density=null card-style=null",
+            // Editorial's own; the radius is crisp's too (the page's default, so cleared), and
+            // the density goes back to the kit's.
+            "editorial editorial newsreader Newsreader style=editorial font=newsreader heading-font=instrument-serif radius=null density=default card-style=null",
+            "inter editorial inter style=editorial font=inter heading-font=instrument-serif radius=null density=default card-style=null",
+            r#"crisp geist style=null font=null heading-font=null radius=null density=null card-style=null stored {}"#,
+        ],
+        "\n{result}"
+    );
+}
+
 /// Padding, gaps, control size and icon size each scale one kind of size, on top of
 /// density, here on part of the page.
 #[test]
@@ -1793,7 +1850,7 @@ fn theme_choices_on_a_node_apply_inside_it_in_chrome() {
     assert_eq!(
         result.lines().collect::<Vec<_>>(),
         [
-            "36 14px rgb(225, 29, 72) 8px 16px",
+            "36 14px rgb(190, 18, 60) 8px 16px",
             // 0.8 × the spacing, 1.125 × the text, and zinc's primary again.
             "29 15.75px rgb(24, 24, 27) 6.4px 12.8px",
         ],
@@ -2041,7 +2098,7 @@ fn custom_colours_in_chrome() {
             "partial true rgb(255, 255, 0)",
             "navy rgb(30, 58, 138) on rgb(250, 250, 250) second rgb(249, 115, 22) #f97316",
             "chart #1e3a8a #f97316",
-            "rose rgb(225, 29, 72)",
+            "rose rgb(190, 18, 60)",
             "reset {} charts undefined",
             "kept mono",
         ],

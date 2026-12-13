@@ -15,6 +15,7 @@
 //! This crate knows nothing about HTML; renderers live in their own crates.
 
 pub mod catalog;
+pub mod design;
 pub mod diag;
 pub mod expr;
 pub mod fragment;

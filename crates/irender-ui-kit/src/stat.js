@@ -6,10 +6,44 @@ window.__irenderBehaviors["ui-stat"] = (el, api) => {
   const $ = (s) => el.querySelector(s);
   const num = (v) => (K.blank(v) || isNaN(v) ? null : Number(v));
   const write = (v, o = {}) => K.format(v, { format: cfg.format, currency: cfg.currency, decimals: cfg.decimals, locale: cfg.locale, ...o });
+  // `countUp`: the figure counts up from 0 the first time it scrolls into view. Not for a
+  // reader who prefers less motion, nor with the theme's `motion: none`.
+  const pace = parseFloat(getComputedStyle(el).getPropertyValue("--motion-scale"));
+  let count = cfg.countUp && !matchMedia("(prefers-reduced-motion: reduce)").matches && pace !== 0 && "IntersectionObserver" in window ? { at: null } : null;
+  function counted(figure, n) {
+    const places = Math.min(4, (String(n).split(".")[1] ?? "").length);
+    const ms = (typeof cfg.countUp === "number" ? cfg.countUp : 1200) * (pace > 0 ? pace : 1);
+    const step = (t) => {
+      if (!count) return;
+      count.at ??= t;
+      const k = Math.min(1, (t - count.at) / ms), eased = 1 - Math.pow(1 - k, 3);
+      const x = k < 1 ? Number((n * eased).toFixed(places)) : n;
+      figure.textContent = write(x);
+      if (k < 1) requestAnimationFrame(step);
+      else count = null;
+    };
+    requestAnimationFrame(step);
+  }
+  if (count) {
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      const n = num(K.value(api, cfg.value));
+      if (n === null || !count) count = null, draw();
+      else counted($("[data-stat-figure]"), n);
+    }, { rootMargin: "0px 0px -10% 0px" });
+    io.observe(el);
+  }
   function draw() {
     const value = K.value(api, cfg.value), previous = num(K.value(api, cfg.previous)), n = num(value);
     const figure = $("[data-stat-figure]"), text = K.blank(value) ? "—" : write(value);
-    if (figure.textContent !== text) figure.textContent = text;
+    // Counting up: from 0 until it's in view, then the count writes it. A new value
+    // from the page ends the count there.
+    if (count && n !== null && count.at === null && count.n === undefined) {
+      count.n = n;
+      figure.textContent = write(0);
+    } else if (count && n !== count.n) count = null;
+    if (!count && figure.textContent !== text) figure.textContent = text;
     // The change: given, or from the figure before.
     let change = num(K.value(api, cfg.change)), by = change;
     const own = cfg.changeAs === "value";

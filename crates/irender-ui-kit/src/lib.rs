@@ -95,17 +95,20 @@ mod events;
 mod feedback;
 mod filters;
 mod form;
+mod fonts;
 mod form_layout;
 mod forms;
 mod geo;
 mod guide;
 mod kanban;
+mod landing;
 mod lightbox;
 mod hardware;
 mod illustration;
 mod import;
 mod inputs;
 mod media;
+mod motion;
 mod menus;
 mod navigation;
 mod notifications;
@@ -117,6 +120,8 @@ mod record;
 mod repeater;
 mod resizable;
 mod overlay;
+mod pattern;
+mod pictures;
 mod pickers;
 mod pivot;
 mod pwa;
@@ -135,6 +140,7 @@ mod widget;
 
 pub use chat::{render_message_ui, render_ui, ui_document};
 pub use pwa::{host_worker, page_libraries, service_worker};
+pub use pictures::{fill_pictures, picture_url};
 pub use theme::{apply_theme, theme};
 
 use indexmap::IndexMap;
@@ -192,6 +198,21 @@ pub fn register(registry: &mut Registry) {
         .register(pwa::AppShell)
         .register(pwa::AppScreen)
         .register(pwa::AppActions)
+        .register(landing::Image)
+        .register(landing::Hero)
+        .register(landing::FeatureGrid)
+        .register(landing::Feature)
+        .register(landing::Bento)
+        .register(landing::BentoItem)
+        .register(landing::Testimonial)
+        .register(landing::LogoCloud)
+        .register(landing::SiteHeader)
+        .register(landing::SiteFooter)
+        .register(pattern::Pattern)
+        .register(motion::Reveal)
+        .register(motion::Parallax)
+        .register(motion::Tilt)
+        .register(motion::Marquee)
         .register(display::Badge)
         .register(display::Card)
         .register(display::CardFooter)
@@ -369,6 +390,7 @@ pub fn register(registry: &mut Registry) {
         // toggle on it or not.
         .early_js("ui-theme", disclosure::THEME_EARLY_SCRIPT)
         .global_css("ui-body", BODY)
+        .global_css("ui-fonts", &fonts::CSS)
         .global_css("ui-on-background", ON_PAGE);
 }
 
@@ -922,6 +944,10 @@ fn declare_assets(registry: &mut Registry) {
     registry.script("ui-comments", comments::SCRIPT);
     registry.script("ui-compare-slider", compare::SCRIPT);
     registry.script("ui-countdown", countdown::SCRIPT);
+    registry.script("ui-motion", motion::SCRIPT);
+    registry.script("ui-reveal", motion::EARLY);
+    registry.script("ui-landing", landing::SCRIPT);
+    registry.script("ui-pattern", pattern::SCRIPT);
     registry.script("ui-dashboard-grid", dashboard_grid::SCRIPT);
     registry.script("ui-data", data_source::SCRIPT);
     registry.script("ui-table-edit", data_table::EDIT_SCRIPT);

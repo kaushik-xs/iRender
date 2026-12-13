@@ -1,0 +1,176 @@
+# Block: a product's landing page. A sticky site header, a hero beside a picture of the
+# app, a logo cloud that scrolls by, features that come in one after another as they
+# scroll into view, a bento grid with figures that count up, a large quote and more in
+# cards, a closing call to action and a footer with columns of links. Set in Geist with
+# the violet palette, picked as the theme's defaults.
+#
+#   cargo run -p irender-cli -- render examples/blocks/landing-01.yaml --ui-kit --chart-kit --icon-kit -o landing-01.html
+version: 1
+theme:
+  options:
+    font: { default: geist }
+    palette: { default: violet }
+root:
+  type: element
+  style: { min-height: 100svh, background: $color.surface, color: $color.text, overflow-x: clip }
+  children:
+    - type: ui-site-header
+      props:
+        brand: Northwind Shifts
+        links:
+          - { label: Product, href: "#features" }
+          - { label: Customers, href: "#customers" }
+          - { label: Pricing, href: "#pricing" }
+          - { label: Changelog, href: "#" }
+      children:
+        - { type: ui-button, props: { label: Sign in, variant: ghost, href: "#" } }
+        - { type: ui-button, props: { label: Start free, href: "#" } }
+
+    - type: element
+      style: { max-width: 1160, margin: 0 auto, padding: "0 clamp(16px, 4vw, 40px)" }
+      children:
+        # ------------------------------------------------------------ hero
+        - type: ui-reveal
+          props: { effect: up, stagger: 120 }
+          children:
+            - type: ui-hero
+              props:
+                eyebrow: New · Swap requests
+                title: Rotas your team actually likes.
+                description: Northwind Shifts builds the week's schedule around availability, skills and fairness, then lets people swap shifts without a single group chat.
+                image: media/landing-app.svg
+                imageAlt: The week view, with shifts coloured by team
+              children:
+                - { type: ui-button, props: { label: Start free for 30 days, size: lg, href: "#" } }
+                - { type: ui-button, props: { label: Book a demo, size: lg, variant: outline, href: "#" } }
+
+        # ------------------------------------------------------------ logos
+        - type: ui-logo-cloud
+          props:
+            title: Running the week at 2,400 teams
+            marquee: true
+            items:
+              - { name: Acme Clinics }
+              - { name: Globex Retail }
+              - { name: Initech }
+              - { name: Umbrella Care }
+              - { name: Hooli Kitchens }
+              - { name: Vandelay }
+              - { name: Stark Logistics }
+          style: { padding: "24px 0 72px" }
+
+        # ------------------------------------------------------------ features
+        - type: element
+          props: { tag: section }
+          attrs: { id: features, aria-labelledby: features-title }
+          style: { padding: "72px 0", display: flex, flex-direction: column, gap: 40, border-top: 1px solid $color.border }
+          children:
+            - type: ui-reveal
+              children:
+                - type: stack
+                  props: { gap: 12 }
+                  style: { max-width: 640 }
+                  children:
+                    - { type: ui-heading, props: { level: 2, text: "Everything a rota needs, nothing it doesn't" }, attrs: { id: features-title }, style: { font-size: "clamp(28px, 4vw, 40px)", letter-spacing: -0.02em, border: 0, padding: 0 } }
+                    - { type: ui-text, props: { variant: lead, text: "Built with shift managers in hospitals, shops and warehouses, where the week changes by Tuesday." } }
+            - type: ui-reveal
+              props: { stagger: 90 }
+              children:
+                - type: ui-feature-grid
+                  props: { columns: 3 }
+                  children:
+                    - { type: ui-feature, props: { icon: calendar, title: Drafts the week for you, description: "Availability, contracted hours, skills and rest rules go in; a fair first draft comes out in seconds." } }
+                    - { type: ui-feature, props: { icon: swap-horizontal, title: Swaps without the chat, description: "People offer and take shifts in the app. You approve the ones that break a rule, and only those." } }
+                    - { type: ui-feature, props: { icon: verified, title: Rules that hold, description: "Minimum rest, maximum hours and required skills are checked on every change, not at payroll." } }
+                    - { type: ui-feature, props: { icon: bell, title: The right nudge, description: "Reminders before a shift, and a heads-up to the next person when someone calls in sick." } }
+                    - { type: ui-feature, props: { icon: analytics, title: Cost as you plan, description: "Hours and wage costs per team update as you drag, against the budget you set." } }
+                    - { type: ui-feature, props: { icon: plug, title: Fits your payroll, description: "Approved hours export to the payroll and HR tools you already use, every period." } }
+
+        # ------------------------------------------------------------ bento
+        - type: element
+          props: { tag: section }
+          attrs: { aria-label: In numbers }
+          style: { padding: "24px 0 72px" }
+          children:
+            - type: ui-reveal
+              props: { effect: scale, stagger: 80 }
+              children:
+                - type: ui-bento
+                  props: { columns: 3, rowHeight: 190 }
+                  children:
+                    - type: ui-bento-item
+                      props: { colSpan: 2, rowSpan: 2, eyebrow: The week view, title: See the whole team at once, description: "Drag to move, stretch to lengthen, and watch the costs and rule checks follow." }
+                      children:
+                        - { type: ui-image, props: { src: media/landing-app.svg, alt: "", ratio: 16/9, radius: 10 } }
+                    - type: ui-bento-item
+                      props: { tone: primary }
+                      children:
+                        - { type: ui-stat, props: { label: Hours saved a month, value: 14, unit: per manager, countUp: true, variant: plain } }
+                    - type: ui-bento-item
+                      children:
+                        - { type: ui-stat, props: { label: Swaps settled without a manager, value: 0.82, format: percent, countUp: true, variant: plain } }
+                    - type: ui-bento-item
+                      props: { tone: muted, title: Works on the phone they have, description: "An app for iOS and Android, and the web for everyone else." }
+                    - type: ui-bento-item
+                      props: { image: media/landing-dawn.svg, title: "Early shifts, sorted", description: "Rest rules mean nobody closes at midnight and opens at six." }
+                    - type: ui-bento-item
+                      props: { tone: dark, eyebrow: Uptime, title: 99.98% last year }
+
+        # ------------------------------------------------------------ quotes
+        - type: element
+          props: { tag: section }
+          attrs: { id: customers, aria-label: What customers say }
+          style: { padding: "72px 0", display: flex, flex-direction: column, gap: 48, border-top: 1px solid $color.border }
+          children:
+            - type: ui-reveal
+              props: { effect: blur }
+              children:
+                - type: ui-testimonial
+                  props:
+                    variant: large
+                    quote: "We used to spend Thursday afternoons on the rota and Friday mornings fixing it. Now the draft is right the first time, and swaps sort themselves out."
+                    author: Priya Raman
+                    role: Ward manager, Acme Clinics
+                  style: { max-width: 860 }
+            - type: ui-reveal
+              props: { stagger: 100 }
+              children:
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }
+                  children:
+                    - { type: ui-testimonial, props: { rating: 5, quote: "The rest-rule checks alone paid for it. Nobody gets a clopen by accident any more.", author: Marco Bellini, role: "Operations, Globex Retail" } }
+                    - { type: ui-testimonial, props: { rating: 5, quote: "Staff picked it up without training. The swap board is the first thing they open.", author: Hannah Okafor, role: "Store lead, Hooli Kitchens" } }
+                    - { type: ui-testimonial, props: { rating: 4, quote: "Payroll export took an afternoon to set up and hasn't needed us since.", author: Tom Lindqvist, role: "Finance, Stark Logistics" } }
+
+        # ------------------------------------------------------------ call to action
+        - type: ui-reveal
+          props: { effect: up }
+          attrs: { id: pricing }
+          style: { padding: "24px 0 96px" }
+          children:
+            - type: ui-image
+              props: { src: media/landing-dawn.svg, alt: "", ratio: 21/9, overlay: full, scrim: 0.5, align: center, radius: 20, parallax: 0.15 }
+              style: { min-height: 320 }
+              children:
+                - type: stack
+                  props: { gap: 16 }
+                  style: { align-items: center, text-align: center }
+                  children:
+                    - { type: ui-heading, props: { level: 2, text: "Next week's rota, done by lunch." }, style: { font-size: "clamp(28px, 4.5vw, 48px)", letter-spacing: -0.02em, color: "#fff", border: 0, padding: 0 } }
+                    - { type: ui-text, props: { text: "Free for 30 days, then from 2 a person a month. No card to start." }, style: { color: "rgb(255 255 255 / 0.85)" } }
+                    - type: element
+                      style: { display: flex, gap: 12, flex-wrap: wrap, justify-content: center }
+                      children:
+                        - { type: ui-button, props: { label: Start free, size: lg, variant: secondary, href: "#" } }
+
+    - type: ui-site-footer
+      props:
+        brand: Northwind Shifts
+        description: Scheduling for teams that work in shifts, from one shop to a hospital group.
+        note: © 2026 Northwind. Sample content.
+        columns:
+          - { title: Product, links: [ { label: Features, href: "#features" }, { label: Pricing, href: "#pricing" }, { label: Changelog, href: "#" }, { label: Status, href: "#" } ] }
+          - { title: Company, links: [ { label: About, href: "#" }, { label: Careers, href: "#" }, { label: Contact, href: "#" } ] }
+          - { title: Resources, links: [ { label: Guides, href: "#" }, { label: Rota templates, href: "#" }, { label: API, href: "#" } ] }
+      children:
+        - { type: ui-theme-toggle }

@@ -9,6 +9,8 @@
 # HTTP next to examples/ui-kit/api (examples/build.sh does this).
 version: 1
 state:
+  styleDemo: ""
+  styleDemoOn: true
   presenceFollow: null
   fhText: "# A note"
   fhFile: null
@@ -648,6 +650,17 @@ root:
                     - { type: ui-theme-option, props: { option: palette, swatch: color.primary } }
                     - { type: ui-theme-option, props: { option: radius } }
                     - { type: ui-theme-option, props: { option: density } }
+                - { type: ui-label, props: { text: "Style: the shape, spacing and fonts at once" } }
+                - { type: ui-theme-option, props: { option: style }, style: { flex-wrap: wrap } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }
+                  children:
+                    - { type: ui-card, props: { title: A card in the style, description: "Its corners, border, shadow, padding and type follow the style picked above." }, children: [ { type: ui-button, props: { label: Continue } } ] }
+                    - type: ui-card
+                      props: { title: Settings }
+                      children:
+                        - { type: ui-input, props: { bind: styleDemo, placeholder: Your name } }
+                        - { type: ui-switch, props: { bind: styleDemoOn, label: Email me } }
                 - { type: ui-label, props: { text: Custom colours } }
                 - { type: ui-theme-colors }
                 - { type: ui-text, props: { variant: muted, text: "The Theme button at the top of the page holds all of these: ui-theme-panel in a ui-popover." } }
@@ -2827,6 +2840,7 @@ root:
                     - { type: ui-stat, props: { label: Wait time, value: 12.5, unit: min, change: 0.08, goodWhen: down } }
                     - { type: ui-stat, props: { label: Enrolled, value: 640, target: 800 } }
                     - { type: ui-stat, props: { label: Visitors, value: 1254300, format: compact, change: -0.02 } }
+                    - { type: ui-stat, props: { label: Riders this year, value: 12840, countUp: true, description: "countUp: from 0 as it comes into view" } }
                 - { type: if, props: { when: "{{ api.stat.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.stat }}", as: c }
@@ -5017,6 +5031,345 @@ root:
                 - { type: if, props: { when: "{{ api.file_handler.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.file_handler }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- reveal
+            - type: element
+              props: { tag: section }
+              attrs: { id: reveal, aria-labelledby: reveal-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.reveal }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - { type: ui-text, props: { variant: muted, text: "Scroll down to these: each card comes in 90ms after the one before. With the theme's motion option set to None, or the system's reduce motion on, they're simply there." } }
+                - type: ui-reveal
+                  props: { effect: up, stagger: 90 }
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }
+                  children:
+                    - { type: ui-card, props: { title: Rising, description: "effect: up" } }
+                    - { type: ui-card, props: { title: One, description: after another } }
+                    - { type: ui-card, props: { title: Then, description: the next } }
+                    - { type: ui-card, props: { title: And, description: the last } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }
+                  children:
+                    - { type: ui-reveal, props: { effect: scale }, children: [ { type: ui-card, props: { title: Scale } } ] }
+                    - { type: ui-reveal, props: { effect: blur, delay: 100 }, children: [ { type: ui-card, props: { title: Blur } } ] }
+                    - { type: ui-reveal, props: { effect: left, delay: 200 }, children: [ { type: ui-card, props: { title: From the end } } ] }
+                    - { type: ui-reveal, props: { effect: fade, delay: 300, once: false }, children: [ { type: ui-card, props: { title: "Fade, every time" } } ] }
+                - { type: if, props: { when: "{{ api.reveal.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.reveal }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- parallax
+            - type: element
+              props: { tag: section }
+              attrs: { id: parallax, aria-labelledby: parallax-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.parallax }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-parallax
+                  props: { speed: 0.25, clip: true }
+                  style: { height: 260, border-radius: 12 }
+                  children:
+                    - { type: element, props: { tag: img }, attrs: { src: blocks/media/landing-dawn.svg, alt: "" } }
+                - { type: ui-text, props: { variant: muted, text: "The picture moves within its frame as the page scrolls; ui-image does the same with its parallax prop." } }
+                - { type: if, props: { when: "{{ api.parallax.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.parallax }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- tilt
+            - type: element
+              props: { tag: section }
+              attrs: { id: tilt, aria-labelledby: tilt-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.tilt }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }
+                  children:
+                    - type: ui-tilt
+                      props: { glare: true }
+                      style: { border-radius: 12 }
+                      children: [ { type: ui-card, props: { title: Pro, description: "Leans towards the pointer, with a glare" } } ]
+                    - type: ui-tilt
+                      props: { max: 12, scale: 1.05 }
+                      children: [ { type: ui-image, props: { src: blocks/media/landing-room.svg, alt: A room with an arched window, ratio: 4/3 } } ]
+                - { type: if, props: { when: "{{ api.tilt.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.tilt }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- marquee
+            - type: element
+              props: { tag: section }
+              attrs: { id: marquee, aria-labelledby: marquee-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.marquee }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-marquee
+                  props: { label: Customers }
+                  children:
+                    - { type: ui-badge, props: { text: Acme, variant: outline } }
+                    - { type: ui-badge, props: { text: Globex, variant: outline } }
+                    - { type: ui-badge, props: { text: Initech, variant: outline } }
+                    - { type: ui-badge, props: { text: Umbrella, variant: outline } }
+                    - { type: ui-badge, props: { text: Hooli, variant: outline } }
+                - type: ui-marquee
+                  props: { direction: right, speed: 25, gap: 32, fade: false }
+                  children:
+                    - { type: text, props: { value: Design }, style: { font-size: 28, font-weight: 600 } }
+                    - { type: text, props: { value: Build }, style: { font-size: 28, font-weight: 600, color: $color.muted } }
+                    - { type: text, props: { value: Ship }, style: { font-size: 28, font-weight: 600 } }
+                - { type: if, props: { when: "{{ api.marquee.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.marquee }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- pattern
+            - type: element
+              props: { tag: section }
+              attrs: { id: pattern, aria-labelledby: pattern-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.pattern }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }
+                  children:
+                    - type: ui-pattern
+                      props: { kind: dither, colors: ["#1e1b4b", "#c2410c", "#fde68a"], animate: true, height: 200 }
+                      style: { border-radius: 12 }
+                      children: [ { type: ui-heading, props: { level: 3, text: Dither }, style: { padding: 16, color: "#fff" } } ]
+                    - type: ui-pattern
+                      props: { kind: dots, height: 200 }
+                      style: { border-radius: 12 }
+                    - type: ui-pattern
+                      props: { kind: mesh, height: 200, colors: ["#7c3aed", "#db2777", "#0ea5e9", "#f5f3ff"] }
+                      style: { border-radius: 12 }
+                      children: [ { type: ui-heading, props: { level: 3, text: Mesh }, style: { padding: 16, color: "#fff" } } ]
+                    - type: ui-pattern
+                      props: { kind: grain, animate: true, height: 200 }
+                      style: { border-radius: 12 }
+                    - type: ui-pattern
+                      props: { kind: dither, src: blocks/media/landing-dawn.svg, cell: 3, colors: ["#111827", "#6b7280", "#f9fafb"], height: 200, label: "The shore at dawn, in pixels" }
+                      style: { border-radius: 12 }
+                    - type: ui-pattern
+                      props: { kind: dots, src: blocks/media/landing-room.svg, cell: 6, colors: ["$color.primary", "$color.surface"], height: 200 }
+                      style: { border-radius: 12 }
+                - { type: if, props: { when: "{{ api.pattern.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.pattern }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- image
+            - type: element
+              props: { tag: section }
+              attrs: { id: image, aria-labelledby: image-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.image }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16, align-items: start }
+                  children:
+                    - { type: ui-image, props: { src: blocks/media/landing-dawn.svg, alt: Hills at dawn, ratio: 4/3, caption: "ratio: 4/3, cropped about the middle" } }
+                    - { type: ui-image, props: { src: blocks/media/landing-dawn.svg, alt: Hills at dawn, ratio: 3/4, focus: 70% 60%, caption: "ratio: 3/4, focus: 70% 60% (the sun)" } }
+                    - type: ui-image
+                      props: { src: blocks/media/landing-room.svg, alt: A room with an arched window, ratio: 4/3, overlay: bottom }
+                      children:
+                        - { type: ui-heading, props: { level: 3, text: The garden room }, style: { border: 0, padding: 0 } }
+                        - { type: ui-text, props: { text: "Words on it, over a gradient" } }
+                    - { type: ui-image, props: { ratio: 16/9, prompt: "A wide shot of a harbour at dusk, boats in the foreground", caption: "No src yet: the placeholder says what the host should put there" } }
+                - { type: if, props: { when: "{{ api.image.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.image }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- hero
+            - type: element
+              props: { tag: section }
+              attrs: { id: hero, aria-labelledby: hero-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.hero }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-card
+                  children:
+                    - type: ui-hero
+                      props: { size: md, eyebrow: New · Swap requests, title: Rotas your team actually likes., description: "A fair first draft of the week in seconds, and swaps without the group chat.", image: blocks/media/landing-app.svg, imageAlt: The week view }
+                      style: { padding-inline: 24 }
+                      children:
+                        - { type: ui-button, props: { label: Start free } }
+                        - { type: ui-button, props: { label: Book a demo, variant: outline } }
+                - type: ui-hero
+                  props: { layout: background, size: md, image: blocks/media/landing-room.svg, focus: 70% 50%, eyebrow: Six rooms by the water, title: "Slow mornings, long light.", align: start }
+                  style: { padding-inline: 32, --hero-radius: 12px }
+                  children:
+                    - { type: ui-button, props: { label: See the rooms, variant: secondary } }
+                - { type: if, props: { when: "{{ api.hero.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.hero }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- features
+            - type: element
+              props: { tag: section }
+              attrs: { id: features, aria-labelledby: features-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.features }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-feature-grid
+                  props: { columns: 3 }
+                  children:
+                    - { type: ui-feature, props: { icon: calendar, title: Plans the week, description: "Availability and rules go in; a fair draft comes out." } }
+                    - { type: ui-feature, props: { icon: bell, title: The right nudge, description: Reminders before a shift and when cover is needed. } }
+                    - { type: ui-feature, props: { icon: plug, title: Fits your payroll, description: Approved hours export every period., href: "#features" } }
+                - type: ui-feature-grid
+                  props: { variant: cards, min: 200 }
+                  children:
+                    - { type: ui-feature, props: { icon: "☕", title: Breakfast, description: Till noon. } }
+                    - { type: ui-feature, props: { icon: "🚲", title: Bikes, description: With baskets. } }
+                    - { type: ui-feature, props: { icon: "⛵", iconStyle: plain, title: A boat, description: For calm days. } }
+                - { type: if, props: { when: "{{ api.features.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.features }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- bento
+            - type: element
+              props: { tag: section }
+              attrs: { id: bento, aria-labelledby: bento-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.bento }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-bento
+                  props: { columns: 3, rowHeight: 150 }
+                  children:
+                    - type: ui-bento-item
+                      props: { colSpan: 2, rowSpan: 2, eyebrow: The week view, title: See the whole team at once }
+                      children: [ { type: ui-image, props: { src: blocks/media/landing-app.svg, alt: "", ratio: 16/9, radius: 8 } } ]
+                    - type: ui-bento-item
+                      props: { tone: primary }
+                      children: [ { type: ui-stat, props: { label: Hours saved, value: 14, countUp: true, variant: plain } } ]
+                    - { type: ui-bento-item, props: { tone: muted, title: On every phone, description: "iOS, Android and the web." } }
+                    - { type: ui-bento-item, props: { image: blocks/media/landing-dawn.svg, title: Early shifts, href: "#bento" } }
+                    - { type: ui-bento-item, props: { tone: dark, colSpan: 2, eyebrow: Uptime, title: 99.98% last year } }
+                - { type: if, props: { when: "{{ api.bento.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.bento }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- testimonial
+            - type: element
+              props: { tag: section }
+              attrs: { id: testimonial, aria-labelledby: testimonial-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.testimonial }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - { type: ui-testimonial, props: { variant: large, quote: "We used to spend Thursdays on the rota and Fridays fixing it. Now the draft is right the first time.", author: Priya Raman, role: "Ward manager, Acme Clinics" } }
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }
+                  children:
+                    - { type: ui-testimonial, props: { rating: 5, quote: Nobody gets a clopen by accident any more., author: Marco Bellini, role: "Operations, Globex" } }
+                    - { type: ui-testimonial, props: { variant: plain, quote: Staff picked it up without training., author: Hannah Okafor, role: Store lead } }
+                - { type: if, props: { when: "{{ api.testimonial.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.testimonial }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- logo-cloud
+            - type: element
+              props: { tag: section }
+              attrs: { id: logo-cloud, aria-labelledby: logo-cloud-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.logo_cloud }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - { type: ui-logo-cloud, props: { title: "Trusted by teams at", items: [ { name: Acme Clinics }, { name: Globex Retail }, { name: Initech }, { name: Umbrella Care, href: "#logo-cloud" }, { name: Hooli } ] } }
+                - { type: ui-logo-cloud, props: { marquee: true, items: [ { name: Acme }, { name: Globex }, { name: Initech }, { name: Umbrella }, { name: Hooli }, { name: Vandelay } ] } }
+                - { type: if, props: { when: "{{ api.logo_cloud.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.logo_cloud }}", as: c }
+                  style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
+                  children: *api
+
+            # ---------------------------------------------------------------- site-header
+            - type: element
+              props: { tag: section }
+              attrs: { id: site-header, aria-labelledby: site-header-title }
+              style: { display: flex, flex-direction: column, gap: 20, scroll-margin-top: "calc(var(--site-nav, 0px) + 16px)" }
+              children:
+                - type: list
+                  props: { items: "{{ doc.site_header }}", as: s }
+                  style: { display: contents }
+                  children: *head
+                - { type: ui-heading, props: { level: 4, text: Examples }, style: { margin-top: 8 } }
+                - type: ui-card
+                  style: { overflow: hidden, padding: 0 }
+                  children:
+                    - type: ui-site-header
+                      props: { brand: Northwind, sticky: false, links: [ { label: Product, href: "#site-header", current: true }, { label: Customers, href: "#site-header" }, { label: Pricing, href: "#site-header" } ] }
+                      children:
+                        - { type: ui-button, props: { label: Sign in, variant: ghost } }
+                        - { type: ui-button, props: { label: Start free } }
+                    - { type: ui-site-footer, props: { brand: Northwind, description: Scheduling for teams that work in shifts., note: "© 2026 Northwind", columns: [ { title: Product, links: [ { label: Features, href: "#site-header" }, { label: Pricing, href: "#site-header" } ] }, { title: Company, links: [ { label: About, href: "#site-header" }, { label: Careers, href: "#site-header" } ] } ] } }
+                - { type: ui-text, props: { variant: muted, text: "Narrow the window to see the links move into a menu. With transparent: true the header sits clear over a hero until the page scrolls: see the landing-02 block." } }
+                - { type: if, props: { when: "{{ api.site_header.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
+                - type: list
+                  props: { items: "{{ api.site_header }}", as: c }
                   style: { display: flex, flex-direction: column, gap: 16, margin-top: 8 }
                   children: *api
 

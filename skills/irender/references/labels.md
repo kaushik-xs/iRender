@@ -1493,6 +1493,14 @@ root: …
 "card": "card"
 ```
 
+`landing.rs`
+
+```yaml
+"{rating} out of 5": "{rating} out of 5"
+"Main": "Main"
+"Menu": "Menu"
+```
+
 `lightbox.js`
 
 ```yaml

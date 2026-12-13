@@ -17,6 +17,7 @@ An iRender document is JSON or YAML: `version`, optional `theme`, `state` and `f
    - **Core features:** [core.md](references/core.md) covers `include` parameters, list keys, theme options and the untrusted policy.
    - **Icon names:** they are in [references/icons.md](references/icons.md). Search it, since names are packed per line.
    - **Another language:** [references/labels.md](references/labels.md) lists the kits' interface text a document's `labels` can translate.
+   - **A page that looks designed:** [references/design.md](references/design.md) gives good and bad pairs (styles, tokens, spacing, repetition, heroes, pictures, motion). Read it for any landing page, marketing page or page a user will see first.
 4. **Copy patterns:** for a whole page, start from the closest example in [examples/](examples/):
    - `counter.yaml`: state and actions
    - `wizard.yaml`: a multi-step form with validation
@@ -35,6 +36,7 @@ irender render page.yaml --ui-kit --data page.data.json -o page.html
 - **Fix warnings too:** an unknown CSS property or value is usually a typo.
 - **Server data:** if the document reads data that isn't in `state`, such as `{{ user.name }}`, write sample data to `page.data.json` and pass `--data`.
 - **Untrusted documents:** for a document produced for an end user or another system, also validate with `--untrusted`.
+- **Design:** for a page people will see, also validate with `--design` and fix its warnings (contrast, spacing off the scale, too many text sizes, runs of alike cards).
 - **Check it in a browser:** after rendering, open the HTML (or serve the folder when it fetches APIs) and check it. Clicks, `if`/`else` and lists rebuilt from state only show their behaviour in a browser.
 
 ### Getting the CLI

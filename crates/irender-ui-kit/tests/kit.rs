@@ -109,6 +109,10 @@ fn every_component_is_prefixed_documented_and_renders() {
         ("ui-qr-code", json!({ "value": "x" })),
         ("ui-local-store", json!({ "keys": ["k"] })),
         ("ui-stream", json!({ "url": "/events", "events": { "tick": "k" } })),
+        ("ui-hero", json!({ "title": "Hello" })),
+        ("ui-feature", json!({ "title": "Fast" })),
+        ("ui-testimonial", json!({ "quote": "Good", "author": "Ada" })),
+        ("ui-logo-cloud", json!({ "items": [{ "name": "Acme" }] })),
         ("ui-data-source", json!({ "name": "people", "one": "/api/people/{id}" })),
         ("ui-data-query", json!({ "url": "/api/rows", "into": "k" })),
         ("ui-data-conflicts", json!({})),
@@ -234,7 +238,7 @@ fn every_component_is_prefixed_documented_and_renders() {
         }
     }
     assert!(broken.is_empty(), "\n{}", broken.join("\n"));
-    assert_eq!(kit, 215);
+    assert_eq!(kit, 230);
     // The built-ins are untouched.
     for builtin in ["element", "text", "stack", "button", "input", "select", "textarea", "list", "if"] {
         assert!(engine.registry.get(builtin).is_some(), "{builtin}");
@@ -691,14 +695,14 @@ fn theme_option_lists_its_choices_with_swatches() {
     assert!(body.contains(r#"<button type="button" data-choice="zinc" aria-pressed="true"><span aria-hidden="true"><span></span></span>Zinc</button>"#), "{body}");
     assert!(page.css.contains("background: #18181b;"), "zinc's swatch");
     assert!(body.contains(r#"<button type="button" data-choice="rose" aria-pressed="false"><span aria-hidden="true"><span></span></span>Rose</button>"#), "{body}");
-    assert!(page.css.contains("background: #e11d48;"), "rose's swatch");
+    assert!(page.css.contains("background: #be123c;"), "rose's swatch");
     // In dark mode a swatch shows the dark colour: the choice's, or the theme's for the default.
     let dark = |c: &str| page.css.split("@media (prefers-color-scheme: dark)").skip(1).any(|r| r[..r.find('}').unwrap_or(r.len())].contains(&format!("background: {c};")));
     assert!(dark("#3b82f6") && dark("#fafafa") && dark("#f8fafc"), "dark swatches\n{}", page.css);
     // The kit's options are in the theme CSS, each with its dark colours.
     assert!(page.css.contains(r#":root[data-theme-palette="rose"], [data-theme-palette="rose"] {"#) && page.css.contains(r#":root[data-theme-density="compact"], [data-theme-density="compact"] {"#));
     let err = render_with(json!({ "type": "ui-theme-option", "props": { "option": "nope" } }), json!({}), json!({})).unwrap_err();
-    assert!(err.message.contains("`nope` is not a theme option (options: `palette`, `radius`, `border`, `elevation`, `card-style`, `sidebar`, `header`, `control-radius`, `card-radius`, `density`, `padding`, `gap`, `control-size`, `icon-size`, `text-size`, `font`, `heading-font`, `font-weight`, `line-height`, `letter-spacing`, `motion`)"), "{err}");
+    assert!(err.message.contains("`nope` is not a theme option (options: `style`, `palette`, `radius`, `border`, `elevation`, `card-style`, `sidebar`, `header`, `control-radius`, `card-radius`, `density`, `padding`, `gap`, `control-size`, `icon-size`, `text-size`, `font`, `heading-font`, `font-weight`, `line-height`, `letter-spacing`, `motion`)"), "{err}");
 }
 
 #[test]
@@ -706,10 +710,12 @@ fn theme_panel_has_a_picker_per_option_and_the_mode() {
     let doc = json!({ "type": "ui-theme-panel" });
     let body = plain(&render(doc));
     let labels: Vec<&str> = body.split(r#"<div aria-hidden="true">"#).skip(1).map(|r| &r[..r.find('<').unwrap()]).collect();
-    // The palette first and chart colours (not registered here) last.
+    // The style and the palette first and chart colours (not registered here) last.
     // Custom colours come with the palette, which has a `custom` choice.
-    assert_eq!(labels, ["Colour", "Custom colours", "Radius", "Borders", "Shadows", "Card style", "Sidebar", "Header", "Control radius", "Card radius", "Density", "Padding", "Gaps", "Control size", "Icon size", "Text size", "Font", "Heading font", "Weight", "Line height", "Letter spacing", "Motion", "Mode"], "{body}");
+    assert_eq!(labels, ["Style", "Colour", "Custom colours", "Radius", "Borders", "Shadows", "Card style", "Sidebar", "Header", "Control radius", "Card radius", "Density", "Padding", "Gaps", "Control size", "Icon size", "Text size", "Font", "Heading font", "Weight", "Line height", "Letter spacing", "Motion", "Mode"], "{body}");
     assert!(body.contains(r#"data-i-xc="{&quot;option&quot;:&quot;palette&quot;"#) && body.contains(r#"data-i-x="ui-theme-toggle""#), "{body}");
+    // A style's picker carries what it picks: each option, null where it's the default.
+    assert!(body.contains("&quot;editorial&quot;:{&quot;radius&quot;:&quot;0-3&quot;,&quot;border&quot;:null,"), "{body}");
     let some = plain(&render(json!({ "type": "ui-theme-panel", "props": { "options": ["radius"], "mode": false } })));
     assert_eq!(some.matches("data-i-x=").count(), 1, "{some}");
 }

@@ -4481,3 +4481,103 @@ root:
         "\n{result}"
     );
 }
+
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn landing_pages_move_as_they_scroll() {
+    let doc = r##"
+root:
+  type: element
+  children:
+    - type: ui-site-header
+      props: { brand: Northwind, links: [ { label: Product, href: "#rv" }, { label: Pricing, href: "#px" } ] }
+      children: [ { type: ui-button, props: { label: Start } } ]
+    - { type: ui-marquee, attrs: { id: mq }, props: { label: Logos }, children: [ { type: ui-badge, props: { text: Acme } }, { type: ui-badge, props: { text: Globex } } ] }
+    - { type: ui-stat, attrs: { id: st }, props: { label: Riders, value: 1200, countUp: 400 } }
+    - { type: element, style: { height: 2000 } }
+    - type: ui-reveal
+      attrs: { id: rv }
+      props: { stagger: 100, delay: 50 }
+      children: [ { type: text, props: { value: a } }, { type: text, props: { value: b } }, { type: text, props: { value: c } } ]
+    - { type: ui-parallax, attrs: { id: px }, props: { clip: true, speed: 0.3 }, style: { height: 200 }, children: [ { type: element, style: { height: "100%" } } ] }
+    - { type: ui-tilt, attrs: { id: tl }, props: { glare: true, max: 10 }, children: [ { type: ui-card, props: { title: Tilt } } ] }
+    - { type: ui-image, attrs: { id: im }, props: { ratio: 16/9, prompt: A harbour at dusk } }
+    - { type: ui-pattern, attrs: { id: pt }, props: { kind: dither, colors: ["#000000", "#ffffff"], cell: 4, height: 40 }, style: { width: 400 } }
+    - { type: ui-hero, attrs: { id: hr }, props: { title: Hello, eyebrow: New }, children: [ { type: ui-button, props: { label: Go } } ] }
+    - { type: element, style: { height: 1500 } }
+"##;
+    let driver = r##"
+        const html = document.documentElement;
+        log("fonts", [...document.fonts].filter((f) => f.family.replace(/['"]/g, "") === "Fraunces").length, [...document.fonts].some((f) => f.family.replace(/['"]/g, "") === "Instrument Serif"));
+        log("ready", html.hasAttribute("data-ui-reveal"), html.hasAttribute("data-ui-motion-live"));
+        // Counting up from 0 (the server wrote 1,200); frames are few on this clock, so
+        // the count itself was tried in a browser.
+        log("stat", $("#st [data-stat-figure]").textContent);
+        const rv = $("#rv"), kids = [...rv.children];
+        log("hidden", rv.hasAttribute("data-revealed"), getComputedStyle(kids[0]).opacity);
+        rv.scrollIntoView({ block: "center" });
+        await until(() => rv.hasAttribute("data-revealed"));
+        log("shown", kids.map((k) => k.style.getPropertyValue("--reveal-delay")).join(" "), rv.hasAttribute("data-revealing"));
+        await wait(1200);
+        log("settled", rv.hasAttribute("data-revealing"), getComputedStyle(kids[2]).opacity);
+        const px = $("#px"), layer = px.firstElementChild;
+        px.scrollIntoView({ block: "start" });
+        await until(() => parseFloat(layer.style.transform.split(",")[1]) < 0);
+        const room = parseFloat(px.style.getPropertyValue("--parallax-room")), y = parseFloat(layer.style.transform.split(",")[1]);
+        log("parallax", room > 0, y < 0, Math.abs(y) <= room);
+        const tl = $("#tl"), r = tl.getBoundingClientRect();
+        pointer("pointermove", r.right - 2, r.top + 2, tl);
+        log("tilt", tl.hasAttribute("data-tilting"), parseFloat(tl.style.getPropertyValue("--tilt-y")) > 9, parseFloat(tl.style.getPropertyValue("--tilt-x")) > 9, !!tl.querySelector("[data-tilt-glare]"));
+        tl.dispatchEvent(new PointerEvent("pointerleave"));
+        log("untilt", tl.hasAttribute("data-tilting"), tl.style.getPropertyValue("--tilt-y"));
+        const im = $("#im [data-image-frame]");
+        log("image", im.getAttribute("data-image-prompt"), im.querySelector("[role=img]").getAttribute("aria-label"));
+        const pt = $("#pt"), cv = pt.querySelector("canvas");
+        const px0 = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data, shades = new Set();
+        for (let i = 0; i < px0.length; i += 4) shades.add(px0[i]);
+        log("pattern", cv.width, cv.height, [...shades].sort((a, b) => a - b).join(","));
+        log("hero", $("#hr h1").textContent, $("#hr [data-hero-eyebrow]").textContent, $("#hr").getAttribute("data-layout"), $("#hr").getAttribute("data-align"));
+        window.scrollTo(0, 0);
+        dispatchEvent(new Event("scroll"));
+        await until(() => !$("header").hasAttribute("data-scrolled"));
+        const mq = $("#mq");
+        log("marquee", mq.hasAttribute("data-running"), mq.querySelectorAll(":scope > [data-marquee-track]").length > 1, mq.querySelector(":scope > [data-marquee-track] + [data-marquee-track]").inert);
+
+        const header = $("header");
+        log("header", header.hasAttribute("data-scrolled"));
+        window.scrollTo(0, 300);
+        dispatchEvent(new Event("scroll"));
+        await until(() => header.hasAttribute("data-scrolled"));
+        log("scrolled", header.hasAttribute("data-scrolled"));
+        const menu = header.querySelector("[data-site-menu]"), button = header.querySelector("[data-menu-button]");
+        menu.showPopover(); await wait(10);
+        log("menu", button.getAttribute("aria-expanded"), menu.querySelectorAll("a").length);
+        menu.querySelector("a").click(); await wait(10);
+        log("closed", menu.matches(":popover-open"), button.getAttribute("aria-expanded"));
+"##;
+    // Transitions finish at once, so what a reveal shows is there to measure.
+    let Some(result) = run_with("landing", doc, driver, "<style>* { transition: none !important; }</style>") else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "fonts 2 true",
+            "ready true true",
+            "stat 0",
+            "hidden false 0",
+            "shown 50ms 150ms 250ms true",
+            "settled false 1",
+            "parallax true true true",
+            "tilt true true true true",
+            "untilt false ",
+            "image A harbour at dusk A harbour at dusk",
+            "pattern 100 10 0,255",
+            "hero Hello New stack center",
+            "marquee true true true",
+            "header false",
+            "scrolled true",
+            "menu true 2",
+            "closed false false",
+        ],
+        "\n{result}"
+    );
+}

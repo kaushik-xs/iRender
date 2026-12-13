@@ -40,6 +40,9 @@ for block in login-03 login-04 login-05 signup signup-02 sidebar-03 sidebar-07 s
 done
 $irender render examples/blocks/dashboard-01.yaml --data examples/blocks/dashboard-01.data.json \
   --ui-kit --chart-kit --icon-kit --title "dashboard-01" -o "$out/blocks/dashboard-01.html"
+$irender render examples/blocks/landing-01.yaml --ui-kit --chart-kit --icon-kit --title "landing-01" -o "$out/blocks/landing-01.html"
+# Its prompted pictures come from serve.py's stand-in picture endpoint.
+$irender render examples/blocks/landing-02.yaml --ui-kit --icon-kit --picture-url "api/picture?prompt={prompt}" --title "landing-02" -o "$out/blocks/landing-02.html"
 for block in data-table-01 data-table-02 inventory-01; do
   $irender render "examples/blocks/$block.yaml" --data "examples/blocks/$block.data.json" \
     --ui-kit --chart-kit --icon-kit --title "$block" -o "$out/blocks/$block.html"

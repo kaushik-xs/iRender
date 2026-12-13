@@ -42,6 +42,7 @@ const STAT_PROPS: &[PropDef] = &[
     PropDef::new("variant", PropKind::Enum(&["card", "plain"]), "Default `card`"),
     PropDef::new("loading", PropKind::Any, "Placeholders in place of the figures"),
     PropDef::new("locale", PropKind::String, "How numbers are written (default: the document's `lang`, else the browser's)"),
+    PropDef::new("countUp", PropKind::Any, "Count up from 0 to a number the first time it scrolls into view: `true`, or how long it takes in ms (default 1200). Not for readers who prefer less motion"),
 ];
 
 static STAT: LazyLock<StyleBlock> = LazyLock::new(|| {
@@ -95,7 +96,7 @@ impl Component for Stat {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        let mut config = widget::config(cx, node, &["value", "previous", "change", "trend", "target", "targetLabel"], &["format", "currency", "decimals", "changeAs", "goodWhen"], &[])?;
+        let mut config = widget::config(cx, node, &["value", "previous", "change", "trend", "target", "targetLabel"], &["format", "currency", "decimals", "changeAs", "goodWhen", "countUp"], &[])?;
         config.insert("locale".into(), json!(crate::locale(cx, node)));
         widget::kit(cx);
         cx.global_js("ui-stat", SCRIPT);

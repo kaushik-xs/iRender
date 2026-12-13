@@ -13,6 +13,11 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                     page renders: in the browser with irender-wasm, or through api/render.
                     "photos …" gets UI rendered here (`html`, with `irender render --embed`).
   api/render        POST { ui }: a message's UI rendered to markup, under the untrusted policy
+  api/picture       an SVG picture for a `ui-image` prompt (`?prompt=a harbour at dawn`), for
+                    `irender render --picture-url "api/picture?prompt={prompt}"`. A stand-in that
+                    draws a scene from the prompt's words (dawn, night, sea, garden, room, city …)
+                    the same way each time; a real host calls an image generator or a stock
+                    search here instead, keeps what it gets and answers that.
   api/budget        JSON: the projects under a team in the budget block (`?parent=<team id>`),
                     for ui-data-table's `childrenUrl`.
   api/shipments     JSON: 5,000 made-up shipments for the data table blocks, a batch at a time.
@@ -693,9 +698,79 @@ def metrics():
     }
 
 
+# ---------------------------------------------------------------- pictures from prompts
+
+def picture_svg(prompt):
+    """A scene drawn from a prompt's words, the same each time for the same prompt: a sky
+    for the time of day, the sun or moon, hills, water or a room with a window. It stands
+    in for a picture generator; see api/picture above."""
+    import hashlib
+    import html as _html
+    words = set(prompt.lower().replace(",", " ").replace(".", " ").split())
+    has = lambda *w: bool(words & set(w))
+    seed = int(hashlib.sha1(prompt.encode()).hexdigest()[:8], 16)
+    rnd = random.Random(seed)
+    if has("night", "moon", "stars", "evening", "midnight"):
+        sky, glow, light = ("#0f172a", "#1e3a8a"), "#e2e8f0", 0.2
+    elif has("dawn", "sunrise", "morning"):
+        sky, glow, light = ("#fbcfe8", "#fde68a"), "#fff7ed", 0.85
+    elif has("sunset", "dusk", "golden", "autumn"):
+        sky, glow, light = ("#7c2d12", "#fb923c"), "#fde68a", 0.6
+    elif has("snow", "winter", "ice"):
+        sky, glow, light = ("#cbd5e1", "#f8fafc"), "#ffffff", 0.95
+    else:
+        sky, glow, light = ("#7dd3fc", "#e0f2fe"), "#fef9c3", 0.9
+    land = "#166534" if has("garden", "forest", "park", "tree", "trees", "field", "green", "meadow") else \
+        "#d6a76c" if has("desert", "sand", "beach", "dune") else "#f1f5f9" if has("snow", "winter") else "#4d7c0f"
+    dark = lambda hexc, k: "#" + "".join(f"{max(0, min(255, int(int(hexc[i:i + 2], 16) * k))):02x}" for i in (1, 3, 5))
+    shade = 0.45 + 0.55 * light
+    w, h = 1200, 800
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" preserveAspectRatio="xMidYMid slice">',
+             f'<title>{_html.escape(prompt)}</title>',
+             f'<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{sky[0]}"/>'
+             f'<stop offset="1" stop-color="{sky[1]}"/></linearGradient></defs>',
+             f'<rect width="{w}" height="{h}" fill="url(#s)"/>']
+    sx, sy = rnd.randint(200, 1000), rnd.randint(140, 320)
+    parts.append(f'<circle cx="{sx}" cy="{sy}" r="{rnd.randint(50, 90)}" fill="{glow}" opacity="0.9"/>')
+    if has("city", "office", "street", "town", "buildings"):
+        x = 0
+        while x < w:
+            bw, bh = rnd.randint(60, 140), rnd.randint(180, 420)
+            parts.append(f'<rect x="{x}" y="{h - 160 - bh}" width="{bw - 6}" height="{bh + 160}" fill="{dark("#475569", shade)}"/>')
+            x += bw
+    for i, k in enumerate((0.75, 0.9, 1.05)):
+        base = h * (0.55 + 0.1 * i)
+        pts = " ".join(f"{x},{base - rnd.randint(0, 90) * (1 - i * 0.25):.0f}" for x in range(0, w + 200, 200))
+        parts.append(f'<polyline points="0,{h} {pts} {w},{h}" fill="{dark(land, shade * k * (1.15 - 0.15 * i))}"/>')
+    if has("sea", "ocean", "harbour", "harbor", "lake", "water", "shore", "river", "coast", "beach", "boat"):
+        parts.append(f'<rect y="{h * 0.68:.0f}" width="{w}" height="{h * 0.32:.0f}" fill="{dark("#1d4ed8", shade)}" opacity="0.85"/>')
+        for _ in range(14):
+            y = rnd.randint(int(h * 0.7), h - 10)
+            x = rnd.randint(0, w - 120)
+            parts.append(f'<rect x="{x}" y="{y}" width="{rnd.randint(40, 160)}" height="3" rx="1.5" fill="{glow}" opacity="0.35"/>')
+    if has("room", "interior", "kitchen", "bedroom", "inside", "living", "cafe", "café", "desk"):
+        # A wall with a window onto the scene behind it.
+        wall = dark("#e7d8c4", 0.6 + 0.4 * light)
+        parts.append(f'<path d="M0 0H{w}V{h}H0Z M400 120H800V560H400Z" fill="{wall}" fill-rule="evenodd"/>')
+        parts.append(f'<rect x="400" y="120" width="400" height="440" fill="none" stroke="{dark(wall, 0.7)}" stroke-width="18"/>')
+        parts.append(f'<rect y="{h - 150}" width="{w}" height="150" fill="{dark(wall, 0.55)}"/>')
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path.endswith("/api/picture"):
+            from urllib.parse import parse_qs, urlsplit
+            prompt = parse_qs(urlsplit(self.path).query).get("prompt", [""])[0][:300]
+            body = picture_svg(prompt or "a landscape").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         if path.endswith("/api/live/metrics"):
             return self.send_json(metrics())
         if path.endswith("/api/patients/changes"):

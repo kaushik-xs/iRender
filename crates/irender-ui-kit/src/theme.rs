@@ -21,7 +21,7 @@ fn preset() -> Json {
                     "primary": "#fafafa", "primary-hover": "#e4e4e7", "on-primary": "#18181b",
                     "surface": "#09090b", "text": "#fafafa", "muted": "#a1a1aa", "border": "#27272a",
                     "secondary": "#27272a", "on-secondary": "#fafafa", "accent": "#27272a", "subtle": "#27272a",
-                    "destructive": "#ef4444", "on-destructive": "#fafafa", "ring": "#52525b"
+                    "destructive": "#dc2626", "on-destructive": "#fafafa", "ring": "#52525b"
                 }
             }
         }
@@ -69,19 +69,19 @@ fn options() -> Json {
             ["#1c1917", "#292524", "#fafaf9", "#ffffff", "#0c0a09", "#78716c", "#e7e5e4", "#f5f5f4", "#a8a29e", "#fafaf9"],
             ["#fafaf9", "#e7e5e4", "#1c1917", "#0c0a09", "#fafaf9", "#a8a29e", "#292524", "#292524", "#57534e", "#1c1917"],
         ),
-        "rose": accent(["#e11d48", "#be123c", "#fff1f2"], ["#e11d48", "#f43f5e", "#fff1f2"],
+        "rose": accent(["#be123c", "#9f1239", "#fff1f2"], ["#be123c", "#e11d48", "#fff1f2"],
             ["#e11d48", "#fb7185", "#9f1239", "#fda4af", "#be123c", "#f43f5e", "#881337", "#fecdd3"],
             ["#f43f5e", "#fda4af", "#e11d48", "#fecdd3", "#be123c", "#fb7185", "#9f1239", "#ffe4e6"]),
         "blue": accent(["#2563eb", "#1d4ed8", "#eff6ff"], ["#3b82f6", "#60a5fa", "#0b1120"],
             ["#2563eb", "#60a5fa", "#1e40af", "#93c5fd", "#1d4ed8", "#3b82f6", "#1e3a8a", "#bfdbfe"],
             ["#3b82f6", "#93c5fd", "#2563eb", "#bfdbfe", "#1d4ed8", "#60a5fa", "#1e40af", "#dbeafe"]),
-        "green": accent(["#16a34a", "#15803d", "#f0fdf4"], ["#22c55e", "#4ade80", "#052e16"],
+        "green": accent(["#15803d", "#166534", "#f0fdf4"], ["#22c55e", "#4ade80", "#052e16"],
             ["#16a34a", "#4ade80", "#166534", "#86efac", "#15803d", "#22c55e", "#14532d", "#bbf7d0"],
             ["#22c55e", "#86efac", "#16a34a", "#bbf7d0", "#15803d", "#4ade80", "#166534", "#dcfce7"]),
-        "orange": accent(["#ea580c", "#c2410c", "#fff7ed"], ["#f97316", "#fb923c", "#431407"],
+        "orange": accent(["#c2410c", "#9a3412", "#fff7ed"], ["#f97316", "#fb923c", "#431407"],
             ["#ea580c", "#fb923c", "#9a3412", "#fdba74", "#c2410c", "#f97316", "#7c2d12", "#fed7aa"],
             ["#f97316", "#fdba74", "#ea580c", "#fed7aa", "#c2410c", "#fb923c", "#9a3412", "#ffedd5"]),
-        "violet": accent(["#7c3aed", "#6d28d9", "#f5f3ff"], ["#8b5cf6", "#a78bfa", "#f5f3ff"],
+        "violet": accent(["#7c3aed", "#6d28d9", "#f5f3ff"], ["#7c3aed", "#8b5cf6", "#f5f3ff"],
             ["#7c3aed", "#a78bfa", "#5b21b6", "#c4b5fd", "#6d28d9", "#8b5cf6", "#4c1d95", "#ddd6fe"],
             ["#8b5cf6", "#c4b5fd", "#7c3aed", "#ddd6fe", "#6d28d9", "#a78bfa", "#5b21b6", "#ede9fe"]),
     });
@@ -99,14 +99,33 @@ fn options() -> Json {
     };
     let font = |label: &str, family: &str| json!({ "label": label, "tokens": { "font": { "body": family } } });
     let set = |label: &str, tokens: Json| json!({ "label": label, "tokens": tokens });
-    const SANS: &str = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-    const SERIF: &str = "ui-serif, Georgia, Cambria, 'Times New Roman', serif";
-    const MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    use crate::fonts::{FONTS, MONO, SANS, SERIF};
     let weights = |label: &str, m: u32, s: u32, b: u32| set(label, json!({ "font": { "weight": { "medium": m, "semibold": s, "bold": b } } }));
     let elevation = |label: &str, control: &str, card: &str, raised: &str, popover: &str, dialog: &str| {
         set(label, json!({ "elevation": { "control": control, "card": card, "card-raised": raised, "popover": popover, "dialog": dialog } }))
     };
+    // The text's font and the headings': the system's sans, serif or mono, or a web
+    // font (`fonts.rs`), whose file loads only once it's picked.
+    let mut text_fonts = json!({ "sans": font("Sans", SANS), "serif": font("Serif", SERIF), "mono": font("Mono", MONO) });
+    let mut heading_fonts = json!({
+        "text": set("Same as text", json!({})),
+        "sans": set("Sans", json!({ "font": { "heading": SANS } })),
+        "serif": set("Serif", json!({ "font": { "heading": SERIF } })),
+        "mono": set("Mono", json!({ "font": { "heading": MONO } })),
+    });
+    for f in FONTS {
+        text_fonts[f.id] = font(f.family, &f.stack());
+        heading_fonts[f.id] = set(f.family, json!({ "font": { "heading": f.stack() } }));
+    }
+    // Styles (`STYLES`): each sets the shape and type options at once. Their own tokens
+    // are none; picking one picks the options it names (`ui-theme-option`), and a
+    // document's `style` default becomes those options' defaults (`apply_theme`).
+    let mut styles = json!({ "default": set("Default", json!({})) });
+    for s in STYLES {
+        styles[s.id] = set(s.label, json!({}));
+    }
     json!({
+        "style": { "label": "Style", "default": "default", "choices": styles },
         "palette": { "label": "Colour", "default": "zinc", "choices": palette },
         "radius": { "label": "Radius", "default": "0-5", "choices": {
             "0": radius("0", "0px", "0px", "0px"),
@@ -190,19 +209,10 @@ fn options() -> Json {
             "default": scale("Default", "font.scale", 1.0),
             "large": scale("Large", "font.scale", 1.125),
         } },
-        "font": { "label": "Font", "default": "sans", "choices": {
-            "sans": font("Sans", SANS),
-            "serif": font("Serif", SERIF),
-            "mono": font("Mono", MONO),
-        } },
+        "font": { "label": "Font", "default": "sans", "choices": text_fonts },
         // Typography beyond the font: headings, weights, line height and tracking.
         // Headings keep the text's font until one is picked.
-        "heading-font": { "label": "Heading font", "default": "text", "choices": {
-            "text": set("Same as text", json!({})),
-            "sans": set("Sans", json!({ "font": { "heading": SANS } })),
-            "serif": set("Serif", json!({ "font": { "heading": SERIF } })),
-            "mono": set("Mono", json!({ "font": { "heading": MONO } })),
-        } },
+        "heading-font": { "label": "Heading font", "default": "text", "choices": heading_fonts },
         "font-weight": { "label": "Weight", "default": "default", "choices": {
             "lighter": weights("Lighter", 400, 500, 600),
             "default": weights("Default", 500, 600, 700),
@@ -228,6 +238,76 @@ fn options() -> Json {
             "none": scale("None", "motion.scale", 0.0),
         } },
     })
+}
+
+/// A named style: the choice it makes for some of `STYLE_OPTIONS`; the rest stay at the
+/// kit's defaults.
+pub(crate) struct Style {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub sets: &'static [(&'static str, &'static str)],
+}
+
+/// The options a style decides: shape, spacing and type. Not the colours, which are the
+/// brand's, nor the sidebar, header, sizes of controls and icons, or motion.
+pub(crate) const STYLE_OPTIONS: &[&str] = &[
+    "radius", "border", "elevation", "card-style", "control-radius", "card-radius", "density", "padding", "gap",
+    "text-size", "font", "heading-font", "font-weight", "line-height", "letter-spacing",
+];
+
+pub(crate) const STYLES: &[Style] = &[
+    // A magazine's page: a serif to read, a display serif for headings, hairline cards
+    // without shadows, small corners, room around everything, lighter weights.
+    Style { id: "editorial", label: "Editorial", sets: &[
+        ("font", "newsreader"), ("heading-font", "instrument-serif"), ("radius", "0-3"), ("card-radius", "small"),
+        ("elevation", "flat"), ("card-style", "outlined"), ("text-size", "large"), ("line-height", "relaxed"),
+        ("font-weight", "lighter"), ("gap", "roomy"),
+    ] },
+    // Quiet and soft: a rounded sans, a soft serif for headings, flat filled cards with
+    // no lines, generous corners and padding.
+    Style { id: "warm-minimal", label: "Warm minimal", sets: &[
+        ("font", "dm-sans"), ("heading-font", "fraunces"), ("radius", "0-75"), ("elevation", "flat"),
+        ("card-style", "flat"), ("padding", "roomy"), ("gap", "roomy"), ("line-height", "relaxed"),
+    ] },
+    // Depth without lines: raised cards and controls, large round corners, a friendly
+    // geometric sans.
+    Style { id: "soft-depth", label: "Soft depth", sets: &[
+        ("font", "manrope"), ("radius", "1"), ("card-radius", "x-large"), ("control-radius", "round"),
+        ("elevation", "raised"), ("card-style", "elevated"), ("padding", "roomy"), ("font-weight", "bolder"),
+    ] },
+    // A tool's: compact, hairlines and small corners, a neutral sans set tight.
+    Style { id: "crisp", label: "Crisp", sets: &[
+        ("font", "geist"), ("radius", "0-3"), ("elevation", "flat"), ("card-style", "outlined"),
+        ("density", "compact"), ("letter-spacing", "tight"), ("line-height", "tight"),
+    ] },
+    // Loud: square corners, thick borders, a grotesque for headings, heavy weights.
+    Style { id: "bold", label: "Bold", sets: &[
+        ("font", "inter"), ("heading-font", "space-grotesk"), ("radius", "0"), ("border", "thick"),
+        ("elevation", "flat"), ("card-style", "outlined"), ("font-weight", "bolder"), ("letter-spacing", "tight"),
+    ] },
+];
+
+/// What picking each style picks: for every style, each of `STYLE_OPTIONS` and its
+/// choice, `null` where that's the page's default (`defaults`), which clears the pick.
+pub(crate) fn style_picks(defaults: &dyn Fn(&str) -> Option<String>) -> Json {
+    let kit = options();
+    let mut out = json!({});
+    let mut pick = |id: &str, sets: &[(&str, &str)]| {
+        let mut m = json!({});
+        for &o in STYLE_OPTIONS {
+            let choice = sets.iter().find(|(k, _)| *k == o).map(|(_, v)| v.to_string()).or_else(|| kit[o]["default"].as_str().map(String::from));
+            m[o] = match choice {
+                Some(c) if defaults(o).as_deref() != Some(c.as_str()) => json!(c),
+                _ => Json::Null,
+            };
+        }
+        out[id] = m;
+    };
+    pick("default", &[]);
+    for s in STYLES {
+        pick(s.id, s.sets);
+    }
+    out
 }
 
 /// The sidebar's or header's choices: the default, the page's own colour (sidebar only;
@@ -265,6 +345,14 @@ pub fn theme() -> ThemeSpec {
 pub fn apply_theme(doc: &mut Document) {
     let mut merged = preset();
     let own = serde_json::to_value(&doc.theme).expect("a theme serializes");
+    // A style as the default: the options it sets default to its choices, unless the
+    // document picks their defaults itself.
+    let style = own["options"]["style"]["default"].as_str().and_then(|id| STYLES.iter().find(|s| s.id == id));
+    if let Some(style) = style {
+        for (option, choice) in style.sets {
+            merged["options"][option]["default"] = json!(choice);
+        }
+    }
     merge(&mut merged, own);
     doc.theme = serde_json::from_value(merged).expect("merging two themes gives a theme");
 }
@@ -299,5 +387,35 @@ mod tests {
         assert_eq!(color["destructive"], "#dc2626");
         assert_eq!(doc.theme.modes["dark"]["color"]["surface"], "#09090b");
         assert_eq!(doc.theme.variants["brand"], "[data-brand] &");
+    }
+
+    #[test]
+    fn a_style_sets_the_defaults_the_document_leaves() {
+        let mut doc = parse(
+            r##"{ "version": 1, "theme": { "options": { "style": { "default": "editorial" }, "radius": { "default": "1" } } },
+                  "root": { "type": "x" } }"##,
+            Format::Json,
+        )
+        .unwrap();
+        apply_theme(&mut doc);
+        let o = &doc.theme.options;
+        assert_eq!(o["font"].default.as_deref(), Some("newsreader"));
+        assert_eq!(o["heading-font"].default.as_deref(), Some("instrument-serif"));
+        assert_eq!(o["radius"].default.as_deref(), Some("1"), "the document's own default wins");
+        assert_eq!(o["density"].default.as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn every_style_names_real_choices() {
+        let kit = options();
+        for s in STYLES {
+            for (o, c) in s.sets {
+                assert!(STYLE_OPTIONS.contains(o), "{}: {o} isn't a style option", s.id);
+                assert!(kit[o]["choices"].get(c).is_some(), "{}: {o} has no choice {c}", s.id);
+            }
+        }
+        let picks = style_picks(&|o| kit[o]["default"].as_str().map(String::from));
+        assert_eq!(picks["default"]["font"], Json::Null);
+        assert_eq!(picks["editorial"]["font"], "newsreader");
     }
 }

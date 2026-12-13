@@ -1,0 +1,152 @@
+# Block: an editorial landing page for a place to stay. A header that's clear over the
+# hero's picture and turns solid as the page scrolls, a hero over a picture, pictures
+# cropped to a shape with captions that move a little as the page scrolls, a row of
+# words that scrolls by, rooms in a bento grid, one large quote, and a quiet footer. In
+# the editorial style (Newsreader with Instrument Serif headings, small corners, outlined
+# cards, relaxed text) on the stone palette.
+#
+#   cargo run -p irender-cli -- render examples/blocks/landing-02.yaml --ui-kit --icon-kit -o landing-02.html
+version: 1
+theme:
+  options:
+    style: { default: editorial }
+    palette: { default: stone }
+root:
+  type: element
+  style: { min-height: 100svh, background: $color.surface, color: $color.text, overflow-x: clip }
+  children:
+    - type: ui-site-header
+      props:
+        brand: Casa Lumen
+        transparent: true
+        align: center
+        links:
+          - { label: Rooms, href: "#rooms" }
+          - { label: The house, href: "#house" }
+          - { label: Journal, href: "#" }
+      children:
+        - { type: ui-button, props: { label: Book a stay, variant: outline, href: "#" } }
+
+    # ------------------------------------------------------------ hero
+    - type: ui-hero
+      props:
+        layout: background
+        image: media/landing-room.svg
+        focus: 70% 50%
+        size: xl
+        align: start
+        eyebrow: A guesthouse by the water · Six rooms
+        title: Slow mornings, long light.
+        description: An old house on the edge of town, with six rooms, a garden that runs to the shore, and breakfast whenever you come down.
+      style: { padding-inline: "clamp(16px, 6vw, 96px)", min-height: 88svh }
+      children:
+        - { type: ui-button, props: { label: See the rooms, size: lg, variant: secondary, href: "#rooms" } }
+
+    - type: element
+      style: { max-width: 1120, margin: 0 auto, padding: "0 clamp(16px, 4vw, 40px)" }
+      children:
+        # ------------------------------------------------------------ the house
+        - type: element
+          props: { tag: section }
+          attrs: { id: house, aria-label: The house }
+          style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "clamp(24px, 5vw, 72px)", align-items: center, padding: "clamp(64px, 10vw, 140px) 0" }
+          children:
+            - type: ui-reveal
+              props: { stagger: 120 }
+              children:
+                - { type: ui-text, props: { text: The house }, style: { font-size: 13, letter-spacing: 0.12em, text-transform: uppercase, color: $color.muted } }
+                - { type: ui-heading, props: { level: 2, text: "Built in 1908, opened again for guests in 2019." }, style: { font-family: "var(--font-heading)", font-weight: 400, font-size: "clamp(32px, 4.5vw, 52px)", line-height: 1.05, border: 0, padding: 0, margin: "12px 0 20px" } }
+                - { type: ui-text, props: { text: "We kept the floors, the shutters and the stone; we added proper beds, deep baths and a kitchen that bakes every morning. There's no reception desk, just whoever is in the garden." }, style: { font-size: 19, line-height: 1.6, color: $color.muted } }
+            - type: ui-reveal
+              props: { effect: fade }
+              children:
+                - { type: ui-image, props: { src: media/landing-dawn.svg, alt: "The shore at dawn, seen from the garden", ratio: 4/5, focus: 70% 60%, parallax: 0.12, caption: "The view from the garden, about six in the morning." } }
+
+        # ------------------------------------------------------------ words
+        - type: ui-marquee
+          props: { label: What's nearby, speed: 30, gap: 56 }
+          style: { padding: "8px 0", border-block: 1px solid $color.border }
+          children:
+            - { type: text, props: { value: "The harbour, four minutes" }, style: { font-family: "var(--font-heading)", font-size: 32 } }
+            - { type: text, props: { value: "✦" }, style: { color: $color.muted } }
+            - { type: text, props: { value: A bakery that opens at seven }, style: { font-family: "var(--font-heading)", font-size: 32 } }
+            - { type: text, props: { value: "✦" }, style: { color: $color.muted } }
+            - { type: text, props: { value: Swimming off the rocks }, style: { font-family: "var(--font-heading)", font-size: 32, font-style: italic } }
+            - { type: text, props: { value: "✦" }, style: { color: $color.muted } }
+            - { type: text, props: { value: The old lighthouse walk }, style: { font-family: "var(--font-heading)", font-size: 32 } }
+            - { type: text, props: { value: "✦" }, style: { color: $color.muted } }
+
+        # ------------------------------------------------------------ rooms
+        - type: element
+          props: { tag: section }
+          attrs: { id: rooms, aria-labelledby: rooms-title }
+          style: { display: flex, flex-direction: column, gap: 32, padding: "clamp(64px, 10vw, 140px) 0" }
+          children:
+            - type: ui-reveal
+              children:
+                - { type: ui-heading, props: { level: 2, text: "Six rooms, no two alike" }, attrs: { id: rooms-title }, style: { font-family: "var(--font-heading)", font-weight: 400, font-size: "clamp(32px, 4.5vw, 52px)", border: 0, padding: 0 } }
+            - type: ui-reveal
+              props: { stagger: 100 }
+              children:
+                - type: ui-bento
+                  props: { columns: 3, rowHeight: 220 }
+                  children:
+                    - { type: ui-bento-item, props: { colSpan: 2, rowSpan: 2, image: media/landing-room.svg, eyebrow: From 180 a night, title: The garden room, description: "Doors onto the lawn, a bath by the window." } }
+                    - { type: ui-bento-item, props: { tone: muted, eyebrow: From 140, title: The attic, description: "Under the eaves, with a skylight over the bed." } }
+                    - { type: ui-bento-item, props: { image: media/landing-dawn.svg, eyebrow: From 210, title: The sea room } }
+                    - { type: ui-bento-item, props: { tone: dark, eyebrow: All rooms, title: "Breakfast, bikes and the boat are included." } }
+                    - { type: ui-bento-item, props: { colSpan: 2, tone: muted, title: "Two rooms join into a suite for families.", description: "Ask us when you book and we'll keep them together." } }
+
+        # ------------------------------------------------------------ what's included
+        - type: ui-reveal
+          props: { stagger: 80 }
+          children:
+            - type: ui-feature-grid
+              props: { columns: 4, variant: divided }
+              children:
+                - { type: ui-feature, props: { icon: "☕", iconStyle: plain, title: Breakfast till noon, description: Bread from our oven and eggs from next door. } }
+                - { type: ui-feature, props: { icon: "⛵", iconStyle: plain, title: The boat, description: "A little wooden one, for calm days." } }
+                - { type: ui-feature, props: { icon: "🚲", iconStyle: plain, title: Bikes, description: "Six of them, with baskets." } }
+                - { type: ui-feature, props: { icon: "🌿", iconStyle: plain, title: The garden, description: All the way to the water. } }
+
+        # ------------------------------------------------------------ journal
+        # Pictures asked for by `prompt`: the host fills them in when it renders (here
+        # serve.py's api/picture, through `--picture-url`); without one, placeholders.
+        - type: element
+          props: { tag: section }
+          attrs: { aria-labelledby: journal-title }
+          style: { display: flex, flex-direction: column, gap: 24, padding: "clamp(48px, 8vw, 96px) 0 0" }
+          children:
+            - { type: ui-heading, props: { level: 2, text: From the journal }, attrs: { id: journal-title }, style: { font-family: "var(--font-heading)", font-weight: 400, font-size: "clamp(28px, 4vw, 44px)", border: 0, padding: 0 } }
+            - type: ui-reveal
+              props: { stagger: 100 }
+              children:
+                - type: element
+                  style: { display: grid, grid-template-columns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24 }
+                  children:
+                    - { type: ui-image, props: { prompt: "The harbour at dawn, boats on still water", alt: "The harbour at dawn", ratio: 4/3, radius: 4, caption: "Where the boats go out" } }
+                    - { type: ui-image, props: { prompt: "A walled garden in the evening, trees against the sky", alt: "The garden in the evening", ratio: 4/3, radius: 4, caption: "The garden after dinner" } }
+                    - { type: ui-image, props: { prompt: "A bright kitchen room in the morning, a window onto green fields", alt: "The kitchen in the morning", ratio: 4/3, radius: 4, caption: "Breakfast, from seven" } }
+
+        # ------------------------------------------------------------ a quote
+        - type: element
+          props: { tag: section }
+          attrs: { aria-label: From the guest book }
+          style: { padding: "clamp(64px, 10vw, 140px) 0", display: flex, justify-content: center }
+          children:
+            - type: ui-reveal
+              props: { effect: blur }
+              children:
+                - type: ui-testimonial
+                  props: { variant: large, quote: "We meant to stay three nights and stayed nine. The light in the garden room at four in the afternoon is worth the trip alone.", author: Ines and Jakob, role: "Guests, last September" }
+                  style: { max-width: 820, text-align: center, align-items: center }
+
+    - type: ui-site-footer
+      props:
+        tone: muted
+        brand: Casa Lumen
+        description: A guesthouse by the water. Six rooms, open March to November.
+        note: Sample content.
+        columns:
+          - { title: Stay, links: [ { label: Rooms, href: "#rooms" }, { label: Book, href: "#" }, { label: Gift a stay, href: "#" } ] }
+          - { title: The house, links: [ { label: Our story, href: "#house" }, { label: Getting here, href: "#" }, { label: Journal, href: "#" } ] }

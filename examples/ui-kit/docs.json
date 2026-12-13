@@ -96,7 +96,22 @@
   "ui-data-source": "2026-11-27",
   "ui-data-query": "2026-11-27",
   "ui-data-conflicts": "2026-11-27",
-  "ui-stream": "2026-12-11"
+  "ui-stream": "2026-12-11",
+  "ui-reveal": "2026-12-12",
+  "ui-parallax": "2026-12-12",
+  "ui-tilt": "2026-12-12",
+  "ui-marquee": "2026-12-12",
+  "ui-pattern": "2026-12-12",
+  "ui-image": "2026-12-12",
+  "ui-hero": "2026-12-12",
+  "ui-feature-grid": "2026-12-12",
+  "ui-feature": "2026-12-12",
+  "ui-bento": "2026-12-12",
+  "ui-bento-item": "2026-12-12",
+  "ui-testimonial": "2026-12-12",
+  "ui-logo-cloud": "2026-12-12",
+  "ui-site-header": "2026-12-12",
+  "ui-site-footer": "2026-12-12"
  },
  "sections": [
   {
@@ -111,8 +126,8 @@
    "id": "theme",
    "group": "Getting started",
    "title": "Theming",
-   "summary": "The kit reads its colours, radius, density, text size and font from theme tokens. Theme options let people choose between sets of them on the page, and the choice is kept and applied before the page shows, on every page that uses the kit. The light and dark mode is a theme option too.",
-   "usage": "- { type: ui-theme-toggle }                                   # System, Light, Dark\n- { type: ui-theme-option, props: { option: palette, swatch: color.primary } }\n- { type: ui-popover, props: { trigger: Theme }, children: [ { type: ui-theme-panel } ] }",
+   "summary": "The kit reads its colours, radius, density, text size and font from theme tokens. Theme options let people choose between sets of them on the page, and the choice is kept and applied before the page shows, on every page that uses the kit. The light and dark mode is a theme option too. A style (editorial, warm minimal, soft depth, crisp, bold) sets the shape, spacing and type options at once. Fonts include open-licence web fonts (Inter, Geist, Fraunces, Instrument Serif and more), loaded only once picked.",
+   "usage": "- { type: ui-theme-toggle }                                   # System, Light, Dark\n- { type: ui-theme-option, props: { option: palette, swatch: color.primary } }\n- { type: ui-theme-option, props: { option: style } }   # several options at once\n- { type: ui-popover, props: { trigger: Theme }, children: [ { type: ui-theme-panel } ] }",
    "components": [
     "ui-theme-toggle",
     "ui-theme-option",
@@ -658,7 +673,7 @@
    "id": "stat",
    "group": "Data display",
    "title": "Stat",
-   "summary": "A figure with its change from before, a small trend line, and progress to a target. A change's colour says whether it's good.",
+   "summary": "A figure with its change from before, a small trend line, and progress to a target. A change's colour says whether it's good. With countUp, the figure counts up from 0 the first time it scrolls into view.",
    "usage": "- type: ui-stat\n  props: { label: Revenue, value: \"{{ revenue }}\", format: currency, currency: EUR, previous: 41000, changeLabel: vs last month, trend: [3, 5, 4, 6, 8] }",
    "components": [
     "ui-stat"
@@ -1337,6 +1352,130 @@
    "usage": "app: { name: Notes, files: [ { url: \"./\", accept: { text/markdown: [.md] } } ] }\nroot: { type: ui-file-handler, props: { bind: file, accept: { text/markdown: [.md] }, save: \"{{ draft }}\", bindDirty: dirty } }",
    "components": [
     "ui-file-handler"
+   ]
+  },
+  {
+   "id": "reveal",
+   "group": "Motion",
+   "title": "Reveal",
+   "summary": "Children fade or slide in as they scroll into view, one after another. Nothing is hidden without scripts, in print, or for readers who prefer less motion, and the theme's motion option paces it.",
+   "usage": "- type: ui-reveal\n  props: { effect: up, stagger: 90 }\n  children: [ { type: ui-card, props: { title: One } }, { type: ui-card, props: { title: Two } } ]",
+   "components": [
+    "ui-reveal"
+   ]
+  },
+  {
+   "id": "parallax",
+   "group": "Motion",
+   "title": "Parallax",
+   "summary": "Content that moves a little slower or faster than the page as it scrolls, for depth behind a hero or a picture moving within its frame.",
+   "usage": "- type: ui-parallax\n  props: { speed: 0.2, clip: true }\n  style: { height: 320 }\n  children: [ { type: ui-image, props: { src: hills.jpg, alt: \"\" } } ]",
+   "components": [
+    "ui-parallax"
+   ]
+  },
+  {
+   "id": "tilt",
+   "group": "Motion",
+   "title": "Tilt",
+   "summary": "Leans towards the pointer in 3D, with an optional glare, for a product shot or a feature card. Not on touch.",
+   "usage": "- type: ui-tilt\n  props: { max: 8, glare: true }\n  children: [ { type: ui-card, props: { title: Pro plan } } ]",
+   "components": [
+    "ui-tilt"
+   ]
+  },
+  {
+   "id": "marquee",
+   "group": "Motion",
+   "title": "Marquee",
+   "summary": "A row that scrolls by in a loop: logos, quotes, tags. It stops under the pointer and is a row to scroll by hand for readers who prefer less motion.",
+   "usage": "- type: ui-marquee\n  props: { label: Customers, speed: 40 }\n  children: [ { type: ui-badge, props: { text: Acme } }, { type: ui-badge, props: { text: Globex } } ]",
+   "components": [
+    "ui-marquee"
+   ]
+  },
+  {
+   "id": "pattern",
+   "group": "Motion",
+   "title": "Pattern",
+   "summary": "A picture drawn from settings for backgrounds and covers: an ordered dither of a gradient or a picture, halftone dots, a drifting mesh of colour, or grain. Children sit on it.",
+   "usage": "- type: ui-pattern\n  props: { kind: dither, colors: [\"#1e1b4b\", \"#c2410c\", \"#fde68a\"], animate: true, height: 280 }\n  children: [ { type: ui-heading, props: { text: Launch week } } ]",
+   "components": [
+    "ui-pattern"
+   ]
+  },
+  {
+   "id": "image",
+   "group": "Landing pages",
+   "title": "Image",
+   "summary": "A picture with art direction: the shape it's cropped to and the point it keeps in view, a gradient over it so words on it read, a caption, and parallax. Without a picture it shows a placeholder, and `prompt` tells the host what to put there.",
+   "usage": "- type: ui-image\n  props: { src: shore.jpg, alt: The shore at dawn, ratio: 16/9, focus: 50% 30%, overlay: bottom }\n  children: [ { type: ui-heading, props: { text: Mornings by the water } } ]",
+   "components": [
+    "ui-image"
+   ]
+  },
+  {
+   "id": "hero",
+   "group": "Landing pages",
+   "title": "Hero",
+   "summary": "A page's opening: an eyebrow, a big title in the heading font, a line under it and actions, alone, beside a picture or over one.",
+   "usage": "- type: ui-hero\n  props: { eyebrow: New, title: Rotas your team likes, description: Fair schedules in seconds., image: app.png }\n  children: [ { type: ui-button, props: { label: Start free, size: lg } } ]",
+   "components": [
+    "ui-hero"
+   ]
+  },
+  {
+   "id": "features",
+   "group": "Landing pages",
+   "title": "Features",
+   "summary": "What something does or has, as a grid of icons, titles and a line each, plain, in cards or with lines between.",
+   "usage": "- type: ui-feature-grid\n  props: { columns: 3 }\n  children:\n    - { type: ui-feature, props: { icon: calendar, title: Plans the week, description: A fair draft in seconds. } }",
+   "components": [
+    "ui-feature-grid",
+    "ui-feature"
+   ]
+  },
+  {
+   "id": "bento",
+   "group": "Landing pages",
+   "title": "Bento grid",
+   "summary": "Tiles of different sizes packed into a grid: words, a picture behind them, a tone, or anything as children. One column on a phone.",
+   "usage": "- type: ui-bento\n  props: { columns: 3 }\n  children:\n    - { type: ui-bento-item, props: { colSpan: 2, rowSpan: 2, title: The week view, image: week.png } }\n    - { type: ui-bento-item, props: { tone: primary, title: 14 hours saved } }",
+   "components": [
+    "ui-bento",
+    "ui-bento-item"
+   ]
+  },
+  {
+   "id": "testimonial",
+   "group": "Landing pages",
+   "title": "Testimonial",
+   "summary": "A quote with who said it, their picture or initials and stars; in a card, plain, or large on its own.",
+   "usage": "- { type: ui-testimonial, props: { quote: \"It paid for itself in a month.\", author: Priya Raman, role: Ward manager, rating: 5 } }",
+   "components": [
+    "ui-testimonial"
+   ]
+  },
+  {
+   "id": "logo-cloud",
+   "group": "Landing pages",
+   "title": "Logo cloud",
+   "summary": "Customers', partners' or press logos in a row, grey until hovered, wrapping or scrolling by.",
+   "usage": "- type: ui-logo-cloud\n  props: { title: Trusted by, items: [ { name: Acme, src: acme.svg }, { name: Globex } ] }",
+   "components": [
+    "ui-logo-cloud"
+   ]
+  },
+  {
+   "id": "site-header",
+   "group": "Landing pages",
+   "title": "Site header and footer",
+   "nav": "Site header",
+   "summary": "A site's own header and footer. The header is sticky and turns translucent as the page scrolls, can sit clear over a hero, and on a phone opens its links from a menu button. The footer has columns of links and the small print.",
+   "usage": "- type: ui-site-header\n  props: { brand: Northwind, links: [ { label: Product, href: \"#product\" }, { label: Pricing, href: /pricing } ] }\n  children: [ { type: ui-button, props: { label: Start free } } ]\n- type: ui-site-footer\n  props: { brand: Northwind, note: \"© 2026 Northwind\", columns: [ { title: Product, links: [ { label: Pricing, href: /pricing } ] } ] }",
+   "components": [
+    "ui-site-header",
+    "ui-site-footer"
    ]
   }
  ]

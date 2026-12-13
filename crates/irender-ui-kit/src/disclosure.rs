@@ -637,7 +637,15 @@ impl Component for ThemeOption {
             .base_style_ref(&TOGGLE_GROUP)
             .attr("role", "group")
             .attr("aria-label", node.prop("label").cloned().unwrap_or_else(|| lit(option.label.clone())))
-            .behavior("ui-theme-option", json!({ "option": name, "fallback": option.default, "bind": cx.prop_string(node, "bind") }));
+            .behavior("ui-theme-option", {
+                let mut config = json!({ "option": name, "fallback": option.default, "bind": cx.prop_string(node, "bind") });
+                // A style picks the shape and type options with it.
+                if name == "style" {
+                    let theme = cx.theme();
+                    config["picks"] = crate::theme::style_picks(&|o| theme.options().get(o).map(|x| x.default.clone()));
+                }
+                config
+            });
         cx.open(&group, node)?;
         // The server can't know the stored choice; the behaviour corrects `aria-pressed`.
         for (key, c) in &option.choices {
@@ -951,14 +959,15 @@ impl Component for ThemePanel {
         let all = cx.theme().options().clone();
         let names: Vec<String> = match cx.prop(node, "options") {
             Some(Json::Array(list)) => list.iter().map(expr::stringify).collect(),
-            // The palette first and chart colours last, whatever order the kits' themes
-            // were merged in; the rest as the theme has them.
+            // The style and the palette first and chart colours last, whatever order the
+            // kits' themes were merged in; the rest as the theme has them.
             _ => {
                 let mut keys: Vec<String> = all.keys().cloned().collect();
                 keys.sort_by_key(|k| match k.as_str() {
-                    "palette" => 0,
-                    "chart" => 2,
-                    _ => 1,
+                    "style" => 0,
+                    "palette" => 1,
+                    "chart" => 3,
+                    _ => 2,
                 });
                 keys
             }
