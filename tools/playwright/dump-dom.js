@@ -33,10 +33,13 @@ if (!["webkit", "firefox", "chromium"].includes(engine)) {
   });
   page.on("pageerror", (e) => console.error(`pageerror: ${e.message}`));
   // Not waiting for `load`: a page may hold it until its driver's done (see `drive_url`).
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  // CI's runners are slow with big pages (the UI kit gallery is 3.6 MB and takes WebKit 4 to
+  // 5 s to load on a laptop), so the slack is generous: it only adds time when a driver
+  // never finishes, as a passing one writes #result well before.
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 120000 });
   // Chrome's virtual time skips waits; here they take real time, so allow the budget and some slack.
   // A driver that never writes #result still gets its DOM printed, and the test reports it.
-  await page.waitForSelector("#result", { state: "attached", timeout: budget + 15000 }).catch(() => {});
+  await page.waitForSelector("#result", { state: "attached", timeout: budget + 60000 }).catch(() => {});
   process.stdout.write(await page.content());
   await browser.close();
 })().catch((e) => {
