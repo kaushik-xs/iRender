@@ -4493,7 +4493,7 @@ root:
       props: { brand: Northwind, links: [ { label: Product, href: "#rv" }, { label: Pricing, href: "#px" } ] }
       children: [ { type: ui-button, props: { label: Start } } ]
     - { type: ui-marquee, attrs: { id: mq }, props: { label: Logos }, children: [ { type: ui-badge, props: { text: Acme } }, { type: ui-badge, props: { text: Globex } } ] }
-    - { type: ui-stat, attrs: { id: st }, props: { label: Riders, value: 1200, countUp: 400 } }
+    - { type: ui-stat, attrs: { id: st }, props: { label: Riders, value: 1200, countUp: 5000 } }
     - { type: element, style: { height: 2000 } }
     - type: ui-reveal
       attrs: { id: rv }
@@ -4510,14 +4510,19 @@ root:
         const html = document.documentElement;
         log("fonts", [...document.fonts].filter((f) => f.family.replace(/['"]/g, "") === "Fraunces").length, [...document.fonts].some((f) => f.family.replace(/['"]/g, "") === "Instrument Serif"));
         log("ready", html.hasAttribute("data-ui-reveal"), html.hasAttribute("data-ui-motion-live"));
-        // Counting up from 0 (the server wrote 1,200); frames are few on this clock, so
-        // the count itself was tried in a browser.
-        log("stat", $("#st [data-stat-figure]").textContent);
+        // Counting up from 0 (the server wrote 1,200): still short of it. Frames are few
+        // on Chrome's clock (0 there), and a real one has counted some way by now.
+        log("stat", Number($("#st [data-stat-figure]").textContent.replace(/\D/g, "")) < 1200);
         const rv = $("#rv"), kids = [...rv.children];
         log("hidden", rv.hasAttribute("data-revealed"), getComputedStyle(kids[0]).opacity);
+        // Seen as it happens: a slow browser can be done revealing before `until` looks.
+        let revealing = false;
+        const seen = new MutationObserver(() => (revealing ||= rv.hasAttribute("data-revealing")));
+        seen.observe(rv, { attributes: true, attributeFilter: ["data-revealing"] });
         rv.scrollIntoView({ block: "center" });
         await until(() => rv.hasAttribute("data-revealed"));
-        log("shown", kids.map((k) => k.style.getPropertyValue("--reveal-delay")).join(" "), rv.hasAttribute("data-revealing"));
+        seen.disconnect();
+        log("shown", kids.map((k) => k.style.getPropertyValue("--reveal-delay")).join(" "), revealing);
         await wait(1200);
         log("settled", rv.hasAttribute("data-revealing"), getComputedStyle(kids[2]).opacity);
         const px = $("#px"), layer = px.firstElementChild;
@@ -4562,7 +4567,7 @@ root:
         [
             "fonts 2 true",
             "ready true true",
-            "stat 0",
+            "stat true",
             "hidden false 0",
             "shown 50ms 150ms 250ms true",
             "settled false 1",

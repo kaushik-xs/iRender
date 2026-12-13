@@ -5461,6 +5461,8 @@ fn kit_events_reach_on_actions_in_chrome() {
     let driver = r##"<script>
     window.addEventListener("load", async () => {
       const out = [], sent = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      // Until the answer is in state, not a set time: a slow browser takes longer.
+      const until = async (f) => { for (let i = 0; i < 500 && !f(); i++) await wait(10); };
       const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
       const row = (t) => [...document.querySelectorAll("[data-nt-item]")].find((li) => li.querySelector("[data-nt-title]").textContent === t);
       window.fetch = async (url, init) => {
@@ -5468,8 +5470,8 @@ fn kit_events_reach_on_actions_in_chrome() {
         return new Response(JSON.stringify({ unread_count: 1 }), { status: 200, headers: { "content-type": "application/json" } });
       };
       try {
-        row("Build failed").querySelector("[data-nt-archive]").click(); await wait(30);
-        row("Comment").querySelector("[data-nt-open]").click(); await wait(0);
+        row("Build failed").querySelector("[data-nt-archive]").click(); await until(() => S().unread !== null);
+        row("Comment").querySelector("[data-nt-open]").click(); await until(() => S().picked !== null);
         out.push(sent.join(","), String(S().unread), S().picked);
       } catch (e) { out.push("EXCEPTION " + e.stack); }
       const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
