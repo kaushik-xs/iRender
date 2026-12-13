@@ -350,10 +350,10 @@ mod tests {
     #[test]
     fn runs_of_alike_cards() {
         let card = r#"{ "type": "ui-card", "props": { "title": "A" } }"#;
-        let eight = vec![card; 8].join(",");
+        let eight = [card; 8].join(",");
         let w = warnings(&format!(r#"{{ "version": 1, "root": {{ "type": "element", "children": [{eight}] }} }}"#));
         assert!(w.iter().any(|x| x.starts_with("root.children[0]: 8 `ui-card` in a row")), "{w:#?}");
-        let varied = format!(r#"{{ "type": "ui-card", "props": {{ "title": "A", "variant": "outline" }} }},{}"#, vec![card; 6].join(","));
+        let varied = format!(r#"{{ "type": "ui-card", "props": {{ "title": "A", "variant": "outline" }} }},{}"#, [card; 6].join(","));
         let w = warnings(&format!(r#"{{ "version": 1, "root": {{ "type": "element", "children": [{varied}] }} }}"#));
         assert!(w.is_empty(), "{w:#?}");
     }

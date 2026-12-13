@@ -37,8 +37,10 @@
           let j = i;
           while (j < css.length && css[j] !== "{" && css[j] !== ";" && css[j] !== "}") j++;
           const head = css.slice(i, j).trim();
+          // A declaration (or an @-statement); a last one without its `;` ends at the
+          // block's `}`, which is left to close the block.
           if (css[j] !== "{") {
-            i = j + 1;
+            i = css[j] === "}" ? j : j + 1;
             continue;
           }
           i = j + 1;
