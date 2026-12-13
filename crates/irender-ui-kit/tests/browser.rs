@@ -5556,7 +5556,9 @@ fn notifications_with_an_api_in_chrome() {
         log("more", more.hidden, more.querySelector("button").textContent);
         more.querySelector("button").click(); await wait(5);
         log("loading", more.querySelector("button").textContent, more.querySelector("button").disabled);
-        await wait(80);
+        // Until the older ones are drawn, not a set time: a slow browser takes longer.
+        for (let i = 0; i < 500 && !rows().includes("Older"); i++) await wait(10);
+        await wait(20);
         log("loaded", rows(), more.hidden, sent.at(-1), document.activeElement.closest("[data-nt-item]")?.querySelector("[data-nt-title]").textContent);
         // The toggle: `unread` for one that's read.
         row("Paid twice").querySelector("[data-nt-toggle]").click(); await wait(60);

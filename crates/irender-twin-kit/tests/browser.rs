@@ -199,7 +199,9 @@ fn objects_readouts_alarms_and_selection() {
       twin("w").camera.position.x += 1; twin("w").controls.update();
       for (let i = 0; i < 40 && ratio() === 1; i++) await wait(20);
       log("moving", ratio(), document.getElementById("w").hasAttribute("data-moving"));
-      for (let i = 0; i < 40 && ratio() !== 1; i++) await wait(50);
+      // The controls' damping keeps it moving for some frames, and frames are slow with
+      // software WebGL on a CI runner: up to 10 s.
+      for (let i = 0; i < 200 && ratio() !== 1; i++) await wait(50);
       log("still", ratio(), document.getElementById("w").hasAttribute("data-moving"));
     "##;
     let Some(lines) = run("objects", doc, "", &guarded(driver)) else { return };
