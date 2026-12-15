@@ -7047,8 +7047,8 @@ fn data_table_remote_groups_in_chrome() {
         }
     });
     let url = format!("http://127.0.0.1:{port}/orders");
-    let doc = serde_json::json!({ "version": 1, "state": { "g": "region", "seen": null },
-        "root": { "type": "ui-data-table", "props": { "url": url, "paging": "none", "bindGroupBy": "g", "selectable": true, "search": true, "bindView": "seen",
+    let doc = serde_json::json!({ "version": 1, "state": { "g": "region", "seen": null, "picked": [] },
+        "root": { "type": "ui-data-table", "props": { "url": url, "paging": "none", "bindGroupBy": "g", "selectable": true, "search": true, "bindView": "seen", "bindSelection": "picked",
             "columns": [ { "field": "name", "label": "Name" }, { "field": "region", "label": "Region", "groupable": true }, { "field": "net", "label": "Net", "summary": "sum" } ] } } });
     let driver = r##"<script>
     window.addEventListener("load", async () => {
@@ -7072,7 +7072,22 @@ fn data_table_remote_groups_in_chrome() {
         // Select all leaves the group rows out.
         T.querySelector("[data-dt-select-page]").click(); await wait(0);
         log("selection", T.querySelectorAll("[data-dt-body] [aria-selected=true]").length);
-        T.querySelector("[data-dt-select-page]").click();
+        T.querySelector("[data-dt-select-page]").click(); await wait(0);
+        // A group's box: its rows load (closed, it stays so) and come picked.
+        const dataRow = (n) => [...T.querySelectorAll("[data-dt-body] > [data-dt-row]:not([hidden]):not([data-dt-group-row])")].find((tr) => tr.querySelector("[data-dt-tree]").textContent.trim() === n);
+        const sb = () => row("South").querySelector("[data-dt-select]");
+        sb().click();
+        await until(() => (S().picked ?? []).length === 2);
+        log("South picked", [...S().picked].sort().join(","), sb().checked);
+        row("South").click();
+        await until(() => lines().includes("Bo"));
+        dataRow("Bo").querySelector("[data-dt-select]").click(); await wait(0);
+        log("Bo off", [...S().picked].join(","), sb().indeterminate);
+        sb().click(); await wait(0);
+        log("South again", [...S().picked].sort().join(","), sb().checked);
+        sb().click(); await wait(0);
+        log("South off", S().picked.length, sb().checked);
+        row("South").click(); await wait(0);
         // A new search: the groups come again, and the open one loads its rows again.
         const box = T.querySelector("[data-dt-search]");
         box.value = "d"; box.dispatchEvent(new Event("input", { bubbles: true }));
@@ -7101,18 +7116,23 @@ fn data_table_remote_groups_in_chrome() {
         [
             // A row per group, from the API; the footer adds up the groups' subtotals.
             "groups [East 1 10] [North 2 125] [South 2 55] | sum 190",
-            "count label 1 row hidden",
+            // A group row's box shows: it picks the group's rows.
+            "count label 1 row visible",
             "opened [East 1 10] [North 2 125 open] Ada:100 Cy:25 [South 2 55]",
             // Charts and select-all get the rows, not the groups.
             r#"view ["Ada","Cy"]"#,
             "selection 2",
+            "South picked Bo,Ed true",
+            "Bo off Ed true",
+            "South again Bo,Ed true",
+            "South off 0 false",
             "searched [East 1 10] [North 1 100 open] Ada:100 [South 1 5]",
             "closed [East 1 10] [North 1 100] [South 1 5]",
             "plain Ada:100 Di:10 Ed:5",
         ],
         "\n{result}\n---\n{asked}"
     );
-    assert_eq!(asked, "groupBy=region&summary=net%3Asum\ngroupBy=region&group=North\nq=d&groupBy=region&summary=net%3Asum\nq=d&groupBy=region&group=North\nq=d&summary=net%3Asum");
+    assert_eq!(asked, "groupBy=region&summary=net%3Asum\ngroupBy=region&group=North\ngroupBy=region&group=South\nq=d&groupBy=region&summary=net%3Asum\nq=d&groupBy=region&group=North\nq=d&summary=net%3Asum");
 }
 
 /// A group's header named by the grouping column's `groupLabel` (a field, or an
@@ -7613,6 +7633,141 @@ fn data_table_nested_selection_in_chrome() {
             "collapsed A* B*",
             // `*` opens A and B, the rows beside it; A2 stays as it was.
             "star A* A1* A2* B* B1*",
+        ],
+        "\n{result}"
+    );
+}
+
+/// `selectable` as an expression over `row`: rows it rules out get a disabled box (with
+/// `selectableHint`), and the page box, Select all, Shift ranges and Space pass them by.
+/// A browser group's header box picks the group's rows that can be picked; with nested
+/// rows, a row that can't be picked but has rows under it that can picks those.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_conditional_and_group_selection_in_chrome() {
+    let when = "{{ row.status != 'Closed' }}";
+    let rows = |list: &[(&str, &str)]| list.iter().map(|(id, st)| serde_json::json!({ "id": id, "name": id, "status": st })).collect::<Vec<_>>();
+    let flat = rows(&[("a", "Open"), ("b", "Closed"), ("c", "Open"), ("d", "Open"), ("e", "Closed"), ("f", "Open")]);
+    let grouped: Vec<_> = [("n1", "North", "Open"), ("n2", "North", "Closed"), ("s1", "South", "Open"), ("s2", "South", "Open"), ("w1", "West", "Closed")]
+        .iter()
+        .map(|(id, region, st)| serde_json::json!({ "id": id, "name": id, "region": region, "status": st }))
+        .collect();
+    let kid = |id: &str, st: &str| serde_json::json!({ "id": id, "name": id, "status": st });
+    let tree = serde_json::json!([
+        { "id": "p", "name": "p", "status": "Open", "children": [kid("p1", "Open"), kid("p2", "Closed")] },
+        { "id": "q", "name": "q", "status": "Closed", "children": [kid("q1", "Open"), kid("q2", "Open")] },
+        { "id": "r", "name": "r", "status": "Open", "children": [kid("r1", "Closed")] },
+    ]);
+    let cols = serde_json::json!([{ "field": "name", "label": "Name" }, { "field": "status", "label": "Status" }]);
+    let doc = serde_json::json!({ "version": 1, "state": { "flat": [], "grouped": [], "tree": [] },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-data-table", "attrs": { "id": "flat" }, "props": { "rows": flat, "selectable": when, "selectableHint": "Closed rows can't be picked",
+                "bindSelection": "flat", "pageSize": 3, "columns": cols },
+              "children": [ { "type": "ui-data-table-bulk", "children": [ { "type": "ui-button", "props": { "label": "Archive" } } ] } ] },
+            { "type": "ui-data-table", "attrs": { "id": "grouped" }, "props": { "rows": grouped, "selectable": when, "bindSelection": "grouped",
+                "groupBy": "region", "pageSize": 0, "columns": cols } },
+            { "type": "ui-data-table", "attrs": { "id": "tree" }, "props": { "rows": tree, "selectable": when, "bindSelection": "tree",
+                "expanded": true, "pageSize": 0, "columns": cols } },
+        ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = document.querySelector("[data-i-root]"), S = () => root.__irender.state;
+      const mark = (b) => (b.checked ? "*" : "") + (b.indeterminate ? "~" : "") + (b.disabled ? "-" : "");
+      const body = (id) => [...document.querySelectorAll(`#${id} [data-dt-body] > tr:not([hidden])`)];
+      const name = (tr) => tr.hasAttribute("data-dt-group") ? "[" + tr.querySelector("[data-dt-fold] span").textContent.replace("region: ", "")
+          : (tr.querySelector("[data-dt-tree]") ?? tr.cells[1]).textContent.trim();
+      const show = (id) => body(id).filter((tr) => tr.hasAttribute("data-dt-row") || tr.hasAttribute("data-dt-group")).map((tr) => {
+        const b = tr.querySelector("[data-dt-select], [data-dt-select-group]");
+        return name(tr) + (b ? mark(b) : "") + (tr.hasAttribute("data-dt-group") ? "]" : "");
+      }).join(" ");
+      const row = (id, n) => body(id).find((tr) => name(tr) === n);
+      const box = (id, n) => row(id, n).querySelector("[data-dt-select], [data-dt-select-group]");
+      const picked = (k) => [...S()[k]].sort().join(",") || "-";
+      const page = (id) => mark(document.querySelector(`#${id} [data-dt-select-page]`));
+      try {
+        // Flat: b and e can't be picked.
+        log("flat", show("flat"), "| page", page("flat"), "| hint", box("flat", "b").title);
+        document.querySelector("#flat [data-dt-select-page]").click(); await wait(20);
+        const all = document.querySelector("#flat [data-dt-select-all]");
+        log("page box", show("flat"), "|", picked("flat"), "| page", page("flat"), "|", all.hidden ? "no select all" : all.textContent);
+        all.click(); await wait(20);
+        log("select all", picked("flat"));
+        document.querySelector("#flat [data-dt-clear-selection]").click(); await wait(20);
+        box("flat", "a").click(); await wait(20);
+        box("flat", "c").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey: true })); await wait(20);
+        log("shift a..c", picked("flat"));
+        row("flat", "b").focus();
+        row("flat", "b").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); await wait(20);
+        log("space on b", picked("flat"));
+        root.__irender.set("flat", ["b"]); await wait(20);
+        log("b from state", show("flat"), "| page", page("flat"));
+
+        // Groups: a header box per group.
+        log("groups", show("grouped"));
+        box("grouped", "[North").click(); await wait(20);
+        log("North", show("grouped"), "|", picked("grouped"));
+        box("grouped", "s1").click(); await wait(20);
+        log("s1", show("grouped"), "|", picked("grouped"));
+        box("grouped", "[South").click(); await wait(20);
+        log("South", show("grouped"), "|", picked("grouped"));
+        row("grouped", "[South").querySelector("[data-dt-fold]").click(); await wait(20);
+        box("grouped", "[South").click(); await wait(20);
+        log("South folded, off", show("grouped"), "|", picked("grouped"));
+
+        // Nested: q can't be picked but its rows can; p2 and r1 can't.
+        log("tree", show("tree"));
+        box("tree", "p").click(); await wait(20);
+        log("p", show("tree"), "|", picked("tree"));
+        box("tree", "p1").click(); await wait(20);
+        log("p1 off", show("tree"), "|", picked("tree"));
+        box("tree", "q").click(); await wait(20);
+        log("q", show("tree"), "|", picked("tree"));
+        box("tree", "q1").click(); await wait(20);
+        log("q1 off", show("tree"), "|", picked("tree"));
+        box("tree", "r").click(); await wait(20);
+        log("r", show("tree"), "|", picked("tree"));
+        row("tree", "q").focus();
+        row("tree", "q").dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); await wait(20);
+        log("space on q", picked("tree"));
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("conditional-selection", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            // `*` ticked, `~` part-ticked, `-` disabled.
+            "flat a b- c | page  | hint Closed rows can't be picked",
+            // The page box takes a and c, and is ticked with them: b doesn't count.
+            "page box a* b- c* | a,c | page * | Select all 4",
+            "select all a,c,d,f",
+            "shift a..c a,c",
+            "space on b a,c",
+            // A row ruled out but picked in state shows so, still disabled.
+            "b from state a b*- c | page ",
+            // West has no row that can be picked: its box is disabled.
+            "groups [North] n1 n2- [South] s1 s2 [West-] w1-",
+            "North [North*] n1* n2- [South] s1 s2 [West-] w1- | n1",
+            "s1 [North*] n1* n2- [South~] s1* s2 [West-] w1- | n1,s1",
+            "South [North*] n1* n2- [South*] s1* s2* [West-] w1- | n1,s1,s2",
+            // Folded, its box still lets its rows go.
+            "South folded, off [North*] n1* n2- [South] [West-] w1- | n1",
+            // q can't be picked, but its rows can: its box picks them, and q stays out.
+            "tree p p1 p2- q q1 q2 r r1-",
+            "p p* p1* p2- q q1 q2 r r1- | p,p1",
+            "p1 off p p1 p2- q q1 q2 r r1- | -",
+            "q p p1 p2- q* q1* q2* r r1- | q1,q2",
+            "q1 off p p1 p2- q~ q1 q2* r r1- | q2",
+            "r p p1 p2- q~ q1 q2* r* r1- | q2,r",
+            "space on q q1,q2,r",
         ],
         "\n{result}"
     );

@@ -5,13 +5,16 @@
 # account code), with the region all its orders share in the Region column (`groupCell`). Drag a
 # header's edge to resize the column, or the header itself to move it (Alt and the arrow
 # keys on it do the same): the layout is state (`bindColumns`), so a page could keep it.
-# Export downloads the rows that pass the filters as CSV.
+# Export downloads the rows that pass the filters as CSV. Orders not yet paid can be picked
+# (`selectable` as an expression over `row`; paid ones have a disabled box), and a group's
+# header box picks every unpaid order in it, for the bulk reminder.
 #
 #   cargo run -p irender-cli -- render examples/blocks/data-table-07.yaml --ui-kit --icon-kit -o data-table-07.html
 version: 1
 state:
   groupBy: region
   layout: null
+  picked: []
   orders:
     - { id: "SO-1002", customer: "Kashmir Crafts", account: "ACC-101", region: "North", rep: "Ravi Kumar", date: "2026-07-03", net: 78500, tax: 14130, total: 92630, status: "Paid" }
     - { id: "SO-1004", customer: "Delhi Traders", account: "ACC-102", region: "North", rep: "Asha Rao", date: "2026-10-02", net: 109500, tax: 19710, total: 129210, status: "Pending" }
@@ -57,6 +60,9 @@ root:
         pageSize: 0
         sort: -date
         height: 620
+        selectable: "{{ row.status != 'Paid' }}"
+        selectableHint: Paid orders need no reminder
+        bindSelection: picked
       children:
         - { type: ui-data-table-column, props: { field: id, label: Order, width: 96 } }
         - { type: ui-data-table-column, props: { field: account, label: Account, hidden: true, groupable: true, groupLabel: "{{ row.customer }} · {{ row.account }}" } }
@@ -68,5 +74,12 @@ root:
         - { type: ui-data-table-column, props: { field: net, label: Net, group: Amounts, format: currency, currency: INR, decimals: 0, summary: sum } }
         - { type: ui-data-table-column, props: { field: tax, label: GST, group: Amounts, format: currency, currency: INR, decimals: 0, summary: sum } }
         - { type: ui-data-table-column, props: { field: total, label: Total, group: Amounts, format: currency, currency: INR, decimals: 0, summary: sum } }
+        - type: ui-data-table-bulk
+          children:
+            - type: ui-button
+              props: { label: Send payment reminders, size: sm, variant: outline }
+              on:
+                click:
+                  - { action: set_state, key: picked, value: [] }
     - type: ui-text
       props: { variant: muted, text: "{{ layout ? 'Column layout in state: ' + layout.order.length + ' columns, ' + layout.hidden.length + ' hidden' : 'Move or resize a column, and its layout is kept in state.' }}" }

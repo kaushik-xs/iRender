@@ -549,7 +549,8 @@ Text that isn't a value, or is outside `min`, `max` or the disabled days, stays 
 | `childrenField`, `parentField`, `childrenUrl`, `expanded` | Rows inside rows; see [Nested rows](#nested-rows). |
 | `columns` | Column objects with the column props below, for columns without templates. |
 | `rowKey` | The field that identifies a row in the selection and the open details (default `id`; its position when a row has none). |
-| `selectable` | A checkbox per row and one in the header for the rows on the page. Shift-click selects a run of rows. Implied by `ui-data-table-bulk`. |
+| `selectable` | A checkbox per row and one in the header for the rows on the page. Shift-click selects a run of rows. Implied by `ui-data-table-bulk`. An expression over `row` (`"{{ row.status != 'Closed' }}"`) says which rows can be picked; see [Selection](#selection). |
+| `selectableHint` | With `selectable` as an expression: the tooltip on a box that can't be ticked. |
 | `search` | A search box: `true`, or its placeholder. Every word must appear in one of `searchFields` (default: the columns' fields), ignoring case and accents. |
 | `sort` | Where it starts: `field`, `-field` for descending, or a list. Clicking a header sorts ascending, then descending, then not at all; Shift-click adds the column to the sort. Blank values go last either way. |
 | `filter` | Conditions from outside the table, e.g. `{ region: "{{ region }}" }` from a chart's `bind` or a toggle. |
@@ -620,6 +621,22 @@ On a focused row, Right opens it, then steps to its first child; Left closes it,
 
 **Selection.** With `selectable`, picking a row picks every row under it, and a row is picked once all the rows under it are; one with only some of them picked shows a part-filled box. Rows loaded later under a picked row come in picked. `selectChildren: false` picks rows one at a time instead. The footer counts every loaded row, open or not.
 
+### Selection
+
+```yaml
+- type: ui-data-table
+  props:
+    rows: "{{ orders }}"
+    selectable: "{{ row.status != 'Paid' }}"   # or true
+    selectableHint: Paid orders need no reminder
+    bindSelection: picked
+    groupBy: region
+```
+
+`selectable` as an expression over `row` (and state) decides, row by row, which rows can be picked. The others' boxes are disabled from the server on, with `selectableHint` as their tooltip. The header box, Select all, Shift-click runs and Space pass them by, and the header box is ticked once every row on the page that can be picked is. A row that can't be picked but is in `bindSelection` already shows ticked and disabled; the table never takes it out. The expression runs in the browser on the rows loaded, so with `url` the server must still check what it's sent.
+
+With `groupBy`, each group's header row has a box too: it picks every row of the group that can be picked (on every page, and folded or not), and shows ticked, part-ticked, or disabled when none can be. Groups from an API (`groupBy` with `url`) get one as well: ticking a closed group loads its rows, which come in picked, as do later batches; the group itself is never in the selection. With nested rows, a row that can't be picked but has rows under it that can keeps an enabled box, which picks those, and a parent counts as picked once all the rows under it that can be picked are. `selectChildren: false` turns off group boxes along with picking the rows under a row.
+
 ### Grouping, column layout and export
 
 The [`data-table-07`](../../examples/blocks/data-table-07.yaml) block uses all of these.
@@ -636,7 +653,7 @@ columns:
   - { field: status, label: Status, cell: badge, groupCell: shared }
 ```
 
-**Grouped rows from an API.** With `url`, grouping asks the API for the groups: `GET <url>?groupBy=region&…` (with the sort, search, filters and `params`, and `offset` and `limit` when paging) answers a row per group, `{ region: North, count: 12, net: 1250 }`: the value in the field, a `count`, and subtotals in the columns' own fields. Each shows as a row with its value and count, or with the grouping column's `groupLabel` read off the group row (so the API sends the fields it uses: `{ projectId: 7, projectName: Export, count: 18 }`). The group row's other fields show in their columns; a badge with no value isn't drawn. Opening a group (a click, Enter, or Right) loads its rows from `<url>?groupBy=region&group=North&…`, the same query for that group, answering `{ rows }` or a list. Groups start closed; open ones load their rows again when the query changes. Group rows aren't selected, written to `bindView` or exported, and the footer's summaries add up their subtotals.
+**Grouped rows from an API.** With `url`, grouping asks the API for the groups: `GET <url>?groupBy=region&…` (with the sort, search, filters and `params`, and `offset` and `limit` when paging) answers a row per group, `{ region: North, count: 12, net: 1250 }`: the value in the field, a `count`, and subtotals in the columns' own fields. Each shows as a row with its value and count, or with the grouping column's `groupLabel` read off the group row (so the API sends the fields it uses: `{ projectId: 7, projectName: Export, count: 18 }`). The group row's other fields show in their columns; a badge with no value isn't drawn. Opening a group (a click, Enter, or Right) loads its rows from `<url>?groupBy=region&group=North&…`, the same query for that group, answering `{ rows }` or a list. Groups start closed; open ones load their rows again when the query changes. Group rows aren't themselves selected (their box picks their rows), written to `bindView` or exported, and the footer's summaries add up their subtotals.
 
 A group's rows come a batch at a time, `pageSize` rows each (with `offset` and `limit`): the first when it's opened, and the next from a "Load 20 more of 812" row after them, clicked or with Enter, until all have loaded. How many the group has comes from the answer's `total`, else the group's `count`; without either, the row shows until a batch comes back short. A batch that fails can be tried again from the same row. Loaded rows stay while the group is closed and opened again, and go when the query changes. With `paging: none` a group's rows come in one request.
 

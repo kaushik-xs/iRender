@@ -1188,6 +1188,28 @@ fn data_table_renders_rows_sorted_and_paged_on_the_server() {
 }
 
 #[test]
+fn data_table_selectable_by_row_on_the_server() {
+    // `selectable` as an expression over `row`: the rows it rules out get a disabled box
+    // with the hint, from the server; the expression goes to the browser compiled.
+    let page = render_with(
+        json!({ "type": "ui-data-table", "props": { "rows": "{{ rows }}", "selectable": "{{ row.status != 'Closed' }}",
+            "selectableHint": "Closed rows can't be picked", "columns": [{ "field": "name" }] } }),
+        json!({}),
+        json!({ "rows": [{ "id": 1, "name": "Open one", "status": "Open" }, { "id": 2, "name": "Shut", "status": "Closed" }] }),
+    )
+    .unwrap();
+    let body = plain(&page.body);
+    assert!(body.contains(r#"aria-label="Select Shut" disabled title="Closed rows can&#39;t be picked""#) || body.contains(r#"aria-label="Select Shut" disabled title="Closed rows can't be picked""#), "{body}");
+    assert!(!body.contains(r#"aria-label="Select Open one" disabled"#), "{body}");
+    assert!(body.contains("selectWhen") && body.contains("selectHint"), "{body}");
+    // `true` and `false` work as before, with no expression sent.
+    let on = plain(&render(json!({ "type": "ui-data-table", "props": { "rows": [{ "id": 1, "a": 1 }], "selectable": true, "columns": [{ "field": "a" }] } })));
+    assert!(on.contains(r#"data-dt-select aria-label="Select 1">"#) && !on.contains("selectWhen"), "{on}");
+    let off = plain(&render(json!({ "type": "ui-data-table", "props": { "rows": [{ "id": 1, "a": 1 }], "selectable": false, "columns": [{ "field": "a" }] } })));
+    assert!(!off.contains("data-dt-select"), "{off}");
+}
+
+#[test]
 fn data_table_formats_cells_on_the_server() {
     let rows = json!([{ "n": 1234.5, "p": 0.125, "d": "2026-03-04", "s": "a" }]);
     let cols = json!([

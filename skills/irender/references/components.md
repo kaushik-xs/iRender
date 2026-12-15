@@ -2406,7 +2406,8 @@ ui-data-table: A data table: sorting, column filters, search, paging, row select
   expand       any  Joins records from a `ui-data-source` into the rows drawn: `{ owner: { source: people, from: ownerId } }` puts the record whose id is in `ownerId` in `owner`, for columns like `owner.name`. Only the rows on the page are asked for, together; their cells pulse until it arrives
   columns      any  Columns as objects with the `ui-data-table-column` props, for tables with no cell templates
   rowKey       string  Field that identifies a row, for selection (default `id`; else its position)
-  selectable   bool  A checkbox per row and a select-all box in the header
+  selectable   any  A checkbox per row and a select-all box in the header: true, or an expression over `row` saying which rows can be picked, e.g. `{{ row.status != 'Archived' }}` (the others' boxes are disabled)
+  selectableHint string  With `selectable` as an expression: the tooltip on a box that can't be ticked, e.g. `Archived rows can't be picked`
   search       any  A search box above the table: `true`, or its placeholder text
   searchFields any  Fields the search looks in (default: every column's field)
   sort         any  Starting sort: `field`, `-field` for descending, or a list of them
@@ -2417,7 +2418,7 @@ ui-data-table: A data table: sorting, column filters, search, paging, row select
   parentField  string  Rows nest: flat rows name their parent's key in this field, e.g. `parentId`
   childrenUrl  any  Load a row's children when it's first opened: GET `<url>?parent=<key>`, answering an array or `{ rows }`
   expanded     bool  Nested rows start open (default false)
-  selectChildren bool  Nested rows: picking a row picks the rows under it, and a row is picked when all under it are (default true)
+  selectChildren bool  Nested rows and groups: picking a row (or a group's header) picks the rows under it, and a row is picked when all under it are (default true)
   virtual      bool  Keep only the rows in view in the page, for long tables; scrolls inside `height` (default 480)
   rowHeight    number  With `virtual`, a row's height to start from before rows are measured (default 41)
   pageSizes    any  Choices for rows per page (default `[10, 20, 50, 100]`; `[]` hides it)

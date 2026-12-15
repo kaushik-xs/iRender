@@ -2230,14 +2230,15 @@ root:
                 - type: stack
                   props: { gap: 8 }
                   children:
-                    - { type: ui-label, props: { text: "Filters, sorting, selection and bulk actions" } }
+                    - { type: ui-label, props: { text: "Filters, sorting, selection and bulk actions: only invoices still owed can be picked for a reminder" } }
                     - type: ui-data-table
                       props:
                         rows: "{{ invoices }}"
                         title: Invoices
                         search: Search invoices…
                         sort: -date
-                        selectable: true
+                        selectable: "{{ row.status == 'Pending' || row.status == 'Unpaid' }}"
+                        selectableHint: Paid and refunded invoices need no reminder
                         bindSelection: invoicePicks
                         pageSize: 5
                         pageSizes: [5, 10]

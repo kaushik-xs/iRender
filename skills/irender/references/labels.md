@@ -616,6 +616,7 @@ root: …
 "Couldn't load rows. Try again": "Couldn't load rows. Try again"
 "Load {n} more of {total}": "Load {n} more of {total}"
 "Load more": "Load more"
+"Select the rows of {group}": "Select the rows of {group}"
 "{name} moved to column {n} of {count}": "{name} moved to column {n} of {count}"
 "Exported {n} rows": { one: "Exported {n} row", other: "Exported {n} rows" }
 "Exporting {done} of {total} rows…": "Exporting {done} of {total} rows…"

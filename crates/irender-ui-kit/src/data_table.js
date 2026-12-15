@@ -149,6 +149,25 @@
   const joined = (r) => (D && isDataRow(r) ? D.join(r, cfg.expand) : r);
   // Joined with the records already fetched, asking for none: for an export of every row.
   const kept = (r) => (D && isDataRow(r) ? D.join(r, cfg.expand, false) : r);
+  // Rows that can be picked: data rows, and with `selectable` as an expression over
+  // `row`, the ones it allows. Worked out once a row each time the table is drawn.
+  let okRows = new WeakMap(), okEnv = null;
+  const allows = (r) => {
+    let v;
+    try {
+      v = window.__irender.evaluate(cfg.selectWhen, { ...(okEnv ??= env()), row: joined(r) });
+    } catch {
+      return false;
+    }
+    return !(v == null || v === false || v === 0 || v === "" || Number.isNaN(v));
+  };
+  const canSelect = (r) => {
+    if (!isDataRow(r)) return false;
+    if (cfg.selectWhen == null) return true;
+    if (!isObj(r)) return allows(r);
+    if (!okRows.has(r)) okRows.set(r, allows(r));
+    return okRows.get(r);
+  };
   // A field of a joined record (`owner.name`), read through the join wherever rows are
   // searched, filtered, sorted or grouped by it: every row's records are asked for then,
   // not only the ones drawn, and the rows are sorted again as they arrive.
@@ -392,7 +411,7 @@
       const rows = had.concat(batch);
       kids.set(k, rows);
       // Rows loaded under a picked row are picked too.
-      if (cascading() && selection().some((x) => keyOf(x) === k)) {
+      if (cascading() && (groupsPicked.has(k) || selection().some((x) => keyOf(x) === k))) {
         treeVersion++;
         toggleRows([rowKey(r, i)], true);
       }
@@ -454,6 +473,8 @@
   let groupList = null, entries = null;
   function apply() {
     applies++;
+    okRows = new WeakMap();
+    okEnv = null;
     syncColumns();
     outside = resolve(cfg.filter);
     page = Math.max(1, Math.trunc(Number(get("page")) || 1));
@@ -632,11 +653,7 @@
         const sel = chosen.has(key);
         tr.setAttribute("aria-selected", String(sel));
         const box = tr.querySelector("[data-dt-select]");
-        if (box) {
-          box.checked = sel;
-          // Some of the rows under it picked, not all.
-          box.indeterminate = !sel && cascading() && under(key).some((c) => chosen.has(c));
-        }
+        if (box) markBox(box, data[i], i, key, sel, chosen);
       }
       if (on) for (const x of tr.querySelectorAll(":scope > [data-dt-fmt], :scope > td > [data-dt-node] > [data-dt-fmt]")) {
         const c = byKey.get(x.closest("[data-dt-col]").getAttribute("data-dt-col"));
@@ -747,12 +764,15 @@
     if (reset) reset.hidden = !Object.values(fs).some(active) && !String(get("search") ?? "").trim();
 
     // Selection: the header box, the bulk bar, the count.
-    const pageKeys = shown.map((i) => keyOf(rowKey(data[i], i)));
-    const onPage = pageKeys.filter((k) => chosen.has(k)).length;
+    // Only rows that can be picked count: a page of them all picked is ticked.
+    const canShown = cfg.selectable ? shown.filter((i) => canSelect(data[i])) : [];
+    const canFiltered = cfg.selectable ? filtered.filter((i) => canSelect(data[i])) : [];
+    const onPage = canShown.filter((i) => chosen.has(keyOf(rowKey(data[i], i)))).length;
     const all = $("[data-dt-select-page]");
     if (all) {
-      all.checked = shown.length > 0 && onPage === shown.length;
-      all.indeterminate = onPage > 0 && onPage < shown.length;
+      all.checked = canShown.length > 0 && onPage === canShown.length;
+      all.indeterminate = onPage > 0 && onPage < canShown.length;
+      all.disabled = !canShown.length && shown.length > 0;
     }
     const count = selection().length;
     const bulk = $("[data-dt-bulk]");
@@ -760,9 +780,9 @@
       bulk.hidden = count === 0;
       $("[data-dt-count]").textContent = L("{n} selected", { n: count });
       const allOf = $("[data-dt-select-all]");
-      const inView = filtered.filter((i) => chosen.has(keyOf(rowKey(data[i], i)))).length;
-      allOf.hidden = !(shown.length && onPage === shown.length && inView < filtered.length);
-      allOf.textContent = L("Select all {n}", { n: filtered.length });
+      const inView = canFiltered.filter((i) => chosen.has(keyOf(rowKey(data[i], i)))).length;
+      allOf.hidden = !(canShown.length && onPage === canShown.length && inView < canFiltered.length);
+      allOf.textContent = L("Select all {n}", { n: canFiltered.length });
     }
     const status = $("[data-dt-status]");
     const picked = cfg.selectable ? ` · ${L("{n} selected", { n: count })}` : "";
@@ -1267,6 +1287,49 @@
     const v = B.groupBy ? api.state[B.groupBy] : local.groupBy !== undefined ? local.groupBy : resolve(cfg.groupBy);
     return blank(v) ? null : String(v);
   };
+  // A row's box: ticked, part-ticked (some of the rows under it), or disabled (a row
+  // `selectable` rules out, unless it has rows under it that can be picked: then its box
+  // picks those). A group row from the API picks its rows, and is ticked when they all are.
+  function markBox(box, r, i, key, sel, chosen) {
+    const group = isGroupRow(r);
+    box.toggleAttribute("data-dt-group-box", group && cascading());
+    if (!isDataRow(r) && !(group && cascading())) return;
+    const ok = !group && canSelect(r);
+    let on = sel, part = false, off = false;
+    if (cascading() && (group || !ok)) {
+      const f = familyOf(), below = under(key, f).filter((c) => !f.groups.has(c) && pickable(c, f));
+      const n = below.filter((c) => chosen.has(c)).length;
+      if (group && !kids.has(key)) on = groupsPicked.has(key);
+      else {
+        // A group whose rows were all let go elsewhere (`bindSelection`) is no longer picked.
+        if (group && !n) groupsPicked.delete(key);
+        on = below.length > 0 && n === below.length;
+        part = n > 0 && !on;
+        off = !below.length && !group;
+      }
+    } else if (ok) part = !sel && cascading() && under(key).some((c) => chosen.has(c));
+    else off = true;
+    box.checked = on;
+    box.indeterminate = part;
+    box.disabled = off;
+    if (off && cfg.selectHint) box.title = cfg.selectHint;
+    else box.removeAttribute("title");
+  }
+  // A browser group's header box: ticks every row of the group that can be picked (on
+  // every page, folded or not), and shows whether they all, some or none are.
+  function markGroup(tr, x) {
+    const box = tr.querySelector("[data-dt-select-group]");
+    if (!box) return;
+    const chosen = new Set(selection().map(keyOf));
+    const can = x.rows.filter((i) => canSelect(data[i]));
+    const n = can.filter((i) => chosen.has(keyOf(rowKey(data[i], i)))).length;
+    box.checked = can.length > 0 && n === can.length;
+    box.indeterminate = n > 0 && n < can.length;
+    box.disabled = !can.length;
+    if (!can.length && cfg.selectHint) box.title = cfg.selectHint;
+    else box.removeAttribute("title");
+  }
+  const groupBoxes = () => cfg.selectable && cfg.selectChildren !== false;
   function groupRow(x) {
     let tr = groupRows.get(x.key);
     if (!tr) {
@@ -1288,10 +1351,24 @@
     const value = blank(x.value) ? L("(none)") : c ? fmtDay(c, x.value) : text(x.value);
     const after = shownCols.slice(firstSum).map((k) => k.summary ? subtotal(k, x.rows) : k.groupCell ? sharedValue(k, x.rows) : null);
     const sig = JSON.stringify([open, named, value, x.rows.length, colOrder, [...hidden], firstSum, after]);
-    if (tr.__sig === sig) return;
+    if (tr.__sig === sig) return markGroup(tr, x);
     tr.__sig = sig;
+    const cells = [];
+    if (groupBoxes()) {
+      const cell = document.createElement("td");
+      cell.setAttribute("data-dt-box", "");
+      const pin = $("thead [data-dt-box]")?.getAttribute("data-pin");
+      if (pin) cell.setAttribute("data-pin", pin);
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = $("[data-dt-select-page]")?.className ?? "";
+      box.setAttribute("data-dt-select-group", "");
+      box.setAttribute("aria-label", L("Select the rows of {group}", { group: named ?? `${c?.label || gf}: ${value}` }));
+      cell.append(box);
+      cells.push(cell);
+    }
     const td = document.createElement("td");
-    td.colSpan = lead + firstSum;
+    td.colSpan = lead - cells.length + firstSum;
     const b = document.createElement("button");
     b.type = "button";
     b.setAttribute("data-dt-fold", "");
@@ -1303,7 +1380,7 @@
     count.setAttribute("aria-label", L(["{n} row", "{n} rows"], { n: x.rows.length }));
     b.append(label, count);
     td.append(b);
-    const cells = [td];
+    cells.push(td);
     shownCols.slice(firstSum).forEach((k, n) => {
       const cell = document.createElement("td");
       if (k.align) cell.setAttribute("data-align", k.align);
@@ -1312,6 +1389,7 @@
       cells.push(cell);
     });
     tr.replaceChildren(...cells);
+    markGroup(tr, x);
   }
   // A value in a group's header row, drawn as the column draws it: a badge, or text.
   function sharedCell(c, v) {
@@ -1923,20 +2001,23 @@
   let family = null;
   function familyOf() {
     if (family && family.version === treeVersion && family.data === data) return family;
-    const kidsOf = new Map(), parentOf = new Map(), rowOf_ = new Map();
+    const kidsOf = new Map(), parentOf = new Map(), rowOf_ = new Map(), groups = new Set();
+    // Groups from the API are walked too (their key is never picked, only their rows).
     const walk = (list, parent) => {
       for (const r of list) {
-        if (!isDataRow(r)) continue;
+        const group = isGroupRow(r);
+        if (!isDataRow(r) && !group) continue;
         const k = keyOf(rowKey(r, -1));
-        rowOf_.set(k, r);
+        if (group) groups.add(k);
+        else rowOf_.set(k, r);
         if (parent !== null) parentOf.set(k, parent);
-        const ch = (childrenOf(r, -1) ?? []).filter(isDataRow);
+        const ch = (childrenOf(r, -1) ?? []).filter((c) => isDataRow(c) || isGroupRow(c));
         kidsOf.set(k, ch.map((c) => keyOf(rowKey(c, -1))));
         walk(ch, k);
       }
     };
     walk(tree.parent ? data.filter((_, i) => meta[i]?.depth === 0) : remote ? R.rows : rows(), null);
-    family = { version: treeVersion, data, kidsOf, parentOf, rowOf: rowOf_ };
+    family = { version: treeVersion, data, kidsOf, parentOf, rowOf: rowOf_, groups };
     return family;
   }
   const cascading = () => !!tree && cfg.selectChildren !== false;
@@ -1946,27 +2027,63 @@
     for (const c of f.kidsOf.get(k) ?? []) out.push(c, ...under(c, f));
     return out;
   }
+  // Groups from the API picked as a whole: rows that load under them later come picked.
+  const groupsPicked = new Set();
+  // Whether the row with key `k` can be picked (a row that isn't loaded can).
+  const pickable = (k, f) => {
+    if (cfg.selectWhen == null) return true;
+    const r = f.rowOf.get(k);
+    return r === undefined || canSelect(r);
+  };
   function toggleRows(keys, on) {
     const picked = new Map(selection().map((k) => [keyOf(k), k]));
     if (cascading()) {
-      // A row brings the rows under it; then each row above is picked when all its
-      // children are.
+      // A row brings the rows under it that can be picked; then each row above is picked
+      // when all its children are (a child that can't be picked counts by the rows under
+      // it, or not at all).
       const f = familyOf(), raw = (k) => rowKey(f.rowOf.get(k) ?? {}, -1);
       const touched = new Set();
-      for (const key of keys) for (const k of [keyOf(key), ...under(keyOf(key), f)]) {
-        touched.add(k);
-        if (on) picked.set(k, f.rowOf.has(k) ? raw(k) : key);
-        else picked.delete(k);
+      for (const key of keys) {
+        const top = keyOf(key);
+        if (f.groups.has(top)) {
+          on ? groupsPicked.add(top) : groupsPicked.delete(top);
+          // Its rows not loaded yet: load them, and they come picked.
+          const i = data.findIndex((r, n) => isGroupRow(r) && keyOf(rowKey(r, n)) === top);
+          if (on && i >= 0 && !kids.has(top) && !kidsLoading.has(top)) loadChildren(data[i], i, top);
+        }
+        for (const k of [top, ...under(top, f)]) {
+          if (f.groups.has(k) || !pickable(k, f)) continue;
+          touched.add(k);
+          if (on) picked.set(k, f.rowOf.has(k) ? raw(k) : key);
+          else picked.delete(k);
+        }
       }
+      const done = (c) => {
+        if (!f.groups.has(c) && pickable(c, f)) return picked.has(c);
+        const below = (f.kidsOf.get(c) ?? []).map(done).filter((x) => x !== null);
+        return below.length ? below.every(Boolean) : null;
+      };
+      const seen = new Set();
       for (const k of touched) {
-        for (let p = f.parentOf.get(k); p !== undefined; p = f.parentOf.get(p)) {
-          const all = (f.kidsOf.get(p) ?? []).every((c) => picked.has(c));
-          if (all) picked.set(p, raw(p));
+        for (let p = f.parentOf.get(k); p !== undefined && !seen.has(p); p = f.parentOf.get(p)) {
+          seen.add(p);
+          const below = (f.kidsOf.get(p) ?? []).map(done).filter((x) => x !== null);
+          const all = below.length > 0 && below.every(Boolean);
+          if (f.groups.has(p)) all ? groupsPicked.add(p) : groupsPicked.delete(p);
+          else if (!pickable(p, f)) continue;
+          else if (all) picked.set(p, raw(p));
           else picked.delete(p);
         }
       }
     } else {
-      for (const key of keys) on ? picked.set(keyOf(key), key) : picked.delete(keyOf(key));
+      let byKey = null;
+      const ok = (k) => {
+        if (cfg.selectWhen == null) return true;
+        byKey ??= new Map(data.map((r, i) => [keyOf(rowKey(r, i)), r]));
+        const r = byKey.get(k);
+        return r === undefined || canSelect(r);
+      };
+      for (const key of keys) if (ok(keyOf(key))) on ? picked.set(keyOf(key), key) : picked.delete(keyOf(key));
     }
     put("selection", [...picked.values()]);
     api.emit("select", { selection: get("selection") });
@@ -2039,8 +2156,9 @@
     } else if (t.matches("[data-dt-clear]")) {
       setFilter(t.closest("[data-dt-filter]").getAttribute("data-dt-filter"), null);
     } else if (t.matches("[data-dt-select-all]")) {
-      toggleRows(filtered.filter((i) => isDataRow(data[i])).map((i) => rowKey(data[i], i)), true);
+      toggleRows(filtered.filter((i) => canSelect(data[i])).map((i) => rowKey(data[i], i)), true);
     } else if (t.matches("[data-dt-clear-selection]")) {
+      groupsPicked.clear();
       put("selection", []);
       api.emit("select", { selection: [] });
     } else if (t.matches("[data-dt-expand]")) {
@@ -2064,12 +2182,15 @@
       const rowsShown = visibleRows();
       const from = lastClicked ? rowsShown.indexOf(lastClicked) : -1, to = rowsShown.indexOf(tr);
       if (t.__shift && from >= 0 && to >= 0) {
-        const span = rowsShown.slice(Math.min(from, to), Math.max(from, to) + 1).map((r) => rowOf(r).key);
+        const span = rowsShown.slice(Math.min(from, to), Math.max(from, to) + 1).map(rowOf).filter((r) => canSelect(r.row)).map((r) => r.key);
         toggleRows(span, t.checked);
       } else toggleRows([key], t.checked);
       lastClicked = tr;
     } else if (t.matches("[data-dt-select-page]")) {
-      toggleRows(shown.filter((i) => isDataRow(data[i])).map((i) => rowKey(data[i], i)), t.checked);
+      toggleRows(shown.filter((i) => canSelect(data[i])).map((i) => rowKey(data[i], i)), t.checked);
+    } else if (t.matches("[data-dt-select-group]")) {
+      const x = groupList?.find((g) => g.key === t.closest("[data-dt-group]").getAttribute("data-dt-group"));
+      if (x) toggleRows(x.rows.filter((i) => canSelect(data[i])).map((i) => rowKey(data[i], i)), t.checked);
     } else if (t.matches("[data-dt-show]")) {
       t.checked ? hidden.delete(t.getAttribute("data-dt-show")) : hidden.add(t.getAttribute("data-dt-show"));
       if (B.columns || local.columns || cfg.reorderable || cfg.resizable) saveColumns();
@@ -2202,8 +2323,13 @@
       case " ":
         if (!cfg.selectable) return;
         e.preventDefault();
-        if (!isDataRow(rowOf(t).row)) return;
-        return toggleRows([rowOf(t).key], !selection().some((k) => keyOf(k) === keyOf(rowOf(t).key)));
+        {
+          // The row's box decides: a group's (or a parent's that picks only the rows
+          // under it) ticks what it ticks; a disabled one does nothing.
+          const box = t.querySelector("[data-dt-select]");
+          if (!box || box.disabled || !(isDataRow(rowOf(t).row) || box.hasAttribute("data-dt-group-box"))) return;
+          return toggleRows([rowOf(t).key], !box.checked);
+        }
       case "Enter":
         e.preventDefault();
         if (B.row || !isDataRow(rowOf(t).row)) return clickRow(t);
@@ -2252,7 +2378,7 @@
       data: () => data,
       shown: () => shown,
       selection,
-      clearSelection: () => put("selection", []),
+      clearSelection: () => (groupsPicked.clear(), put("selection", [])),
       remoteRows: () => R.rows,
       setRemote: (rows) => {
         R.rows = rows;

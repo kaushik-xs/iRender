@@ -60,7 +60,12 @@ const PROPS: &[PropDef] = &[
         "Columns as objects with the `ui-data-table-column` props, for tables with no cell templates",
     ),
     PropDef::new("rowKey", PropKind::String, "Field that identifies a row, for selection (default `id`; else its position)"),
-    PropDef::new("selectable", PropKind::Bool, "A checkbox per row and a select-all box in the header"),
+    PropDef::new(
+        "selectable",
+        PropKind::Any,
+        "A checkbox per row and a select-all box in the header: true, or an expression over `row` saying which rows can be picked, e.g. `{{ row.status != 'Archived' }}` (the others' boxes are disabled)",
+    ),
+    PropDef::new("selectableHint", PropKind::String, "With `selectable` as an expression: the tooltip on a box that can't be ticked, e.g. `Archived rows can't be picked`"),
     PropDef::new("search", PropKind::Any, "A search box above the table: `true`, or its placeholder text"),
     PropDef::new("searchFields", PropKind::Any, "Fields the search looks in (default: every column's field)"),
     PropDef::new("sort", PropKind::Any, "Starting sort: `field`, `-field` for descending, or a list of them"),
@@ -83,7 +88,11 @@ const PROPS: &[PropDef] = &[
         "Load a row's children when it's first opened: GET `<url>?parent=<key>`, answering an array or `{ rows }`",
     ),
     PropDef::new("expanded", PropKind::Bool, "Nested rows start open (default false)"),
-    PropDef::new("selectChildren", PropKind::Bool, "Nested rows: picking a row picks the rows under it, and a row is picked when all under it are (default true)"),
+    PropDef::new(
+        "selectChildren",
+        PropKind::Bool,
+        "Nested rows and groups: picking a row (or a group's header) picks the rows under it, and a row is picked when all under it are (default true)",
+    ),
     PropDef::new("virtual", PropKind::Bool, "Keep only the rows in view in the page, for long tables; scrolls inside `height` (default 480)"),
     PropDef::new("rowHeight", PropKind::Number, "With `virtual`, a row's height to start from before rows are measured (default 41)"),
     PropDef::new("pageSizes", PropKind::Any, "Choices for rows per page (default `[10, 20, 50, 100]`; `[]` hides it)"),
@@ -441,7 +450,8 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         // Group rows: the value, a count, subtotals; a click folds the group.
         // Group rows from the API: shaded like a group's header, with nothing to select.
         .nest("& [data-dt-group-row] > td", pairs(&[("background", "color-mix(in srgb, var(--color-text) 4%, var(--ui-bg, var(--color-surface)))"), ("font-weight", "var(--font-weight-semibold, 600)")]))
-        .nest("& :is([data-dt-group-row], [data-dt-more-row]) :is([data-dt-select], [data-dt-expand])", pairs(&[("visibility", "hidden")]))
+        // (A group's box shows when picking it picks its rows: `selectChildren`.)
+        .nest("& :is([data-dt-group-row], [data-dt-more-row]) :is([data-dt-select]:not([data-dt-group-box]), [data-dt-expand])", pairs(&[("visibility", "hidden")]))
         // After a group's rows, the button that loads the next batch.
         .nest(
             "& [data-dt-load-group]",
@@ -484,6 +494,8 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-dt-detail] > td", pairs(&[("padding", pad!(12, 16)), ("background", SUBTLE)]))
         .nest("& [data-dt-box]", pairs(&[("width", ctl!(36)), ("padding-inline-end", "0")]))
         .nest("& [data-dt-box] input", pairs(&[("display", "block")]))
+        // A box for a row that can't be picked (`selectable` as an expression): faded.
+        .nest("& [data-dt-box] input:disabled", pairs(&[("opacity", "0.35"), ("cursor", "not-allowed")]))
         // A joined field on its way: a pulsing bar where its text goes, in the cell (or the
         // tree column's span), so the row keeps its height.
         .nest("& [data-dt-wait]", pairs(&[("position", "relative"), ("color", "transparent")]))
@@ -1283,7 +1295,11 @@ impl Component for DataTable {
                 Some(_) => return Err(RenderError::new(node, format!("column `{}`: `groupLabel` must be a field or an expression over `row`", c.key))),
             });
         }
-        let selectable = flag(cx, "selectable", false) || !parts.bulk.is_empty() || deletable;
+        // `selectable` as an expression over `row`: which rows can be picked.
+        let select_when = node.prop("selectable").filter(|v| matches!(v, Val::Tpl(_))).cloned();
+        let select_when_js = select_when.as_ref().map(|v| cx.item_val_js(v, ROW, ROW_INDEX));
+        let selectable = select_when.is_some() || flag(cx, "selectable", false) || !parts.bulk.is_empty() || deletable;
+        let select_hint = cx.prop_string(node, "selectableHint").filter(|h| !h.is_empty());
         let row_key = cx.prop_string(node, "rowKey").unwrap_or_else(|| "id".into());
         let bind = |name: &str| cx.prop_string(node, name);
         let state_of = |key: Option<String>| key.map(|k| cx.lookup(&[k])).filter(|v| !v.is_null());
@@ -1430,6 +1446,10 @@ impl Component for DataTable {
             "filters": state_of(bind("bindFilters")),
             "searchText": state_of(bind("bindSearch")),
         });
+        if let Some(w) = select_when_js {
+            config["selectWhen"] = w;
+            config["selectHint"] = json!(select_hint);
+        }
         let link = cx.prop_string(node, "linkParam");
         if link.as_deref().is_some_and(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')) {
             return Err(RenderError::new(node, "`linkParam` is an address parameter's name: letters, digits, `_` and `-`"));
@@ -1830,6 +1850,15 @@ impl Component for DataTable {
                     );
                     if selection.contains(&cx.eval(&expr_val(key))) {
                         cb.attr("checked", true);
+                    }
+                }
+                // A row that can't be picked: disabled from the start (the browser keeps it so).
+                if let Some(w) = &select_when
+                    && !expr::truthy(&cx.eval(w))
+                {
+                    cb.attr("disabled", true);
+                    if let Some(h) = &select_hint {
+                        cb.attr("title", h.clone());
                     }
                 }
                 cx.open(&cb, node)?;
