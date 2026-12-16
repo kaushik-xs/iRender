@@ -102,6 +102,13 @@ Live endpoints, under any folder (the gallery asks for charts/api/live/...):
                 400 ms. POST api/board/move { id, status, prev, next } puts a ticket in
                 status <s> between tickets `prev` and `next` (either may be null), and
                 answers { ticket, columns }. Kept for this run.
+  api/builder/chat   POST: the screen builder (builder/index.html). Claude writes an iRender screen
+                from the conversation, checked with irender until it validates: its words
+                stream as server-sent events, then the screen's card as `ui`. Needs
+                the anthropic package (run serve.py from a venv
+                that has it) and ANTHROPIC_API_KEY in examples/.env. See
+                examples/screen_builder.py.
+  api/builder/screen/<id>.html, .yaml   a screen the builder made, rendered, and its YAML.
 UI is rendered by the CLI: set IRENDER to the binary (default target/debug/irender).
 """
 
@@ -116,6 +123,8 @@ from datetime import datetime, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import screen_builder
 
 REGIONS = ["Europe", "Asia", "Americas"]
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -761,6 +770,8 @@ def picture_svg(prompt):
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if "/api/builder/screen/" in path:
+            return self.builder_screen(path)
         if path.endswith("/api/picture"):
             from urllib.parse import parse_qs, urlsplit
             prompt = parse_qs(urlsplit(self.path).query).get("prompt", [""])[0][:300]
@@ -865,6 +876,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path.endswith("/api/builder/chat"):
+            return self.builder()
         if path.endswith("/api/chat"):
             return self.chat()
         if "/api/inbox/" in path:
@@ -1147,6 +1160,45 @@ class Handler(SimpleHTTPRequestHandler):
             body, status = str(e).encode(), 422
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8" if status == 200 else "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def builder(self):
+        """The screen builder's messages: Claude's reply, as server-sent events."""
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        def send(value):
+            self.wfile.write(f"data: {json.dumps(value)}\n\n".encode())
+            self.wfile.flush()
+
+        try:
+            try:
+                screen_builder.reply(IRENDER, body, send)
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception as e:  # the headers are out: say what broke in the reply
+                send({"content": f"\n\nThe screen builder failed: {type(e).__name__}: {e}"})
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def builder_screen(self, path):
+        """A screen the builder made: rendered, or its YAML."""
+        file = screen_builder.screen_file(path.rsplit("/", 1)[1])
+        if not file:
+            return self.send_error(404)
+        with open(file, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        if file.endswith(".html"):
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+        else:
+            self.send_header("Content-Type", "text/yaml; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

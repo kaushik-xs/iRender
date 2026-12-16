@@ -98,6 +98,20 @@
         "SVG",
         "dark mode"
       ]
+    },
+    {
+      "title": "Screen builder",
+      "href": "builder/index.html",
+      "source": "examples/builder/builder.yaml",
+      "summary": "Describe a screen, by voice or typed, and a model writes it as an iRender document, checked with irender until it validates, shown beside the conversation with its YAML a tab away; ask for changes and it edits the same document. Needs a model set up for serve.py (see examples/README.md).",
+      "features": [
+        "voice input",
+        "ui-chat-input",
+        "ui-iframe",
+        "ui-code-block",
+        "irender validate"
+      ],
+      "needsServer": true
     }
   ]
 }

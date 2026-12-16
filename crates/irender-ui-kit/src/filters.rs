@@ -658,7 +658,7 @@ fn pane(cx: &mut RenderCx<'_>, node: &Node, id: &Val, i: usize, d: &Def, currenc
         // What the browser copies for each value: a checkbox, the label and its count.
         let mut tpl = Element::new("template");
         tpl.attr("data-fl-choice", true);
-        cx.open(&tpl, node)?;
+        cx.open_template(&tpl, node)?;
         let mut row = Element::new("label");
         cx.open(row.attr("data-fl-option", true), node)?;
         let mut cb = Element::new("input");

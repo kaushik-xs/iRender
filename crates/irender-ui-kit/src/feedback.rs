@@ -200,7 +200,7 @@ impl Component for Toaster {
         cx.open(&region, node)?;
 
         // One toast, copied by the behaviour for each one it shows.
-        cx.open(&Element::new("template"), node)?;
+        cx.open_template(&Element::new("template"), node)?;
         let mut toast = cx.part("div", node, "toast");
         toast.base_style_ref(&TOAST);
         cx.open(&toast, node)?;

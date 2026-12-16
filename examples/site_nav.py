@@ -26,6 +26,7 @@ MAIN = {
     "maps/index.html": "Maps",
     "twin/index.html": "Twins",
     "icons/index.html": "Icons",
+    "builder/index.html": "Builder",
 }
 # The bar stays at the top while a page scrolls. Its height goes in `--site-nav`, kept
 # up as it wraps onto more rows on a narrow screen, so a page's own sticky parts (the UI

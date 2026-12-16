@@ -2154,7 +2154,7 @@ fn filter_control(cx: &mut RenderCx<'_>, node: &Node, id: &Val, c: &Column, loca
             // What the browser copies for each choice.
             let mut tpl = Element::new("template");
             tpl.attr("data-dt-choice", true);
-            cx.open(&tpl, node)?;
+            cx.open_template(&tpl, node)?;
             let mut label = Element::new("label");
             cx.open(label.attr("data-dt-option", true), node)?;
             let mut cb = Element::new("input");

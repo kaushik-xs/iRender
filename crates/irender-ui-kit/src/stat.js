@@ -77,7 +77,9 @@ window.__irenderBehaviors["ui-stat"] = (el, api) => {
       const part = target && n !== null ? n / target : 0, pct = K.format(part, { format: "percent", decimals: 0, locale: cfg.locale });
       bar.firstElementChild.style.width = K.clamp(part * 100, 0, 100) + "%";
       bar.setAttribute("aria-valuenow", String(Math.round(K.clamp(part * 100, 0, 100))));
-      $("[data-stat-target]").textContent = target === null ? "" : K.value(api, cfg.targetLabel) ?? L("{percent} of {target}", { percent: pct, target: write(target) });
+      // A label of the document's own fills in `{percent}` and `{target}` too.
+      const label = K.value(api, cfg.targetLabel);
+      $("[data-stat-target]").textContent = target === null ? "" : label != null ? String(label).replace(/\{percent\}/g, pct).replace(/\{target\}/g, write(target)) : L("{percent} of {target}", { percent: pct, target: write(target) });
     }
   }
   draw();

@@ -129,6 +129,10 @@ $irender icons --json > "$out/icons/packs.json"
 $irender render examples/icons/gallery.yaml --data "$out/icons/packs.json" --ui-kit --chart-kit --icon-kit \
   --title "Icon gallery" -o "$out/icons/index.html"
 
+# The screen builder: a model writes screens from a conversation, through serve.py.
+mkdir -p "$out/builder"
+$irender render examples/builder/builder.yaml --ui-kit --icon-kit --markdown-kit --title "Screen builder" -o "$out/builder/index.html"
+
 # Every page gets the bar that links the examples (examples/site-nav.yaml).
 python3 examples/site_nav.py "$irender" "$out"
 

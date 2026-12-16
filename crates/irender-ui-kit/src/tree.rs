@@ -523,7 +523,7 @@ impl Component for Tree {
                 }
                 let mut t = Element::new("template");
                 t.attr("data-tree-icon", name.clone());
-                cx.open(&t, node)?;
+                cx.open_template(&t, node)?;
                 crate::icon(cx, node, &lit(name), 16)?;
                 cx.close("template");
             }

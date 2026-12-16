@@ -112,7 +112,7 @@ fn code(cx: &mut RenderCx<'_>, node: &Node, name: &'static str, config: serde_js
     if let Some(i) = icon {
         let mut t = Element::new("template");
         t.attr("data-code-icon", true);
-        cx.open(&t, node)?;
+        cx.open_template(&t, node)?;
         crate::icon_kit(cx, node, i, 24)?;
         cx.close("template");
     }

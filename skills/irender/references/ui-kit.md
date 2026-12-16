@@ -1199,6 +1199,14 @@ root:
       props: { messages: messages, bind: draft, waiting: waiting, endpoint: /api/chat, suggestions: [What can you do?] }
 ```
 
+**Sending from elsewhere, and by voice.** A `call` of `chat.send` sends `args.text` (or what's in the box) as if it were typed; `args.target` is the input's id, and without it the call reaches the page's only `ui-chat-input`. With a `ui-voice-input` bound to the same key, a conversation can be spoken: what's heard shows in the box, and is sent when the speaker stops.
+
+```yaml
+- type: ui-voice-input
+  props: { bind: draft, append: false }
+  on: { end: { action: call, name: chat.send, args: { text: "{{ $event.text }}" }, when: "{{ trim($event.text) != '' }}" } }
+```
+
 - **Sending.** Enter sends and Shift+Enter starts a new line. Sending appends `{ id, role: user, content }` to `messages`, then runs the input's `on.send` actions (the bound key still holds the text then), then clears the box. Suggestions show while `messages` is empty, and clicking one sends it.
 - **Replies.** With `endpoint`, the input POSTs `{ messages }` there and adds the reply as an assistant message. The reply may be JSON (a message, `{ message }` or `{ content }`), plain text streamed as it arrives, or server-sent events whose `data` is text or JSON with `content`, `delta`, `text` or OpenAI's `choices[0].delta.content`, ending with `[DONE]`. `waiting` is true from sending until the first text arrives, which suits the conversation's `typing`. While a reply streams the send button stops it. A failed request adds a `system` message saying so. `history: { last: 20, fields: [role, content] }` sends only the last 20 messages, and of each only those fields, so a long conversation with UI doesn't send its markup back (or a model more than it needs); without it, every message goes, whole.
 - **Without an endpoint**, listen for `send` (an `on.send` action, or the bubbling DOM event, whose `detail` has `text` and `message`) and append the reply to the state key yourself, e.g. with `root.__irender.set`.
@@ -1236,7 +1244,7 @@ The page uses the first that works: `html` when the message has it, then `browse
     render: { browser: /irender/irender_wasm.wasm, url: /api/render }
 ```
 
-A reply sends its UI as `ui` or `html`: in the JSON reply, or as a server-sent event `{ "ui": … }` or `{ "html": … }`, usually after the text. The markup leaves out the theme's variables, so it takes the page's theme. A message in state keeps its markup there once: the message's UI is handed the expression that reads it, not a copy in an attribute, and draws it again only when it changes. The message starts it as a root of its own: its state is its own, it survives the conversation redrawing, and its `call` actions reach the host like the page's. `render_ui` is the one function behind the CLI, a render endpoint and irender-wasm, so all three give the same markup.
+A reply sends its UI as `ui` or `html`: in the JSON reply, or as a server-sent event `{ "ui": … }` or `{ "html": … }`, usually after the text. A reply may send its UI more than once, each replacing the last, to show work as it goes (steps as they finish, a preview as it builds): the message stays `streaming` until the reply ends, and what's shown stays until a newer UI is drawn, so updates faster than they render don't leave it blank. The markup leaves out the theme's variables, so it takes the page's theme. A message in state keeps its markup there once: the message's UI is handed the expression that reads it, not a copy in an attribute, and draws it again only when it changes. The message starts it as a root of its own: its state is its own, it survives the conversation redrawing, and its `call` actions reach the host like the page's. `render_ui` is the one function behind the CLI, a render endpoint and irender-wasm, so all three give the same markup.
 
 - **Trust.** Markup inserted into the page is as powerful as a script, so a message shows UI only in trusted documents (a policy that allows `<script>`). Render UI a model wrote under the untrusted policy (`Engine::untrusted()`, `--untrusted`), which keeps scripts, event attributes and `javascript:` URLs out; irender-wasm always does.
 - **Self-contained.** A message's `ui` has its own state and fragments; it can't read the page's server `data` or `include` fragments from your fragment directory.

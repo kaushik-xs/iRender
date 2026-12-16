@@ -531,6 +531,17 @@ impl<'a> RenderCx<'a> {
         self.open_checked(el)
     }
 
+    /// [`RenderCx::open`] for a `template` a component writes for its own behaviour to copy
+    /// (a toast, a filter's choice, an icon). The policy may block `template` in a document,
+    /// but this one is the component's: what goes in it is opened with [`RenderCx::open`]
+    /// and checked as usual. Any other tag is checked as [`RenderCx::open`] checks it.
+    pub fn open_template(&mut self, el: &Element<'_>, node: &Node) -> Result<(), RenderError> {
+        if el.tag != "template" {
+            return self.open(el, node);
+        }
+        self.open_checked(el)
+    }
+
     /// [`RenderCx::open`] for an `iframe` the component has policed itself, under
     /// [`Policy::allow_sandboxed_frames`]: a sandbox it can't widen, and an `https:`
     /// address on [`Policy::frame_sites`]. One from state is left out while it isn't, and

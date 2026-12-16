@@ -67,6 +67,7 @@
     const L = (text, vars) => window.__irender.label(text, vars);
     let shown = null;
     let turn = 0;
+    let drawn = 0; // the turn whose UI is shown
     const insert = (html) => {
       el.innerHTML = html;
       for (const old of el.querySelectorAll("script:not([type])")) {
@@ -93,12 +94,14 @@
       if (key === shown) return;
       shown = key;
       const mine = ++turn;
-      if (html || !ui) return insert(html);
-      el.innerHTML = "";
+      if (html || !ui) return (drawn = mine), insert(html);
+      // What's shown stays until something newer is drawn: a UI sent again as it changes
+      // (a reply's steps, say) is redrawn faster than it renders, and each is newer still.
       render(ui, api.config).then(
-        (h) => mine === turn && insert(h),
+        (h) => mine > drawn && ((drawn = mine), insert(h)),
         (e) => {
           if (mine !== turn) return;
+          drawn = mine;
           console.warn("irender: a message's UI can't be shown:", e.message);
           el.innerHTML = "";
           const note = document.createElement("p");

@@ -1557,7 +1557,7 @@ ui-stat: A figure: its label, value, change from before, a small trend line and 
   goodWhen     one of: up, down, neutral  Which way is good, for the change's colour (default `up`)
   trend        any  A list of numbers drawn as a small line
   target       any  Progress to this is shown as a bar
-  targetLabel  any  Default `{percent} of {target}`
+  targetLabel  any  Under the bar; `{percent}` and `{target}` in it are filled in. Default `{percent} of {target}`
   description  any  Smaller text at the foot
   icon         any  An icon name (with the icon kit) or a character
   href         any  The whole tile is a link
@@ -2291,7 +2291,7 @@ ui-message: One chat message: a bubble with the sender's avatar, name and time, 
 ui-typing-indicator: Three bouncing dots that say a reply is on its way. Takes the text colour.
   label        any  What's happening, for screen readers; default `Typing`
   children: no
-ui-chat-input: The box a chat message is written in. Enter sends and Shift+Enter starts a new line. Sending appends `{ id, role: user, content }` to `messages`, runs the document's `on.send` actions, and with `endpoint` asks it for the reply, streaming it into a new assistant message; while it streams, the send button stops it. With `threads` and `thread` it keeps a list of conversations. Children go in the toolbar, left of the send button.
+ui-chat-input: The box a chat message is written in. Enter sends and Shift+Enter starts a new line. Sending appends `{ id, role: user, content }` to `messages`, runs the document's `on.send` actions, and with `endpoint` asks it for the reply, streaming it into a new assistant message; while it streams, the send button stops it. With `threads` and `thread` it keeps a list of conversations. A `call` of `chat.send` sends `args.text` (or what's in the box), e.g. what a `ui-voice-input` heard. Children go in the toolbar, left of the send button.
   messages     statekey (required)  State key of the messages array: sending appends the user's message, and the reply
   endpoint     any  URL to POST `{ messages }` to. The reply may be JSON (a message, or `{ content }`), plain text, or server-sent events, which stream into the reply as they arrive
   body         any  More to send with each request, beside `messages`, e.g. `{ model: "{{ model }}" }`; may use state

@@ -785,8 +785,8 @@ impl Component for ChatInput {
             doc: "The box a chat message is written in. Enter sends and Shift+Enter starts a new line. Sending appends \
                   `{ id, role: user, content }` to `messages`, runs the document's `on.send` actions, and with `endpoint` \
                   asks it for the reply, streaming it into a new assistant message; while it streams, the send button stops \
-                  it. With `threads` and `thread` it keeps a list of conversations. Children go in the toolbar, left of the \
-                  send button.",
+                  it. With `threads` and `thread` it keeps a list of conversations. A `call` of `chat.send` sends `args.text` (or \
+                  what's in the box), e.g. what a `ui-voice-input` heard. Children go in the toolbar, left of the send button.",
             props: CHAT_INPUT_PROPS,
             parts: &["suggestions", "box", "input", "toolbar", "send"],
             children: true,

@@ -30,3 +30,7 @@ Desktop.ini
 
 # Browser test tooling
 /tools/playwright/node_modules
+
+# Python
+__pycache__/
+.venv/

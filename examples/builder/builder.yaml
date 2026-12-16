@@ -1,0 +1,336 @@
+# The screen builder: describe a screen to Claude and it writes it as an iRender document,
+# shown beside the conversation as it'll render, with its YAML a tab away. Ask for changes
+# and it edits the same document. Each conversation in the sidebar is one screen.
+#
+# Voice first: a microphone (`ui-voice-input`) is the main control. What's said goes into
+# the message box, and when the speaker stops it's sent with a `chat.send` call (unless
+# "Send when I stop talking" is off, to check it first). Claude answers in text.
+#
+# Messages go to ../api/builder/chat, which examples/serve.py answers with Claude
+# (examples/screen_builder.py): put ANTHROPIC_API_KEY in examples/.env and
+# `pip install anthropic`. Each screen Claude writes is checked with `irender validate
+# --untrusted` and sent back to it until it's clean. The reply carries a card that's sent
+# again as Claude works: its steps (thinking, with what it's thinking; writing the screen;
+# checking it), and in its state the YAML so far and a preview of as much of it as renders
+# (`ui.state.yaml`, `ui.state.src`). The preview and the YAML tab show the newest card's, so
+# the screen builds up as it's written; until there's any of it, a loader shows what Claude
+# is doing. The last card is `final`, and each request sends the latest final one's YAML as
+# `current`, so Claude changes the screen there is. Only the messages' words go back
+# (`history`), not the cards. A change is made with edits to that YAML (`edit_screen`), not by
+# writing it again.
+#
+#   cargo run -p irender-cli -- render examples/builder/builder.yaml --ui-kit --icon-kit --markdown-kit -o builder.html
+version: 1
+state:
+  sidebar: true
+  thread: null
+  threads: []
+  chat: []
+  draft: ""
+  waiting: false
+  model: Balanced
+  # Voice first: what's said goes into the box, and is sent when the speaker stops.
+  autoSend: true
+  view: preview
+  device: desktop
+fragments:
+  # What Claude is doing now, from the newest card while it's this reply's.
+  phase:
+    type: text
+    props: { value: "{{ count(chat, 'ui') > 0 && filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.final == false ? filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.phase : 'Reading your request' }}" }
+
+  # Before there's any screen: a wireframe edged with light going round, what Claude is doing
+  # and the end of what it's thinking.
+  loader:
+    type: stack
+    props: { gap: 20, align: center }
+    style: { margin: auto, width: "min(460px, 86%)", padding: 24px 0 }
+    children:
+      - type: element
+        style: { position: relative, width: 100%, aspect-ratio: "4 / 3", padding: 2, box-sizing: border-box, border-radius: 18, overflow: hidden, box-shadow: "0 24px 70px -24px color-mix(in srgb, $color.primary 55%, transparent)" }
+        children:
+          - type: element
+            attrs: { aria-hidden: "true" }
+            style:
+              position: absolute
+              inset: -60%
+              background: "conic-gradient(from 0deg, transparent 0deg, $color.primary 50deg, #ec4899 110deg, transparent 170deg, transparent 190deg, #22d3ee 250deg, $color.primary 310deg, transparent 360deg)"
+              "@motion-safe": { animation: "ui-spin 3.6s linear infinite" }
+          - type: stack
+            props: { gap: 12 }
+            style: { position: relative, height: 100%, box-sizing: border-box, padding: 18, border-radius: 16, background: $color.surface }
+            children:
+              - type: stack
+                props: { direction: row, gap: 10, align: center }
+                children:
+                  - { type: ui-skeleton, props: { round: true, width: 28, height: 28 } }
+                  - { type: ui-skeleton, props: { width: 40%, height: 12 } }
+                  - { type: ui-skeleton, props: { width: 64, height: 26 }, style: { margin-left: auto } }
+              - type: stack
+                props: { direction: row, gap: 10 }
+                children:
+                  - { type: ui-skeleton, props: { height: 56 } }
+                  - { type: ui-skeleton, props: { height: 56 } }
+                  - { type: ui-skeleton, props: { height: 56 } }
+              - { type: ui-skeleton, props: { height: 100% }, style: { flex: 1, min-height: 40 } }
+              - { type: ui-skeleton, props: { width: 72%, height: 10 } }
+              - { type: ui-skeleton, props: { width: 48%, height: 10 } }
+      - type: stack
+        props: { direction: row, gap: 10, align: center }
+        style: { font-size: 15, font-weight: 600, color: $color.primary }
+        children:
+          - { type: ui-spinner, props: { size: 16 } }
+          - { type: include, props: { name: phase } }
+      - type: text
+        props: { tag: p, value: "{{ count(chat, 'ui') > 0 && filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.final == false ? filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.live : '' }}" }
+        style: { margin: 0, min-height: 60, max-width: 420, text-align: center, font-size: 13, font-style: italic, line-height: 1.5, color: $color.muted, display: -webkit-box, -webkit-line-clamp: 3, -webkit-box-orient: vertical, overflow: hidden }
+
+  # Over the screen while Claude changes it: a glow at the edges and what's happening.
+  working:
+    type: element
+    attrs: { aria-live: polite }
+    style: { position: absolute, inset: 0, pointer-events: none, box-shadow: "inset 0 0 0 2px color-mix(in srgb, $color.primary 70%, transparent), inset 0 0 48px -8px color-mix(in srgb, $color.primary 45%, transparent)" }
+    children:
+      - type: stack
+        props: { direction: row, gap: 8, align: center }
+        style: { position: absolute, bottom: 16, left: 50%, transform: translateX(-50%), max-width: calc(100% - 32px), padding: 7px 14px, border-radius: 999, background: $color.surface, border: 1px solid $color.border, box-shadow: "0 8px 30px -8px color-mix(in srgb, $color.primary 50%, transparent)", font-size: 13, font-weight: 500, color: $color.primary, white-space: nowrap }
+        children:
+          - { type: ui-spinner, props: { size: 14 } }
+          - { type: include, props: { name: phase } }
+          - type: if
+            props: { when: "{{ filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.partial }}" }
+            children:
+              - { type: text, props: { value: "· live preview" }, style: { color: $color.muted, font-weight: 400 } }
+
+  # Speech to text into the message box; sent when the speaker stops, unless they'd
+  # rather check it first. Each time it listens afresh (`append: false`).
+  mic:
+    type: ui-voice-input
+    props: { bind: draft, append: false, label: "{{ micLabel }}" }
+    on:
+      end: { action: call, name: chat.send, args: { text: "{{ $event.text }}" }, when: "{{ autoSend && trim($event.text) != '' }}" }
+
+  # A screen in the sidebar; picking it shows its conversation and preview.
+  thread-item:
+    type: ui-sidebar-item
+    props: { label: "{{ t.title }}", active: "{{ t.id == thread }}" }
+    on: { click: { action: set_state, key: thread, value: "{{ t.id }}" } }
+root:
+  type: ui-sidebar-layout
+  props: { bind: sidebar }
+  style: { height: "calc(100dvh - var(--site-nav, 0px))", min-height: 0, overflow: hidden }
+  children:
+    - type: ui-sidebar
+      props: { label: Screens }
+      children:
+        - type: ui-sidebar-header
+          children:
+            - type: ui-sidebar-group
+              style: { padding: 0 }
+              children:
+                - { type: ui-sidebar-item, props: { label: Screen builder, icon: grid } }
+                - type: ui-sidebar-item
+                  props: { label: New screen, icon: add, active: "{{ thread == null }}" }
+                  on: { click: { action: set_state, key: thread, value: null } }
+        - type: ui-sidebar-content
+          children:
+            - type: ui-sidebar-group
+              props: { label: Screens }
+              children:
+                - type: list
+                  props: { items: "{{ threads }}", as: t, key: "{{ t.id }}" }
+                  style: { display: contents }
+                  children: [ { type: include, props: { name: thread-item } } ]
+                - type: if
+                  props: { when: "{{ count(threads) == 0 }}" }
+                  children:
+                    - { type: ui-text, props: { variant: muted, text: "The screens you build are listed here, for this visit." }, style: { padding: 0 8px, font-size: 13 } }
+
+    - type: element
+      props: { tag: header }
+      style: { display: flex, align-items: center, gap: 8, height: 56, flex-shrink: 0, padding: 0 16px, border-bottom: 1px solid $color.border }
+      children:
+        - { type: ui-sidebar-trigger }
+        - { type: ui-separator, props: { orientation: vertical }, style: { height: 16, align-self: center, margin-right: 8 } }
+        - type: list
+          props: { items: "{{ threads }}", as: t, key: "{{ t.id }}" }
+          style: { display: contents }
+          children:
+            - type: if
+              props: { when: "{{ t.id == thread }}" }
+              children:
+                - { type: text, props: { tag: h1, value: "{{ t.title }}" }, style: { min-width: 0, margin: 0, font-size: 14, font-weight: 500, white-space: nowrap, overflow: hidden, text-overflow: ellipsis } }
+        - type: if
+          props: { when: "{{ thread == null }}" }
+          children:
+            - { type: text, props: { tag: h1, value: New screen }, style: { margin: 0, font-size: 14, font-weight: 500 } }
+
+    # The conversation on the left, the screen on the right; the handle between resizes them.
+    - type: ui-resizable
+      props: { handle: true, label: the conversation and the screen }
+      style: { flex: 1, min-height: 0 }
+      children:
+        - type: ui-resizable-panel
+          props: { size: 36, min: 24, label: Conversation }
+          children:
+            - type: stack
+              style: { height: 100%, min-height: 0 }
+              children:
+                - type: if
+                  props: { when: "{{ count(chat) == 0 }}" }
+                  children:
+                    # Voice first: a big microphone to start with; the box below is for typing.
+                    - type: stack
+                      props: { gap: 14, justify: center, align: center }
+                      style: { flex: 1, padding: 24, text-align: center }
+                      children:
+                        - { type: ui-heading, props: { level: 3, text: What should we build? }, style: { border: 0, padding: 0, font-weight: 500 } }
+                        - { type: ui-text, props: { variant: muted, text: "Tap the microphone and describe a screen: what it's for, what's on it, how it should feel. It's built on the right as you watch, then just say what to change." }, style: { max-width: 380 } }
+                        - type: element
+                          children: [ { type: include, props: { name: mic, with: { micLabel: Tap and speak } } } ]
+                          style:
+                            margin-top: 8
+                            "& > *": { display: flex, flex-direction: column, align-items: center, gap: 10 }
+                            "& [data-speak]": { width: 96, height: 96, border-radius: 999, justify-content: center, flex-direction: column, gap: 6, font-size: 12, background: $color.primary, color: $color.on-primary, border: 0, box-shadow: "0 12px 40px -12px color-mix(in srgb, $color.primary 70%, transparent)" }
+                            "& [data-speak] svg": { transform: scale(1.8), margin-bottom: 6 }
+                            "& [data-vi-text]": { max-width: 380, font-size: 15 }
+                        - { type: ui-switch, props: { bind: autoSend, label: Send when I stop talking }, style: { font-size: 13 } }
+                - type: else
+                  children:
+                    - type: ui-conversation
+                      props:
+                        messages: "{{ chat }}"
+                        typing: "{{ waiting }}"
+                        label: Conversation
+                        actions: [copy, retry, edit]
+                        # The cards in replies: rendered in the browser, or by the server
+                        # when the module isn't there.
+                        render: { browser: ../irender/irender_wasm.wasm, url: ../api/render }
+                      style: { flex: 1, min-height: 0 }
+                      parts:
+                        log: { style: { padding: 16, gap: 16 } }
+                - type: element
+                  style: { padding: 0 12px 12px }
+                  children:
+                    # Once talking, the microphone stays first, above the box.
+                    - type: if
+                      props: { when: "{{ count(chat) > 0 }}" }
+                      children:
+                        - type: stack
+                          props: { direction: row, gap: 12, align: center, wrap: true }
+                          style: { padding: 4px 4px 10px }
+                          children:
+                            - type: element
+                              children: [ { type: include, props: { name: mic, with: { micLabel: Speak } } } ]
+                              style:
+                                flex: 1
+                                min-width: 0
+                                "& > *": { display: flex, align-items: center, gap: 10 }
+                                "& [data-speak]": { border-radius: 999, padding: 0 18px, height: 40, background: $color.primary, color: $color.on-primary, border: 0 }
+                                "& [data-vi-text]": { flex: 1, min-width: 0, font-size: 14 }
+                            - { type: ui-switch, props: { bind: autoSend, label: Send when I stop }, style: { font-size: 12 } }
+                    - type: ui-chat-input
+                      props:
+                        messages: chat
+                        threads: threads
+                        thread: thread
+                        bind: draft
+                        waiting: waiting
+                        endpoint: ../api/builder/chat
+                        # The words of the conversation go back, not the cards; the screen
+                        # as it is now goes once, as `current`.
+                        history: { last: 30, fields: [role, content] }
+                        body:
+                          model: "{{ model }}"
+                          current: "{{ count(chat, 'ui.state.id') > 0 ? filter(chat, 'ui.state.id')[count(chat, 'ui.state.id') - 1].ui.state.yaml : null }}"
+                          title: "{{ count(chat, 'ui.state.id') > 0 ? filter(chat, 'ui.state.id')[count(chat, 'ui.state.id') - 1].ui.state.title : null }}"
+                        placeholder: Or type it here…
+                        suggestions:
+                          - A sales dashboard with KPIs, a revenue chart and recent orders
+                          - Settings for a team workspace, with members and billing
+                          - A sign-up form that asks for a plan
+                          - A landing page for a note-taking app
+                      children:
+                        - type: ui-dropdown-menu
+                          props: { trigger: "{{ model }}", triggerVariant: ghost, triggerSize: sm, side: top, align: start }
+                          attrs: { aria-label: How hard it thinks }
+                          children:
+                            - { type: ui-menu-label, props: { text: Effort } }
+                            - { type: ui-menu-item, props: { label: Fast }, on: { click: { action: set_state, key: model, value: Fast } } }
+                            - { type: ui-menu-item, props: { label: Balanced }, on: { click: { action: set_state, key: model, value: Balanced } } }
+                            - { type: ui-menu-item, props: { label: Deep }, on: { click: { action: set_state, key: model, value: Deep } } }
+
+        # The screen: a loader until there's any of it, then the preview (or its YAML),
+        # which follows the newest card, so it builds up as Claude writes.
+        - type: ui-resizable-panel
+          props: { label: Screen }
+          children:
+            - type: stack
+              style: { height: 100%, min-height: 0, background: $color.subtle }
+              children:
+                - type: if
+                  props: { when: "{{ count(chat, 'ui') == 0 || !filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.src }}" }
+                  children:
+                    - type: if
+                      props: { when: "{{ waiting || chat[count(chat) - 1].streaming == true }}" }
+                      children: [ { type: include, props: { name: loader } } ]
+                    - type: else
+                      children:
+                        - type: ui-empty
+                          props:
+                            illustration: no-data
+                            illustrationSize: 180
+                            title: Your screen shows here
+                            description: "It builds up here as it's written, with its YAML in the next tab."
+                          style: { margin: auto }
+                - type: else
+                  children:
+                    - type: stack
+                      props: { direction: row, gap: 8, align: center }
+                      style: { padding: 8px 12px, border-bottom: 1px solid $color.border, background: $color.surface }
+                      children:
+                        - type: ui-toggle-group
+                          props: { bind: view, size: sm, options: [{ value: preview, label: Preview }, { value: yaml, label: YAML }] }
+                        - type: if
+                          props: { when: "{{ view == 'preview' }}" }
+                          children:
+                            - type: ui-toggle-group
+                              props: { bind: device, size: sm, variant: outline, options: [{ value: desktop, label: Desktop }, { value: tablet, label: Tablet }, { value: phone, label: Phone }] }
+                        - type: element
+                          props: { tag: a }
+                          attrs: { href: "{{ filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.src }}", target: _blank, rel: noopener }
+                          style: { margin-left: auto, font-size: 13, color: $color.primary, text-decoration: none }
+                          children: [ { type: text, props: { value: "Open ↗" } } ]
+                    - type: if
+                      props: { when: "{{ view == 'preview' }}" }
+                      children:
+                        - type: element
+                          style: { position: relative, flex: 1, min-height: 0, display: flex, justify-content: center, padding: "{{ device == 'desktop' ? 0 : 16 }}", overflow: auto }
+                          children:
+                            - type: ui-iframe
+                              props:
+                                src: "{{ filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.src }}"
+                                title: The screen
+                                height: 100%
+                                loading: eager
+                                # Rendered untrusted, so the only scripts are the kits'; same-origin lets it
+                                # follow the theme chosen on the site.
+                                sandbox: [scripts, same-origin, forms, popups]
+                                bordered: "{{ device != 'desktop' }}"
+                              style:
+                                width: "{{ device == 'phone' ? '390px' : device == 'tablet' ? '820px' : '100%' }}"
+                                max-width: 100%
+                                background: $color.surface
+                            # While Claude works, the screen glows at its edges and says what's happening.
+                            - type: if
+                              props: { when: "{{ waiting || chat[count(chat) - 1].streaming == true }}" }
+                              children: [ { type: include, props: { name: working } } ]
+                    - type: else
+                      children:
+                        - type: ui-code-block
+                          props:
+                            code: "{{ filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.yaml }}"
+                            language: yaml
+                            title: "{{ filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.final ? filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.id + '.yaml' : 'Writing… ' + filter(chat, 'ui')[count(chat, 'ui') - 1].ui.state.lines + ' lines' }}"
+                            lineNumbers: true
+                          style: { flex: 1, min-height: 0, overflow: auto, margin: 12 }

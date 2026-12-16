@@ -457,6 +457,26 @@ fn untrusted_policy_drops_unsafe_urls() {
 }
 
 #[test]
+fn untrusted_policy_keeps_the_kits_own_templates() {
+    // The untrusted policy blocks `template` in a document, but the ones components write
+    // for their behaviours to copy (a toast, a filter's choices, a grip) are theirs.
+    let mut engine = Engine::untrusted();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = json!({ "version": 1, "state": { "toasts": [], "rows": [{ "name": "Ana", "status": "active" }], "f": {}, "items": [{ "id": "a", "label": "A" }] }, "root": { "type": "element", "children": [
+        { "type": "ui-toaster", "props": { "bind": "toasts" } },
+        { "type": "ui-data-table", "props": { "rows": "{{ rows }}", "columns": [{ "field": "status", "label": "Status", "filter": "select" }] } },
+        { "type": "ui-filters", "props": { "bind": "f", "rows": "{{ rows }}" }, "children": [{ "type": "ui-filter", "props": { "field": "status" } }] },
+        { "type": "ui-sortable-list", "props": { "bind": "items" } }
+    ] } });
+    let ir = engine.load(&doc.to_string(), Format::Json).unwrap_or_else(|d| panic!("{d}"));
+    let body = engine.render(&ir, &json!({})).unwrap_or_else(|e| panic!("{e}")).body;
+    assert!(body.contains("<template"), "{body}");
+    // A document's own is still refused.
+    let own = json!({ "version": 1, "root": { "type": "element", "props": { "tag": "template" } } });
+    assert!(engine.load(&own.to_string(), Format::Json).is_err());
+}
+
+#[test]
 fn gallery_example_renders() {
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/ui-kit/gallery.yaml")).unwrap();
     let engine = engine();

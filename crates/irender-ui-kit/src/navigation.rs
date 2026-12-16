@@ -239,7 +239,7 @@ impl Component for Pagination {
         cx.open(&ul, node)?;
         if live {
             for (tag, style) in [("a", &*PAGE_LINK), ("span", &*ELLIPSIS)] {
-                cx.open(&Element::new("template"), node)?;
+                cx.open_template(&Element::new("template"), node)?;
                 cx.open(&Element::new("li"), node)?;
                 let mut inner = Element::new(tag);
                 inner.base_style_ref(style);

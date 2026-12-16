@@ -250,7 +250,7 @@ impl Component for SortableList {
             cx.close("span");
             let mut svg = Element::new("template");
             svg.attr("data-sl-grip-svg", true);
-            cx.open(&svg, node)?;
+            cx.open_template(&svg, node)?;
             cx.markup(GRIP);
             cx.close("template");
             let mut list = Element::new("ol");

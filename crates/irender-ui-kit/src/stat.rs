@@ -35,7 +35,7 @@ const STAT_PROPS: &[PropDef] = &[
     PropDef::new("goodWhen", PropKind::Enum(&["up", "down", "neutral"]), "Which way is good, for the change's colour (default `up`)"),
     PropDef::new("trend", PropKind::Any, "A list of numbers drawn as a small line"),
     PropDef::new("target", PropKind::Any, "Progress to this is shown as a bar"),
-    PropDef::new("targetLabel", PropKind::Any, "Default `{percent} of {target}`"),
+    PropDef::new("targetLabel", PropKind::Any, "Under the bar; `{percent}` and `{target}` in it are filled in. Default `{percent} of {target}`"),
     PropDef::new("description", PropKind::Any, "Smaller text at the foot"),
     PropDef::new("icon", PropKind::Any, "An icon name (with the icon kit) or a character"),
     PropDef::new("href", PropKind::Any, "The whole tile is a link"),

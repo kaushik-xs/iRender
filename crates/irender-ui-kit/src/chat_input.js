@@ -94,8 +94,10 @@
     }
     if (typeof v === "string") return append(v);
     append(v?.content ?? v?.delta ?? v?.text ?? v?.choices?.[0]?.delta?.content ?? "");
-    if (typeof v?.html === "string") reply(() => ({ html: v.html }));
-    if (v?.ui && typeof v.ui === "object") reply(() => ({ ui: v.ui }));
+    // A reply's UI may come again as it changes (steps as they're done, say); the reply
+    // streams until it ends, words or not.
+    if (typeof v?.html === "string") reply(() => ({ html: v.html, streaming: true }));
+    if (v?.ui && typeof v.ui === "object") reply(() => ({ ui: v.ui, streaming: true }));
   };
 
   const headers = () => Object.fromEntries(Object.entries(K.value(api, api.config.headers) ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
@@ -239,6 +241,24 @@
     const b = e.target.closest("[data-suggestion]");
     if (b) send(b.textContent);
   });
+  // `chat.send`: a `call` sends `args.text` (or what's in the box) as if typed, e.g. what a
+  // `ui-voice-input` heard when it stops. `args.target` is the input's id; without it the
+  // call reaches the page's only `ui-chat-input`.
+  (window.__irenderKitCalls ||= new Set()).add("chat");
+  const mine = (d) => {
+    const t = d.args?.target;
+    if (t != null && t !== "") return String(t) === el.id;
+    return document.querySelectorAll('[data-i-x="ui-chat-input"]').length === 1;
+  };
+  const onCall = (e) => {
+    const d = e.detail;
+    if (!el.isConnected) return document.removeEventListener("irender:kit-call", onCall);
+    if (d?.name !== "chat.send" || !mine(d)) return;
+    const text = typeof d.args?.text === "string" && d.args.text.trim() ? d.args.text : (bind ? api.state[bind] : null) ?? input.value;
+    send(String(text ?? ""));
+  };
+  document.addEventListener("irender:kit-call", onCall);
+
   if (threads) queueMicrotask(() => api.set(messages, read(shown)));
   sync();
   return { update };
