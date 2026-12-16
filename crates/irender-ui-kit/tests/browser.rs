@@ -9549,6 +9549,9 @@ fn virtual_list_grid_scroll_to_and_groups_in_chrome() {
       const out = []; const log = (...a) => out.push(a.join(" "));
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const frames = () => wait(80);
+      // A jump lands near, then is put right once the items there are measured: wait for
+      // that (WebKit on CI can take longer than a few frames), up to 4 s.
+      const until = async (f) => { for (let i = 0; i < 200 && !f(); i++) await wait(20); };
       const api = document.querySelector("[data-i-root]").__irender;
       const g = document.getElementById("g").closest("[data-vl]"), u = document.getElementById("u").closest("[data-vl]");
       const drawn = (el) => [...el.querySelectorAll("[data-vl-item]")];
@@ -9567,15 +9570,19 @@ fn virtual_list_grid_scroll_to_and_groups_in_chrome() {
         // A heading where each group starts, and none in a grid.
         const heads = () => [...u.querySelectorAll("[data-vl-head]")].map((h) => h.textContent + "@" + h.parentElement.getAttribute("aria-posinset")).join(",");
         log("heads", heads(), g.querySelectorAll("[data-vl-head]").length);
-        api.set("to", "U1234"); await frames(); await frames();
-        const top = drawn(u).find((d) => d.getBoundingClientRect().bottom > u.getBoundingClientRect().top + u.querySelector("[data-vl-sticky]").offsetHeight + 1);
-        log("to", top?.textContent, u.querySelector("[data-vl-sticky]").textContent);
-        api.set("to", 5); await frames(); await frames();
-        log("to place", drawn(u).find((d) => d.getBoundingClientRect().bottom > u.getBoundingClientRect().top + u.querySelector("[data-vl-sticky]").offsetHeight + 1)?.textContent);
+        // The first item showing under the heading over the list.
+        const atTop = () => drawn(u).find((d) => d.getBoundingClientRect().bottom > u.getBoundingClientRect().top + u.querySelector("[data-vl-sticky]").offsetHeight + 1)?.textContent;
+        api.set("to", "U1234"); await until(() => atTop() === "U1234");
+        log("to", atTop(), u.querySelector("[data-vl-sticky]").textContent);
+        api.set("to", 5); await until(() => atTop() === "U5");
+        log("to place", atTop());
         // To the first of a group: its heading under the one over the list, the item just below.
-        api.set("to", "U400"); await frames(); await frames();
-        const h = u.querySelector("[data-vl-head]"), top400 = drawn(u).find((d) => d.getAttribute("aria-posinset") === "401");
-        log("to group", heads().includes("C@401"), Math.round(top400.getBoundingClientRect().top + h.offsetHeight - u.getBoundingClientRect().top - u.querySelector("[data-vl-sticky]").offsetHeight) === 0, u.querySelector("[data-vl-sticky]").textContent);
+        const under = () => {
+          const h = u.querySelector("[data-vl-head]"), top400 = drawn(u).find((d) => d.getAttribute("aria-posinset") === "401");
+          return !!h && !!top400 && Math.round(top400.getBoundingClientRect().top + h.offsetHeight - u.getBoundingClientRect().top - u.querySelector("[data-vl-sticky]").offsetHeight) === 0;
+        };
+        api.set("to", "U400"); await until(() => heads().includes("C@401") && under());
+        log("to group", heads().includes("C@401"), under(), u.querySelector("[data-vl-sticky]").textContent);
       } catch (e) { log("EXCEPTION", e.stack); }
       const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
     });
