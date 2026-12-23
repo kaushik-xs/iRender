@@ -223,7 +223,9 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& button[hidden]", pairs(&[("display", "none")]))
         .nest("& [data-dt-spacer]", pairs(&[("flex", "1"), ("min-width", "0")]))
         .nest(
-            "& input[type=search], & [data-dt-pop] input",
+            // The table's own search box only: a bare `input[type=search]` also caught the
+            // search box of a `ui-filters` panel inside the table and shrank it to 32px.
+            "& [data-dt-search], & [data-dt-pop] input",
             pairs(&[
                 ("box-sizing", "border-box"),
                 ("height", ctl!(32)),
