@@ -36,7 +36,9 @@ window.__irenderZones ??= (() => {
   function name(z, day, locale) {
     if (!z || !day) return "";
     const at = Date.parse(toMoment(`${day}T12:00`, z));
-    return new Intl.DateTimeFormat(locale || undefined, { timeZone: z, timeZoneName: "short" }).formatToParts(new Date(at)).find((p) => p.type === "timeZoneName")?.value ?? z;
+    const short = new Intl.DateTimeFormat(locale || undefined, { timeZone: z, timeZoneName: "short" }).formatToParts(new Date(at)).find((p) => p.type === "timeZoneName")?.value;
+    // Newer Chrome says `GMT+0` where Firefox and Safari say `GMT`: the same name everywhere.
+    return short ? short.replace(/^GMT[+-]0(?::00)?$/, "GMT") : z;
   }
   return { valid, clock, isMoment, toClock, toMoment, name };
 })();
