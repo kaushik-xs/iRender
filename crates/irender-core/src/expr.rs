@@ -1426,6 +1426,33 @@ impl Template {
     }
 
     pub fn parse(src: &str) -> Result<Template, ParseError> {
+        // Where the `}}` closing an expression starts: past quoted strings and the braces of
+        // object literals, so `{{ { a: { b: 1 }} }}` and `{{ '}}' }}` close at their end.
+        fn close_of(inner: &str) -> Option<usize> {
+            let bytes = inner.as_bytes();
+            let (mut depth, mut quote, mut i) = (0usize, None::<u8>, 0);
+            while i < bytes.len() {
+                let b = bytes[i];
+                match quote {
+                    Some(q) => {
+                        if b == b'\\' {
+                            i += 1;
+                        } else if b == q {
+                            quote = None;
+                        }
+                    }
+                    None => match b {
+                        b'\'' | b'"' => quote = Some(b),
+                        b'{' => depth += 1,
+                        b'}' if depth == 0 && bytes.get(i + 1) == Some(&b'}') => return Some(i),
+                        b'}' => depth = depth.saturating_sub(1),
+                        _ => {}
+                    },
+                }
+                i += 1;
+            }
+            None
+        }
         let mut parts = Vec::new();
         let mut rest = src;
         let mut base = 0;
@@ -1434,9 +1461,7 @@ impl Template {
                 parts.push(Part::Lit(rest[..start].to_string()));
             }
             let inner = &rest[start + 2..];
-            let end = inner
-                .find("}}")
-                .ok_or_else(|| ParseError::new("unclosed `{{`", base + start))?;
+            let end = close_of(inner).ok_or_else(|| ParseError::new("unclosed `{{`", base + start))?;
             let expr = Expr::parse(&inner[..end])
                 .map_err(|e| ParseError::new(e.message, base + start + 2 + e.offset))?;
             parts.push(Part::Expr(expr));
@@ -1649,7 +1674,7 @@ enum Tok {
 }
 
 const OPS2: [&str; 6] = ["==", "!=", "<=", ">=", "&&", "||"];
-const OPS1: [&str; 16] = ["+", "-", "*", "/", "%", "<", ">", "!", "?", ":", "(", ")", ".", "[", "]", ","];
+const OPS1: [&str; 18] = ["+", "-", "*", "/", "%", "<", ">", "!", "?", ":", "(", ")", ".", "[", "]", ",", "{", "}"];
 
 fn lex(src: &str) -> Result<Vec<(Tok, usize)>, ParseError> {
     let mut out: Vec<(Tok, usize)> = Vec::new();
@@ -1867,6 +1892,30 @@ impl Parser {
                     }
                 }
                 self.lookups(Expr::List(items))
+            }
+            // An object: `{ rows: [], kind: 'unmerge', 'two words': 1 }`.
+            Tok::Op("{") => {
+                let mut fields: Vec<(String, Expr)> = Vec::new();
+                if !self.eat("}") {
+                    loop {
+                        let at = self.offset();
+                        let key = match self.next() {
+                            Tok::Ident(k) | Tok::Str(k) => k,
+                            _ => return Err(ParseError::new("expected a key (a name or a quoted string) in `{}`", at)),
+                        };
+                        self.expect(":")?;
+                        let value = self.ternary()?;
+                        match fields.iter_mut().find(|(k, _)| *k == key) {
+                            Some(field) => field.1 = value,
+                            None => fields.push((key, value)),
+                        }
+                        if self.eat("}") {
+                            break;
+                        }
+                        self.expect(",")?;
+                    }
+                }
+                self.lookups(Expr::Object(fields))
             }
             Tok::End => Err(ParseError::new("unexpected end of expression", at)),
             _ => Err(ParseError::new("unexpected token", at)),

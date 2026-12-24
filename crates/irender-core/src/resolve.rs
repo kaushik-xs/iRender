@@ -190,7 +190,8 @@ impl Resolver<'_> {
     }
 
     /// `state` values with `{{ }}` in them: filled in from the render data when the page
-    /// renders. They read the data only; state isn't there yet.
+    /// renders. Their names read the data, even one a state key shares (`have: "{{ have }}"`
+    /// starts state from the data of that name); state isn't there yet, and nor is `$event`.
     fn state_from_data(&mut self, doc: &Document) -> IndexMap<String, Val> {
         fn templated(v: &Json) -> bool {
             match v {
@@ -207,12 +208,12 @@ impl Resolver<'_> {
             }
             let p = format!("state.{key}");
             let Some(val) = self.action_val(raw, &p) else { continue };
-            let reads_state = match &val {
-                Val::Tpl(t) => t.references(&|r| doc.state.contains_key(r) || r == crate::ir::EVENT),
+            let reads_event = match &val {
+                Val::Tpl(t) => t.references(&|r| r == crate::ir::EVENT),
                 Val::Lit(_) => false,
             };
-            if reads_state {
-                self.diags.push(&p, "a state value is filled in from the render data, so it can't read state or `$event`");
+            if reads_event {
+                self.diags.push(&p, "a state value is filled in from the render data when the page renders, so it can't read `$event`");
                 continue;
             }
             out.insert(key.clone(), val);

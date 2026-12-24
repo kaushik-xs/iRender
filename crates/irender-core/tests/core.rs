@@ -21,6 +21,29 @@ fn string_literals_and_escapes() {
 }
 
 #[test]
+fn object_literals() {
+    let d = json!({ "tu": { "id": 7, "merged": true, "name": null }, "src": [1, 2] });
+    let e = |src: &str| eval(src, d.clone());
+    assert_eq!(e("{}"), json!({}));
+    assert_eq!(e("{ a: 1, 'two words': 'x', \"q\": [1, 2] }"), json!({ "a": 1, "two words": "x", "q": [1, 2] }));
+    assert_eq!(
+        e("tu.merged ? { rows: [{ kind: tu.merged ? 'unmerge' : 'unsplit', restore: src || range(0), remove: [{ id: tu.id, name: tu.name || 'This TU' }] }] } : null"),
+        json!({ "rows": [{ "kind": "unmerge", "restore": [1, 2], "remove": [{ "id": 7, "name": "This TU" }] }] })
+    );
+    assert_eq!(e("{ a: 1, a: 2 }"), json!({ "a": 2 }), "a key given twice keeps the last value, in the first one's place");
+    assert_eq!(e("{ a: { b: 3 } }.a.b"), json!(3));
+    for bad in ["{ 1: 2 }", "{ a 1 }", "{ a: 1", "{ a: 1 b: 2 }", "{ a: 1, }"] {
+        assert!(Expr::parse(bad).is_err(), "{bad} should not parse");
+    }
+    // In a template the expression ends at the `}}` outside its braces and strings.
+    let t = |src: &str| Template::parse(src).unwrap_or_else(|e| panic!("{src}: {e}")).eval(&|p| expr::lookup(&d, p));
+    assert_eq!(t("{{ { a: { b: tu.id }} }}"), json!({ "a": { "b": 7 } }));
+    assert_eq!(t("{{{ n: 1 }}}"), json!({ "n": 1 }));
+    assert_eq!(t("x{{ '}}' }}y"), json!("x}}y"));
+    assert_eq!(t("{{ tu.id }} and {{ src[0] }}"), json!("7 and 1"));
+}
+
+#[test]
 fn list_functions() {
     let d = json!({ "runs": [
         { "id": 1, "status": "running", "cost": 2.5, "port": { "code": "SOH" } },
@@ -129,7 +152,7 @@ fn lookup_edge_cases() {
 
 #[test]
 fn rejects_anything_beyond_the_language() {
-    for bad in ["a = 1", "f()", "a.b()", "{a: 1}", "a ? b", "'open", "a..b", "1 +", "@x", "a[]", "a[b", "a[b c]", "[1, 2", "[1,, 2]", "x => x"] {
+    for bad in ["a = 1", "f()", "a.b()", "a ? b", "'open", "a..b", "1 +", "@x", "a[]", "a[b", "a[b c]", "[1, 2", "[1,, 2]", "x => x"] {
         assert!(Expr::parse(bad).is_err(), "`{bad}` should not parse");
     }
     // Lists are written as values, not code.
@@ -659,14 +682,13 @@ fn state_filled_in_from_data_reads_only_data() {
         "root": { "type": "leaf" } }))
     .unwrap();
     assert_eq!(ok.state_from_data.keys().collect::<Vec<_>>(), ["rail", "draft"]);
-    let errs = errors(json!({ "version": 1, "state": { "a": 1, "b": "{{ a + 1 }}", "c": "{{ $event }}" }, "root": { "type": "leaf" } }));
-    assert_eq!(
-        errs,
-        [
-            "state.b: a state value is filled in from the render data, so it can't read state or `$event`",
-            "state.c: a state value is filled in from the render data, so it can't read state or `$event`",
-        ]
-    );
+    // A name a state key shares reads the data of that name: state starts from it.
+    let ok = check(json!({ "version": 1, "state": { "have": "{{ have || range(0) }}", "cal": { "shifts": [] }, "shifts": "{{ cal.shifts }}" },
+        "root": { "type": "leaf" } }))
+    .unwrap_or_else(|d| panic!("{d}"));
+    assert_eq!(ok.state_from_data.keys().collect::<Vec<_>>(), ["have", "shifts"]);
+    let errs = errors(json!({ "version": 1, "state": { "c": "{{ $event }}" }, "root": { "type": "leaf" } }));
+    assert_eq!(errs, ["state.c: a state value is filled in from the render data when the page renders, so it can't read `$event`"]);
 }
 
 #[test]
