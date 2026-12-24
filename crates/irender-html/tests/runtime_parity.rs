@@ -71,6 +71,13 @@ fn cases() -> Vec<(&'static str, Json, Json)> {
         "{{ date('2026-03-04T09:05:x') }}", "{{ date('2026-03-04T9:05') }}", "{{ date('0099-01-01', 'YYYY YY') }}", "{{ date(day, nil) }}",
         "{{ date(-62198755200000) }}", "{{ date(253402300800000) }}", "{{ date('2026-03-04T24:00') }}",
         "INV-{{ date(day, 'YYYY') }}-{{ pad(n, 4) }}",
+        "{{ join(map(runs, '• {name}: {cost} ({tags})'), ' | ') }}", "{{ map(runs, '{port}') }}", "{{ map(runs, '{ name } {missing}{') }}",
+        "{{ map(['a', 'b'], '<{}>') }}", "{{ map(runs, '{tags.0}{port.code}') }}",
+        "{{ slug('Acme Retail Pvt. Ltd.') }}", "{{ slug('  --Café Noir--  ') }}", "{{ slug('ಕನ್ನಡ Books') }}", "{{ slug('ŁÓDŹ Straße 9') }}",
+        "{{ slug('abc-def-ghi', 4) }}", "{{ slug('abc def', 0) }}", "{{ slug(nil) }}", "{{ slug(42.5) }}", "{{ slug('İstanbul ǅ') }}", "{{ slug('a  b', -1) }}",
+        "{{ date(day, 'ddd D MMM YYYY') }}", "{{ date(day, 'dddd, MMMM D') }}", "{{ date('2026-03-04 00:05', 'h:mm a') }}",
+        "{{ date('2026-03-04 12:30', 'hh:mm A') }}", "{{ date('2026-03-04 23:59', 'h A') }}", "{{ date('0001-01-01', 'dddd') }}",
+        "{{ date('2000-02-29', 'ddd') }}", "{{ date('1969-12-31', 'ddd MMM') }}", "{{ date(when, 'D MMM, h:mm a', '+05:30') }}",
         // list functions
         "{{ map(runs, 'id') }}", "{{ map(runs, 'port.code') }}", "{{ map(runs, '') }}", "{{ map(nil, 'id') }}", "{{ map(list, 'three') }}",
         "{{ filter(runs, 'status', 'running') }}", "{{ map(filter(runs, 'tags.length'), 'id') }}", "{{ count(runs, 'status', 'running') }}",

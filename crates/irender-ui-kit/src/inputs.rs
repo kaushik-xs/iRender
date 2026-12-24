@@ -100,12 +100,20 @@ fn field<'n>(cx: &mut RenderCx<'_>, node: &'n Node, prefix: &str, ty: &str) -> E
     i
 }
 
-fn open(cx: &mut RenderCx<'_>, node: &Node, name: &'static str, mut config: Map<String, Json>, tags: bool) -> Result<(), RenderError> {
+fn open(cx: &mut RenderCx<'_>, node: &Node, name: &'static str, config: Map<String, Json>, tags: bool) -> Result<(), RenderError> {
+    open_bound(cx, node, name, config, tags, None)
+}
+
+/// `open`, with the state the behaviour keeps (`api.bound()` / `api.write()`).
+fn open_bound(cx: &mut RenderCx<'_>, node: &Node, name: &'static str, mut config: Map<String, Json>, tags: bool, bound: Option<&irender_html::Bound>) -> Result<(), RenderError> {
     config.insert("locale".into(), json!(crate::locale(cx, node)));
     widget::kit(cx);
     cx.global_js("ui-inputs", SCRIPT);
     let mut el = cx.element("div", node);
     el.base_style_ref(&BOX).behavior(name, Json::Object(config));
+    if let Some(b) = bound {
+        el.bind_behavior(b);
+    }
     if tags {
         el.attr("data-tags", true);
     }
@@ -121,7 +129,7 @@ fn need_bind(cx: &RenderCx<'_>, node: &Node) -> Result<String, RenderError> {
 pub struct TagsInput;
 
 const TAGS_PROPS: &[PropDef] = &[
-    PropDef::new("bind", PropKind::StateKey, "State key holding the tags, a list of texts").required(),
+    PropDef::new("bind", PropKind::StatePath, "State key holding the tags, a list of texts, or a path into one (`draft.tags`, `purposes[{{ i }}].items`)").required(),
     PropDef::new("suggestions", PropKind::Any, "Tags offered as it's typed in; may use state"),
     PropDef::new("only", PropKind::Bool, "Only suggestions can be added"),
     PropDef::new("max", PropKind::Number, "The most tags"),
@@ -143,16 +151,17 @@ impl Component for TagsInput {
         ComponentInfo { doc: "Tags typed one after another: Enter or a comma adds one, a pasted list adds them all, Backspace takes the last.", props: TAGS_PROPS, parts: &["input"], children: false, open_props: false }
     }
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        let key = need_bind(cx, node)?;
+        need_bind(cx, node)?;
+        let bound = cx.bound(node, "bind").ok_or_else(|| RenderError::new(node, "`ui-tags-input`'s `bind` is a state key or a path into one"))?;
         let mut config = widget::config(cx, node, &["suggestions", "placeholder"], &["max", "pattern"], &["bind"])?;
         for f in ["only", "strict", "lowercase"] {
             config.insert(f.into(), json!(flag(cx, node, f, false)));
         }
-        open(cx, node, "ui-tags-input", config, true)?;
+        open_bound(cx, node, "ui-tags-input", config, true, Some(&bound))?;
         let mut list = Element::new("span");
         list.attr("data-tags-list", true).attr("role", "list");
         cx.open(&list, node)?;
-        if let Json::Array(tags) = cx.lookup(&[key]) {
+        if let Json::Array(tags) = cx.bound_value(&bound) {
             for t in tags {
                 let mut s = Element::new("span");
                 s.attr("data-tag", true).attr("role", "listitem").text(crate::lit(expr::stringify(&t)));

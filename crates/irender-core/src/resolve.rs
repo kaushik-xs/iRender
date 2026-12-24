@@ -19,6 +19,9 @@ pub const MAX_DEPTH: usize = 64;
 /// The longest a `wait` action may pause.
 pub const MAX_WAIT_MS: u64 = 60_000;
 
+/// A `repeat`'s shortest and longest `every`, in ms.
+pub const REPEAT_MS: (u64, u64) = (100, 3_600_000);
+
 /// Validates `doc` and produces the IR. All problems are reported together.
 pub fn resolve(doc: &Document, catalog: &dyn Catalog, policy: &Policy) -> Result<Ir, Diagnostics> {
     resolve_with(doc, catalog, policy, &NoFragments)
@@ -58,10 +61,16 @@ pub fn resolve_with(
         policy,
         theme: &theme,
         state: &doc.state,
+        named: &doc.actions,
+        defaults: &doc.defaults,
+        running: Vec::new(),
+        in_default_on_error: false,
+        checked: std::collections::HashSet::new(),
         local: &doc.fragments,
         fragments,
         including: Vec::new(),
         params: Params::default(),
+        slots: Vec::new(),
         depth: 0,
         diags,
     };
@@ -72,9 +81,36 @@ pub fn resolve_with(
         r.node(&doc.root, "root")
     };
     let page = r.page(doc);
+    let state_from_data = r.state_from_data(doc);
+    r.check_defaults();
+    // A list nothing runs is still checked.
+    for (name, list) in &doc.actions {
+        if r.checked.insert(name.clone()) {
+            r.running.push(name.clone());
+            r.actions(list, &format!("actions.{name}"));
+            r.running.pop();
+        }
+    }
+    if !is_ident_dashed(&doc.actions) {
+        r.diags.push("actions", "action list names must be identifiers (letters, digits, `_`, `-`)");
+    }
     let diags = r.diags;
     let warnings = Diagnostics(diags.iter().filter(|d| d.severity == Severity::Warning).cloned().collect());
-    diags.into_result(Ir { version: doc.version, theme, labels, app: doc.app.clone(), state: doc.state.clone(), page, root, warnings })
+    diags.into_result(Ir {
+        version: doc.version,
+        theme,
+        labels,
+        app: doc.app.clone(),
+        state: doc.state.clone(),
+        state_from_data,
+        page,
+        root,
+        warnings,
+    })
+}
+
+fn is_ident_dashed(lists: &IndexMap<String, crate::spec::OneOrMany<ActionSpec>>) -> bool {
+    lists.keys().all(|k| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-'))
 }
 
 fn is_ident(s: &str) -> bool {
@@ -93,11 +129,28 @@ fn json_type(v: &Json) -> &'static str {
     }
 }
 
+/// An include's children, waiting for the fragment's `slot`, and the includer's
+/// parameters they're resolved with.
+struct Slot {
+    children: Vec<NodeSpec>,
+    path: String,
+    params: Params,
+    used: bool,
+}
+
 struct Resolver<'a> {
     catalog: &'a dyn Catalog,
     policy: &'a Policy,
     theme: &'a Theme,
     state: &'a IndexMap<String, Json>,
+    /// The document's named action lists, and those being expanded (to catch cycles).
+    named: &'a IndexMap<String, crate::spec::OneOrMany<ActionSpec>>,
+    defaults: &'a crate::spec::Defaults,
+    running: Vec<String>,
+    /// Resolving `defaults.submit.on_error`: a submit in it doesn't get that list again.
+    in_default_on_error: bool,
+    /// Lists already checked: their problems are reported once, under `actions.<name>`.
+    checked: std::collections::HashSet<String>,
     /// The document's own fragments.
     local: &'a IndexMap<String, NodeSpec>,
     fragments: &'a dyn Fragments,
@@ -105,14 +158,68 @@ struct Resolver<'a> {
     including: Vec<String>,
     /// Parameters of the fragment being resolved (empty outside fragments).
     params: Params,
+    /// For each fragment being expanded, innermost last: the children its `include` gave,
+    /// for its `slot`s, with where they came from.
+    slots: Vec<Slot>,
     depth: usize,
     diags: Diagnostics,
 }
 
-/// The events a document's own `on` takes.
-pub const PAGE_EVENTS: &[&str] = &["mount", "visible", "hidden", "online", "offline"];
+/// The events a document's own `on` takes. `keydown` and `keyup` are the whole page's
+/// keys, wherever the focus is (`$event.key`).
+pub const PAGE_EVENTS: &[&str] = &["mount", "visible", "hidden", "online", "offline", "keydown", "keyup"];
 
 impl Resolver<'_> {
+    /// The document's `defaults`, checked once: what every `submit` gets.
+    fn check_defaults(&mut self) {
+        let defaults = &self.defaults.submit;
+        for (name, v) in &defaults.headers {
+            let p = format!("defaults.submit.headers.{name}");
+            if !header_name_ok(name) {
+                self.diags.push(&p, format!("`{name}` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)"));
+            } else if !self.policy.submit_header_allowed(name) {
+                self.diags.push(&p, format!("the policy doesn't let a document set the header `{name}` (the host can allow it with `Policy::with_submit_headers([\"{name}\"])`)"));
+            }
+            self.action_val(v, &p);
+        }
+        if let Some(list) = &defaults.on_error {
+            self.in_default_on_error = true;
+            self.actions(list, "defaults.submit.on_error");
+            self.in_default_on_error = false;
+        }
+    }
+
+    /// `state` values with `{{ }}` in them: filled in from the render data when the page
+    /// renders. They read the data only; state isn't there yet.
+    fn state_from_data(&mut self, doc: &Document) -> IndexMap<String, Val> {
+        fn templated(v: &Json) -> bool {
+            match v {
+                Json::String(s) => Template::is_template(s),
+                Json::Array(items) => items.iter().any(templated),
+                Json::Object(map) => map.values().any(templated),
+                _ => false,
+            }
+        }
+        let mut out = IndexMap::new();
+        for (key, raw) in &doc.state {
+            if !templated(raw) {
+                continue;
+            }
+            let p = format!("state.{key}");
+            let Some(val) = self.action_val(raw, &p) else { continue };
+            let reads_state = match &val {
+                Val::Tpl(t) => t.references(&|r| doc.state.contains_key(r) || r == crate::ir::EVENT),
+                Val::Lit(_) => false,
+            };
+            if reads_state {
+                self.diags.push(&p, "a state value is filled in from the render data, so it can't read state or `$event`");
+                continue;
+            }
+            out.insert(key.clone(), val);
+        }
+        out
+    }
+
     /// The document's `on`, `watch`, `remember` and `url`.
     fn page(&mut self, doc: &Document) -> crate::ir::PageActions {
         let mut page = crate::ir::PageActions::default();
@@ -163,6 +270,10 @@ impl Resolver<'_> {
         self.depth += 1;
         let node = match spec.kind.as_str() {
             "include" => self.include(spec, path),
+            "slot" => {
+                self.diags.push(format!("{path}.type"), "a `slot` goes among a fragment's children, where the include's children go");
+                placeholder(path)
+            }
             // Siblings handle `else` (see `children`); anywhere else nothing comes before it.
             "else" => {
                 self.diags.push(format!("{path}.type"), ELSE_PLACEMENT);
@@ -183,6 +294,11 @@ impl Resolver<'_> {
         let mut out = Vec::with_capacity(specs.len());
         for (i, spec) in specs.iter().enumerate() {
             let p = format!("{path}.children[{i}]");
+            if spec.kind == "slot" {
+                chain = None;
+                out.extend(self.slot(spec, &p));
+                continue;
+            }
             if spec.kind != "else" {
                 let node = self.node(spec, &p);
                 chain = (node.kind == "if").then(|| node.prop("when").map(|w| not(to_expr(w))));
@@ -220,6 +336,35 @@ impl Resolver<'_> {
         out
     }
 
+    /// A fragment's `slot`: the children of the `include` that pulled it in, resolved
+    /// where they were written (the includer's parameters, not the fragment's).
+    fn slot(&mut self, spec: &NodeSpec, path: &str) -> Vec<Node> {
+        if !spec.attrs.is_empty() || !spec.class.is_empty() || !spec.style.is_empty() || !spec.parts.is_empty() || !spec.on.is_empty() || !spec.props.is_empty() || !spec.children.is_empty() {
+            self.diags.push(path, "a `slot` takes nothing: it's where the include's children go");
+        }
+        let Some(mut slot) = self.slots.pop() else {
+            self.diags.push(format!("{path}.type"), "a `slot` goes in a fragment, where the include's children go");
+            return vec![placeholder(path)];
+        };
+        if slot.used {
+            self.diags.push(format!("{path}.type"), "a fragment has one `slot`");
+            self.slots.push(slot);
+            return Vec::new();
+        }
+        slot.used = true;
+        // Back in the includer: its parameters, its include chain and its own slot.
+        let fragment = self.including.pop();
+        std::mem::swap(&mut self.params, &mut slot.params);
+        let children = std::mem::take(&mut slot.children);
+        let nodes = self.children(&children, &slot.path);
+        std::mem::swap(&mut self.params, &mut slot.params);
+        if let Some(f) = fragment {
+            self.including.push(f);
+        }
+        self.slots.push(slot);
+        nodes
+    }
+
     /// Replaces an `include` node with its fragment.
     fn include(&mut self, spec: &NodeSpec, path: &str) -> Node {
         if !spec.attrs.is_empty()
@@ -227,10 +372,9 @@ impl Resolver<'_> {
             || !spec.style.is_empty()
             || !spec.parts.is_empty()
             || !spec.on.is_empty()
-            || !spec.children.is_empty()
             || spec.props.keys().any(|k| k != "name" && k != "with")
         {
-            self.diags.push(path, "`include` only takes `props.name` and `props.with`; style the fragment's root instead");
+            self.diags.push(path, "`include` only takes `props.name`, `props.with` and children (for the fragment's `slot`); style the fragment's root instead");
         }
         let name = match spec.props.get("name") {
             Some(Json::String(n)) if !Template::is_template(n) => n.as_str(),
@@ -266,10 +410,15 @@ impl Resolver<'_> {
         // own parameters; the fragment then sees only its own.
         let args = self.args(spec.props.get("with"), &format!("{path}.props.with"));
         let outer = std::mem::replace(&mut self.params, Params::new(args));
+        self.slots.push(Slot { children: spec.children.clone(), path: path.to_string(), params: outer, used: false });
         self.including.push(name.to_string());
         let node = self.node(&fragment, &format!("{path}@{name}"));
         self.including.pop();
-        let inner = std::mem::replace(&mut self.params, outer);
+        let slot = self.slots.pop().expect("its own slot");
+        if !spec.children.is_empty() && !slot.used {
+            self.diags.push(format!("{path}.children"), format!("fragment `{name}` has no `slot` for these children"));
+        }
+        let inner = std::mem::replace(&mut self.params, slot.params);
         for unused in inner.unused() {
             self.diags.warn(
                 format!("{path}.props.with.{unused}"),
@@ -673,6 +822,15 @@ impl Resolver<'_> {
         list.as_slice().iter().enumerate().filter_map(|(i, a)| self.action(a, &format!("{path}[{i}]"))).collect()
     }
 
+    fn repeat_ms(&mut self, every: u64, path: &str) -> bool {
+        let (lo, hi) = REPEAT_MS;
+        let ok = (lo..=hi).contains(&every);
+        if !ok {
+            self.diags.push(path, format!("`every` is {lo} to {hi} ms"));
+        }
+        ok
+    }
+
     fn action_only(&mut self, spec: &ActionSpec, path: &str) -> Option<Action> {
         match spec {
             ActionSpec::SetState { key, value, .. } => {
@@ -715,7 +873,10 @@ impl Resolver<'_> {
                             format!("`{name}` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)"),
                         );
                     } else if !self.policy.submit_header_allowed(name) {
-                        self.diags.push(format!("{path}.headers.{name}"), format!("the policy doesn't let a document set the header `{name}`"));
+                        self.diags.push(
+                            format!("{path}.headers.{name}"),
+                            format!("the policy doesn't let a document set the header `{name}` (the host can allow it with `Policy::with_submit_headers([\"{name}\"])`)"),
+                        );
                     }
                 }
                 let headers = self.val_map(headers, &format!("{path}.headers"));
@@ -728,7 +889,31 @@ impl Resolver<'_> {
                     self.diags.push(format!("{path}.invalidates"), "a source's `name` can't be blank".to_string());
                 }
                 let on_success = on_success.as_ref().map(|a| self.actions(a, &format!("{path}.on_success"))).unwrap_or_default();
-                let on_error = on_error.as_ref().map(|a| self.actions(a, &format!("{path}.on_error"))).unwrap_or_default();
+                let mut on_error = on_error.as_ref().map(|a| self.actions(a, &format!("{path}.on_error"))).unwrap_or_default();
+                // The document's defaults: headers it doesn't set itself, and the shared
+                // `on_error` after its own.
+                let defaults = &self.defaults.submit;
+                let mut headers = headers;
+                for (name, v) in &defaults.headers {
+                    if !header_name_ok(name) || !self.policy.submit_header_allowed(name) || headers.keys().any(|h| h.eq_ignore_ascii_case(name)) {
+                        continue;
+                    }
+                    let outer = std::mem::take(&mut self.diags);
+                    let v = self.action_val(v, &format!("defaults.submit.headers.{name}"));
+                    self.diags = outer;
+                    if let Some(v) = v {
+                        headers.insert(name.clone(), v);
+                    }
+                }
+                // Checked once, in `defaults` (see `check_defaults`), so quietly here.
+                if let Some(list) = defaults.on_error.as_ref().filter(|_| !self.in_default_on_error) {
+                    let outer = std::mem::take(&mut self.diags);
+                    self.in_default_on_error = true;
+                    let shared = self.actions(list, "defaults.submit.on_error");
+                    self.in_default_on_error = false;
+                    self.diags = outer;
+                    on_error.extend(shared);
+                }
                 let endpoint = self.url(endpoint, &format!("{path}.endpoint"))?;
                 Some(Action::Submit { endpoint, method, body, into: into.clone(), invalidates, headers, on_success, on_error })
             }
@@ -741,12 +926,47 @@ impl Resolver<'_> {
                 let args = self.val_map(args, &format!("{path}.args"));
                 Some(Action::Call { name: name.clone(), args })
             }
-            ActionSpec::Wait { ms, .. } => {
+            ActionSpec::Wait { ms, .. } | ActionSpec::Debounce { ms, .. } => {
                 if *ms > MAX_WAIT_MS {
                     self.diags.push(format!("{path}.ms"), format!("waits are at most {MAX_WAIT_MS} ms"));
                     return None;
                 }
-                Some(Action::Wait { ms: *ms })
+                Some(if matches!(spec, ActionSpec::Wait { .. }) { Action::Wait { ms: *ms } } else { Action::Debounce { ms: *ms } })
+            }
+            ActionSpec::Prevent { .. } => Some(Action::Prevent),
+            ActionSpec::Run { name, .. } => {
+                let p = format!("{path}.name");
+                let Some(list) = self.named.get(name) else {
+                    self.diags.push(&p, format!("no action list `{name}`: declare it in the document's `actions`"));
+                    return None;
+                };
+                if self.running.iter().any(|n| n == name) {
+                    let chain = self.running.iter().map(String::as_str).chain([name.as_str()]).collect::<Vec<_>>().join(" → ");
+                    self.diags.push(&p, format!("action lists run each other in a circle: {chain}"));
+                    return None;
+                }
+                self.running.push(name.clone());
+                // Its problems are reported once, under `actions.<name>`, the first time.
+                let first = self.checked.insert(name.clone());
+                let outer = if first { None } else { Some(std::mem::take(&mut self.diags)) };
+                let errors = |d: &Diagnostics| d.iter().filter(|d| d.severity == Severity::Error).count();
+                let before = errors(&self.diags);
+                let actions = self.actions(list, &format!("actions.{name}"));
+                let failed = errors(&self.diags) > before;
+                if let Some(outer) = outer {
+                    self.diags = outer;
+                }
+                self.running.pop();
+                (!failed).then_some(Action::Seq(actions))
+            }
+            ActionSpec::Repeat { every, actions, while_, times, .. } => {
+                let ok = self.repeat_ms(*every, &format!("{path}.every"));
+                let list = self.actions(actions, &format!("{path}.actions"));
+                let while_ = match while_ {
+                    Some(w) => Some(self.val(&Json::String(w.clone()), &format!("{path}.while"))?),
+                    None => None,
+                };
+                ok.then_some(Action::Repeat { every: *every, actions: list, while_, times: *times })
             }
         }
     }

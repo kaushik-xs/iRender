@@ -91,7 +91,7 @@
   // ---------------------------------------------------------------- tags
   B["ui-tags-input"] = (el, api) => {
     const cfg = api.config, input = el.querySelector("input"), list = el.querySelector("[data-tags-list]");
-    const tags = () => (Array.isArray(api.state[cfg.bind]) ? api.state[cfg.bind].map(String) : []);
+    const tags = () => { const v = api.bound(); return Array.isArray(v) ? v.map(String) : []; };
     let re = null;
     try {
       re = cfg.pattern ? new RegExp(`^(?:${cfg.pattern})$`, "u") : null;
@@ -111,7 +111,7 @@
         added.push(t);
       }
       if (!added.length) return false;
-      api.set(cfg.bind, now);
+      api.write(now);
       api.emit("change", { value: now, added });
       K.say(el, L("{name} added", { name: added.join(", ") }));
       return true;
@@ -120,7 +120,7 @@
       const now = tags(), gone = now[i];
       if (gone === undefined) return;
       const next = now.filter((_, k) => k !== i);
-      api.set(cfg.bind, next);
+      api.write(next);
       api.emit("change", { value: next, removed: gone });
       K.say(el, L("{name} removed", { name: gone }));
     }

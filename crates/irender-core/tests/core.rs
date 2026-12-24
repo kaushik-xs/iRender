@@ -53,7 +53,12 @@ fn zones_differences_and_relative_times() {
     let e = |src: &str| eval(src, Json::Null);
     assert_eq!(e("date('2026-03-04T09:05:07.5+05:30', 'YYYY-MM-DD HH:mm:ss', 'UTC')"), json!("2026-03-04 03:35:07"));
     assert_eq!(e("date('2026-03-04T23:30Z', 'DD HH:mm', '+04:00')"), json!("05 03:30"));
-    assert_eq!(e("date('2026-03-04T09:05Z', 'HH:mm', 'Asia/Muscat')"), Json::Null, "named zones are the browser's");
+    let muscat = e("date('2026-03-04T09:05Z', 'HH:mm', 'Asia/Muscat')");
+    if cfg!(feature = "time-zones") {
+        assert_eq!(muscat, json!("13:05"));
+    } else {
+        assert_eq!(muscat, Json::Null, "named zones are the browser's without `time-zones`");
+    }
     assert_eq!(e("diff('2026-03-01', '2026-03-15', 'weeks')"), json!(2));
     assert_eq!(e("diff('2026-03-04T10:00+04:00', '2026-03-04T10:00Z', 'hours')"), json!(4));
     assert_eq!(e("diff('2026-03-04T10:00Z', '2026-03-04T09:00:01Z', 'hours')"), json!(0));
@@ -460,12 +465,12 @@ fn untrusted_documents_set_only_allowed_headers() {
     assert_eq!(
         errs,
         [
-            "root.on.click[0].headers.X-Requested-With: the policy doesn't let a document set the header `X-Requested-With`",
-            "root.on.click[0].headers.accept-language: the policy doesn't let a document set the header `accept-language`",
+            "root.on.click[0].headers.X-Requested-With: the policy doesn't let a document set the header `X-Requested-With` (the host can allow it with `Policy::with_submit_headers([\"X-Requested-With\"])`)",
+            "root.on.click[0].headers.accept-language: the policy doesn't let a document set the header `accept-language` (the host can allow it with `Policy::with_submit_headers([\"accept-language\"])`)",
         ]
     );
     let errs: Vec<String> = check_with(d.clone(), &Policy::untrusted().with_submit_headers(["Accept-Language"])).unwrap_err().iter().map(|e| e.to_string()).collect();
-    assert_eq!(errs, ["root.on.click[0].headers.X-Requested-With: the policy doesn't let a document set the header `X-Requested-With`"]);
+    assert_eq!(errs, ["root.on.click[0].headers.X-Requested-With: the policy doesn't let a document set the header `X-Requested-With` (the host can allow it with `Policy::with_submit_headers([\"X-Requested-With\"])`)"]);
     assert!(check_with(d, &Policy::trusted()).is_ok());
 }
 
@@ -588,7 +593,7 @@ fn page_events_watches_and_kept_keys() {
     assert_eq!(
         errs,
         [
-            "on.click: a page's own events are `mount`, `visible`, `hidden`, `online`, `offline`",
+            "on.click: a page's own events are `mount`, `visible`, `hidden`, `online`, `offline`, `keydown`, `keyup`",
             "watch.m: `m` isn't a state key: declare it in `state`",
             "remember[0]: `m` isn't a state key: declare it in `state`",
             "url[1]: `x` isn't a state key: declare it in `state`",
@@ -611,4 +616,159 @@ fn untrusted_documents_keep_nothing_and_leave_push_alone() {
         ]
     );
     assert!(check(doc).is_ok(), "a trusted one can");
+}
+
+#[test]
+fn named_action_lists_defaults_and_repeat() {
+    let ok = check(json!({ "version": 1, "state": { "n": 0 },
+        "actions": { "bump": { "action": "set_state", "key": "n", "value": "{{ n + 1 }}" }, "twice": [{ "action": "run", "name": "bump" }, { "action": "run", "name": "bump" }] },
+        "defaults": { "submit": { "headers": { "x-app": "1" }, "on_error": { "action": "navigate", "url": "/login" } } },
+        "root": { "type": "leaf", "on": { "click": [
+            { "action": "run", "name": "twice", "when": "{{ n < 5 }}" },
+            { "action": "submit", "endpoint": "/x", "headers": { "X-App": "2" } },
+            { "action": "repeat", "every": 100, "while": "{{ n < 3 }}", "times": 4, "actions": { "action": "run", "name": "bump" } } ] } } }))
+    .unwrap();
+    let click = &ok.root.on["click"];
+    let irender_core::Action::When { action, .. } = &click[0] else { panic!("{:?}", click[0]) };
+    assert!(matches!(&**action, irender_core::Action::Seq(l) if l.len() == 2 && matches!(&l[0], irender_core::Action::Seq(b) if b.len() == 1)));
+    let irender_core::Action::Submit { headers, on_error, .. } = &click[1] else { panic!() };
+    assert_eq!(headers.keys().collect::<Vec<_>>(), ["X-App"], "its own header wins, whatever its case");
+    assert!(matches!(&on_error[..], [irender_core::Action::Navigate { .. }]));
+    assert!(matches!(&click[2], irender_core::Action::Repeat { every: 100, times: Some(4), while_: Some(_), .. }));
+
+    let errs = errors(json!({ "version": 1, "state": { "n": 0 },
+        "actions": { "a": { "action": "run", "name": "b" }, "b": { "action": "run", "name": "a" }, "bad": { "action": "set_state", "key": "m", "value": 1 } },
+        "root": { "type": "leaf", "on": { "click": [
+            { "action": "run", "name": "nope" }, { "action": "run", "name": "bad" }, { "action": "run", "name": "bad" },
+            { "action": "repeat", "every": 5, "actions": [] } ] } } }));
+    assert_eq!(
+        errs,
+        [
+            "root.on.click[0].name: no action list `nope`: declare it in the document's `actions`",
+            "actions.bad[0].key: `m` is not declared in `state`",
+            "root.on.click[3].every: `every` is 100 to 3600000 ms",
+            "actions.b[0].name: action lists run each other in a circle: a → b → a",
+        ],
+        "each list's problems once"
+    );
+}
+
+#[test]
+fn state_filled_in_from_data_reads_only_data() {
+    let ok = check(json!({ "version": 1, "state": { "rail": "{{ collapsed }}", "draft": { "name": "{{ customer.name }}", "n": 1 }, "plain": "x" },
+        "root": { "type": "leaf" } }))
+    .unwrap();
+    assert_eq!(ok.state_from_data.keys().collect::<Vec<_>>(), ["rail", "draft"]);
+    let errs = errors(json!({ "version": 1, "state": { "a": 1, "b": "{{ a + 1 }}", "c": "{{ $event }}" }, "root": { "type": "leaf" } }));
+    assert_eq!(
+        errs,
+        [
+            "state.b: a state value is filled in from the render data, so it can't read state or `$event`",
+            "state.c: a state value is filled in from the render data, so it can't read state or `$event`",
+        ]
+    );
+}
+
+#[test]
+fn fragments_wrap_the_children_of_their_include_in_a_slot() {
+    let ok = check(json!({ "version": 1, "state": { "n": 1 },
+        "fragments": {
+            "card": { "type": "open", "children": [ { "type": "open", "props": { "label": "{{ title }}" } }, { "type": "slot" }, { "type": "leaf" } ] },
+            "shell": { "type": "open", "children": [ { "type": "include", "props": { "name": "card", "with": { "title": "{{ heading }}" } }, "children": [ { "type": "slot" } ] } ] } },
+        "root": { "type": "include", "props": { "name": "shell", "with": { "heading": "Hi" } }, "children": [
+            { "type": "open", "props": { "label": "{{ n }}" } }, { "type": "leaf" } ] } }))
+    .unwrap_or_else(|d| panic!("{d}"));
+    // shell's box → card's box → [title, the page's two leaves, card's last leaf].
+    let card = &ok.root.children[0];
+    assert_eq!(card.children.len(), 4);
+    assert_eq!(card.children[0].prop("label").map(|v| format!("{v:?}")), Some(format!("{:?}", irender_core::Val::Lit(json!("Hi")))));
+    assert!(card.children[1].path.starts_with("root.children[0]"), "{}", card.children[1].path);
+
+    let errs = errors(json!({ "version": 1,
+        "fragments": { "plain": { "type": "leaf" }, "two": { "type": "open", "children": [ { "type": "slot" }, { "type": "slot" } ] } },
+        "root": { "type": "open", "children": [
+            { "type": "slot" },
+            { "type": "include", "props": { "name": "plain" }, "children": [ { "type": "leaf" } ] },
+            { "type": "include", "props": { "name": "two" }, "children": [ { "type": "leaf" } ] } ] } }));
+    assert_eq!(
+        errs,
+        [
+            "root.children[0].type: a `slot` goes in a fragment, where the include's children go",
+            "root.children[1].children: fragment `plain` has no `slot` for these children",
+            "root.children[2]@two.children[1].type: a fragment has one `slot`",
+        ]
+    );
+}
+
+#[test]
+fn dates_have_month_and_weekday_names_and_a_twelve_hour_clock() {
+    let t = |src: &str| irender_core::Template::parse(src).unwrap().eval(&|_| Json::Null);
+    assert_eq!(t("{{ date('2026-03-04', 'ddd D MMM YYYY') }}"), json!("Wed 4 Mar 2026"));
+    assert_eq!(t("{{ date('2026-12-03T10:34', 'dddd, D MMMM, h:mm a') }}"), json!("Thursday, 3 December, 10:34 am"));
+    assert_eq!(t("{{ date('2026-12-03T00:05', 'hh:mm A') }}"), json!("12:05 AM"));
+    assert_eq!(t("{{ date('2026-12-03T12:00', 'h A') }}"), json!("12 PM"));
+    // Named zones: with `time-zones`, on the server too.
+    let ist = t("{{ date('2026-12-03T05:04:00Z', 'D MMM, h:mm a', 'Asia/Kolkata') }}");
+    let ny = t("{{ date('2026-07-04T09:05:00Z', 'HH:mm', 'America/New_York') }}");
+    if cfg!(feature = "time-zones") {
+        assert_eq!((ist, ny), (json!("3 Dec, 10:34 am"), json!("05:05")));
+    } else {
+        assert_eq!((ist, ny), (Json::Null, Json::Null));
+    }
+    assert_eq!(t("{{ date('2026-07-04T09:05:00Z', 'HH:mm', 'Mars/Olympus') }}"), Json::Null);
+}
+
+#[test]
+fn slugs() {
+    let t = |src: &str| irender_core::Template::parse(src).unwrap().eval(&|_| Json::Null);
+    assert_eq!(t("{{ slug('Acme Retail Pvt. Ltd.') }}"), json!("acme-retail-pvt-ltd"));
+    assert_eq!(t("{{ slug('  --Café Noir--  ') }}"), json!("cafe-noir"));
+    assert_eq!(t("{{ slug('ಕನ್ನಡ Books') }}"), json!("books"));
+    assert_eq!(t("{{ slug('abc-def-ghi', 4) }}"), json!("abc"), "no dash left at the end");
+}
+
+#[test]
+fn map_formats_each_item_from_a_template() {
+    let items = json!([{ "label": "Marketing", "description": "Offers", "uses": ["email", "phone"] }, { "label": "Billing", "uses": [] }]);
+    let t = |src: &str| irender_core::Template::parse(src).unwrap().eval(&|p| if p[0] == "ps" { items.clone() } else { Json::Null });
+    assert_eq!(t("{{ join(map(ps, '• {label}: {description} (uses: {uses})'), '\\n') }}"), json!("• Marketing: Offers (uses: email, phone)\n• Billing:  (uses: )"));
+    assert_eq!(t("{{ map(ps, 'label') }}"), json!(["Marketing", "Billing"]), "a field name still picks the field");
+}
+
+#[test]
+fn submit_defaults_are_checked_once() {
+    let errs = check_with(
+        json!({ "version": 1, "state": { "n": 0 },
+            "defaults": { "submit": { "headers": { "x-app": "1", "cookie": "x" }, "on_error": { "action": "set_state", "key": "m", "value": 1 } } },
+            "root": { "type": "leaf", "on": { "click": [ { "action": "submit", "endpoint": "/a" }, { "action": "submit", "endpoint": "/b" } ] } } }),
+        &Policy::untrusted(),
+    )
+    .unwrap_err()
+    .iter()
+    .map(|d| d.to_string())
+    .collect::<Vec<_>>();
+    assert_eq!(
+        errs,
+        [
+            "defaults.submit.headers.x-app: the policy doesn't let a document set the header `x-app` (the host can allow it with `Policy::with_submit_headers([\"x-app\"])`)",
+            "defaults.submit.headers.cookie: `cookie` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)",
+            "defaults.submit.on_error[0].key: `m` is not declared in `state`",
+        ]
+    );
+}
+
+#[test]
+fn a_submit_in_the_default_on_error_gets_no_defaults_itself() {
+    let ok = check(json!({ "version": 1,
+        "defaults": { "submit": { "headers": { "x-app": "1" }, "on_error": [
+            { "action": "submit", "endpoint": "/log" }, { "action": "run", "name": "report" } ] } },
+        "actions": { "report": { "action": "submit", "endpoint": "/report" } },
+        "root": { "type": "leaf", "on": { "click": { "action": "submit", "endpoint": "/a" } } } }))
+    .unwrap_or_else(|d| panic!("{d}"));
+    let irender_core::Action::Submit { on_error, headers, .. } = &ok.root.on["click"][0] else { panic!() };
+    assert_eq!(headers.len(), 1);
+    let irender_core::Action::Submit { on_error: inner, headers: inner_headers, .. } = &on_error[0] else { panic!("{:?}", on_error[0]) };
+    assert!(inner.is_empty(), "the log's own failure doesn't log again");
+    assert_eq!(inner_headers.len(), 1, "but it has the default headers");
+    assert!(matches!(&on_error[1], irender_core::Action::Seq(l) if matches!(&l[0], irender_core::Action::Submit { on_error, .. } if on_error.is_empty())));
 }

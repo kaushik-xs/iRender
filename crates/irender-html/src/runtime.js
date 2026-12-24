@@ -106,6 +106,21 @@
     },
     upper: ([x]) => str(x).toUpperCase(),
     lower: ([x]) => str(x).toLowerCase(),
+    // `slug` in expr.rs: lower-case ASCII letters and digits, accents dropped (`SLUG_FOLD`),
+    // every run of anything else one "-", none at the ends; at most `max` characters.
+    slug: ([x, max]) => {
+      let out = "", dash = false;
+      for (let c of str(x).toLowerCase()) {
+        for (const [from, to] of SLUG_FOLD) if (from.includes(c)) { c = to; break; }
+        if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+          if (dash && out) out += "-";
+          dash = false;
+          out += c;
+        } else dash = true;
+      }
+      if (max !== undefined && max !== null) out = out.slice(0, Math.max(0, intArg(max))).replace(/-+$/, "");
+      return out;
+    },
     trim: ([x]) => str(x).trim(),
     slice: ([x, a, b]) => {
       const c = Array.from(str(x)), len = c.length;
@@ -140,7 +155,8 @@
       return unit === null || x === null || y === null ? null : fin(Math.trunc((y - x) / unit));
     },
     // Lists, by field (`list_fns` below; `Func::Map` … in expr.rs).
-    map: ([l, f]) => items(l).map((x) => get(x, fieldPath(f))),
+    // A template (`fill_item` in expr.rs): each item as text, its `{field}`s filled in.
+    map: ([l, f]) => (typeof f === "string" && f.includes("{") ? items(l).map((x) => fillItem(f, x)) : items(l).map((x) => get(x, fieldPath(f)))),
     filter: ([l, ...t]) => items(l).filter((x) => keeps(x, t)),
     find: ([l, ...t]) => items(l).find((x) => keeps(x, t)) ?? null,
     count: ([l, ...t]) => (t.length ? items(l).filter((x) => keeps(x, t)).length : items(l).length),
@@ -184,6 +200,20 @@
   const localNow = () => {
     const t = new Date();
     return { Y: t.getFullYear(), M: t.getMonth() + 1, D: t.getDate(), H: t.getHours(), m: t.getMinutes(), s: t.getSeconds() };
+  };
+  const SLUG_FOLD = [["àáâãäåāăą", "a"], ["çćĉċč", "c"], ["ďđ", "d"], ["èéêëēĕėęě", "e"], ["ĝğġģ", "g"], ["ĥ", "h"], ["ìíîïĩīĭįı", "i"], ["ĵ", "j"], ["ķ", "k"], ["ĺļľŀł", "l"], ["ñńņňŉ", "n"], ["òóôõöøōŏő", "o"], ["ŕŗř", "r"], ["śŝşšș", "s"], ["ţťŧț", "t"], ["ùúûüũūŭůűų", "u"], ["ŵ", "w"], ["ýÿŷ", "y"], ["źżž", "z"]];
+  const fillItem = (t, item) => {
+    const text = (v) => (Array.isArray(v) ? v.map(str).join(", ") : str(v));
+    let out = "", rest = t;
+    for (let i; (i = rest.indexOf("{")) >= 0; ) {
+      out += rest.slice(0, i);
+      const after = rest.slice(i + 1), j = after.indexOf("}");
+      if (j < 0) return out + rest.slice(i);
+      const path = after.slice(0, j).trim();
+      out += text(path === "" ? item : get(item, fieldPath(path)));
+      rest = after.slice(j + 1);
+    }
+    return out + rest;
   };
   const MAX_PAD = 100;
   const MAX_PARSE = 1000000;
@@ -305,14 +335,28 @@
     const what = `${n} ${unit}${n === 1 ? "" : "s"}`;
     return secs < 0 ? `${what} ago` : `in ${what}`;
   };
+  const DATE_TOKENS = ["YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "dddd", "ddd", "HH", "H", "hh", "h", "mm", "ss", "A", "a"];
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  // 0 for Sunday (`DateTime::weekday` in expr.rs: days from civil; 1970-01-01 a Thursday).
+  const weekday = (d) => {
+    const y = d.Y - (d.M <= 2 ? 1 : 0), era = Math.floor(y / 400), yoe = y - era * 400;
+    const doy = Math.floor((153 * (d.M > 2 ? d.M - 3 : d.M + 9) + 2) / 5) + d.D - 1;
+    const days = era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy - 719468;
+    return (((days + 4) % 7) + 7) % 7;
+  };
   const fmtDate = (d, f) => {
     const two = (n) => String(n).padStart(2, "0");
-    const put = { YYYY: String(d.Y).padStart(4, "0"), YY: two(d.Y % 100), MM: two(d.M), M: String(d.M), DD: two(d.D), D: String(d.D), HH: two(d.H), H: String(d.H), mm: two(d.m), ss: two(d.s) };
+    const month = MONTHS[(d.M - 1) % 12], day = DAYS[weekday(d)], h12 = d.H % 12 === 0 ? 12 : d.H % 12;
+    const put = {
+      YYYY: String(d.Y).padStart(4, "0"), YY: two(d.Y % 100), MMMM: month, MMM: month.slice(0, 3), MM: two(d.M), M: String(d.M), DD: two(d.D), D: String(d.D),
+      dddd: day, ddd: day.slice(0, 3), HH: two(d.H), H: String(d.H), hh: two(h12), h: String(h12), mm: two(d.m), ss: two(d.s), A: d.H < 12 ? "AM" : "PM", a: d.H < 12 ? "am" : "pm",
+    };
     let out = "", i = 0;
     while (i < f.length) {
       const end = f[i] === "[" ? f.indexOf("]", i) : -1;
       if (end > i) { out += f.slice(i + 1, end); i = end + 1; continue; }
-      const token = ["YYYY", "YY", "MM", "M", "DD", "D", "HH", "H", "mm", "ss"].find((t) => f.startsWith(t, i));
+      const token = DATE_TOKENS.find((t) => f.startsWith(t, i));
       if (token) { out += put[token]; i += token.length; } else out += f[i++];
     }
     return out;
@@ -535,6 +579,17 @@
     };
     if (page.url.length) Object.assign(state, Object.fromEntries(Object.entries(readUrl()).filter(([k]) => hashParams().has(k))));
     const labelsEl = [...root.children].find((c) => c.matches("script[data-i-labels]"));
+    // A component's config: in its `data-i-xc`, or (`@key`) in the root's configs script,
+    // a copy for each element (`Engine::configs_aside`).
+    const configsEl = [...root.children].find((c) => c.matches("script[data-i-configs]"));
+    let configs = null;
+    const configOf = (el) => {
+      if (el.__xc) return el.__xc;
+      const raw = el.getAttribute("data-i-xc");
+      if (!raw?.startsWith("@")) return json(el, "data-i-xc", "__xc");
+      configs ??= configsEl ? JSON.parse(configsEl.textContent) : {};
+      return (el.__xc = structuredClone(configs[raw] ?? null));
+    };
     if (labelsEl) labelSets.push(JSON.parse(labelsEl.textContent));
 
     // An attribute's JSON, parsed once per element.
@@ -549,11 +604,12 @@
       return s ? { ...state, ...s } : state;
     };
     // A control bound to a field inside a key (`data-i-bp`): the path's segments now.
-    const boundPath = (el) => (el.hasAttribute("data-i-bp") ? json(el, "data-i-bp", "__bp").map((t) => tv(t, env(el))) : null);
-    // The value a bound control shows: its key's, or the field its path names.
-    const boundValue = (el) => {
-      let v = state[el.getAttribute("data-i-bind")];
-      for (const seg of boundPath(el) ?? []) {
+    const boundPath = (el, attr = "data-i-bp") => (el.hasAttribute(attr) ? json(el, attr, "__" + attr).map((t) => tv(t, env(el))) : null);
+    // The value a bound control shows: its key's, or the field its path names. A
+    // behaviour's (`data-i-xb`) the same way.
+    const boundValue = (el, key = "data-i-bind", path = "data-i-bp") => {
+      let v = state[el.getAttribute(key)];
+      for (const seg of boundPath(el, path) ?? []) {
         v = typeof seg === "string" || (Number.isInteger(seg) && seg >= 0) ? get(v, [String(seg)]) : null;
       }
       return v ?? null;
@@ -577,7 +633,14 @@
         if (!start || el.__x) continue;
         const begun = now(), measured = new Set();
         el.__x = start(el, {
-          config: json(el, "data-i-xc", "__xc"),
+          config: configOf(el),
+          // The state it keeps (`Element::bind_behavior`): a key, or a field inside one.
+          bound: () => boundValue(el, "data-i-xb", "data-i-xbp"),
+          write: (v) => {
+            const key = el.getAttribute("data-i-xb"), path = boundPath(el, "data-i-xbp");
+            if (path) setIn(key, path, v);
+            else set(key, v);
+          },
           get state() { return state; },
           set,
           scope: () => scopeOf(el),
@@ -615,9 +678,7 @@
       for (const el of within(n, "[data-i-on]")) {
         for (const [name, actions] of Object.entries(json(el, "data-i-on", "__on"))) {
           if (name === "mount") pending.push([actions, el]);
-          // `$event`: what a component's event says (its detail); null for the browser's
-          // own events, whose `detail` (a click count) isn't the page's to read.
-          else el.addEventListener(name, (e) => (e.__irenderRuns ||= []).push(run(actions, e, el, { $event: e instanceof CustomEvent ? (e.detail ?? null) : null })));
+          else el.addEventListener(name, (e) => (e.__irenderRuns ||= []).push(run(actions, e, el, { $event: eventDetail(e) })));
         }
       }
       for (const el of within(n, "[data-i-bind]")) {
@@ -763,8 +824,18 @@
       structure(root);
       for (const el of all("[data-i-b]")) bindings(el);
       for (const el of all("[data-i-bind]")) {
-        // Don't fight someone typing; controls that pick a value are safe to set.
-        if (el === document.activeElement && !picks(el)) continue;
+        // Don't fight someone typing; controls that pick a value are safe to set. A `live`
+        // field shows the value anyway (cleaned as it's typed), the caret as far from the end.
+        if (el === document.activeElement && !picks(el)) {
+          const t = str(boundValue(el));
+          if (el.hasAttribute("data-i-live") && el.value !== t) {
+            let back = null;
+            try { if (el.selectionEnd != null) back = el.value.length - el.selectionEnd; } catch {}
+            el.value = t;
+            if (back !== null) try { const at = Math.max(0, t.length - back); el.setSelectionRange(at, at); } catch {}
+          }
+          continue;
+        }
         const v = boundValue(el);
         if (el.type === "checkbox") el.checked = truthy(v);
         else if (el.type === "radio") el.checked = el.value === str(v);
@@ -951,8 +1022,15 @@
     }
 
     // `event` is null for `mount` actions. `extra`: names in scope for these actions only,
-    // such as `response` in a submit's `on_success`.
-    async function run(actions, event, el, extra) {
+    // such as `response` in a submit's `on_success`. `burst`: which run of the event's
+    // actions this is, for `debounce`; nested lists share their event's. False when a
+    // `debounce` stopped it.
+    async function run(actions, event, el, extra, burst) {
+      if (!burst) {
+        const n = (bursts.get(actions) || 0) + 1;
+        bursts.set(actions, n);
+        burst = { actions, n };
+      }
       const val = (t) => tv(t, extra ? { ...env(el), ...extra } : env(el));
       const values = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, val(v)]));
       for (const a of actions) {
@@ -996,10 +1074,10 @@
             }
             emit(el, "irender:submitted", { ok: res.ok, status: res.status, data });
             const then = res.ok ? a.ok : a.err;
-            if (then) await run(then, null, el, { ...extra, response: { ok: res.ok, status: res.status, data, error: null } });
+            if (then && (await run(then, null, el, { ...extra, response: { ok: res.ok, status: res.status, data, error: null } }, burst)) === false) return false;
           } catch (error) {
             emit(el, "irender:error", { error: String(error) });
-            if (a.err) await run(a.err, null, el, { ...extra, response: { ok: false, status: 0, data: null, error: String(error) } });
+            if (a.err && (await run(a.err, null, el, { ...extra, response: { ok: false, status: 0, data: null, error: String(error) } }, burst)) === false) return false;
           }
         } else if (a.a === "call" && (a.n === "push.subscribe" || a.n === "push.unsubscribe")) {
           await push(a.n === "push.subscribe", values(a.args), el);
@@ -1014,10 +1092,41 @@
           emit(el, kit ? "irender:kit-call" : "irender:call", { name: a.n, args: values(a.args), state, wait: (p) => waits.push(p) });
           if (waits.length) await Promise.allSettled(waits);
         } else if (a.a === "wait") {
-          await new Promise((resolve) => setTimeout(resolve, a.ms));
+          await sleep(a.ms);
+        } else if (a.a === "debounce") {
+          // A newer run of the same event's actions has started: this one stops here.
+          await sleep(a.ms);
+          if (bursts.get(burst.actions) !== burst.n) return false;
+        } else if (a.a === "prevent") {
+          event?.preventDefault();
+        } else if (a.a === "seq") {
+          if ((await run(a.l, event, el, extra, burst)) === false) return false;
+        } else if (a.a === "repeat") {
+          for (let i = 0; a.t === undefined || i < a.t; i++) {
+            // Not while the tab is hidden; it goes on when it's shown again.
+            while (document.visibilityState === "hidden" && el.isConnected) await new Promise((r) => document.addEventListener("visibilitychange", r, { once: true }));
+            if (!el.isConnected || !root.isConnected || (a.wh && !truthy(val(a.wh)))) break;
+            if (i > 0) {
+              await sleep(a.every);
+              if (!el.isConnected || !root.isConnected || (a.wh && !truthy(val(a.wh)))) break;
+            }
+            if ((await run(a.l, null, el, extra, burst)) === false) return false;
+          }
         }
       }
     }
+    const bursts = new WeakMap();
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // `$event` for an event: what a component's event says (its detail); the key for the
+    // browser's keyboard events, and the control's value for `input` and `change`; null
+    // for the browser's others, whose `detail` (a click count) isn't the page's to read.
+    const eventDetail = (e) => {
+      if (e instanceof CustomEvent) return e.detail ?? null;
+      if (e instanceof KeyboardEvent) return { key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat };
+      const t = e.target;
+      if ((e.type === "input" || e.type === "change") && t && "value" in t) return { value: t.value, checked: !!t.checked };
+      return null;
+    };
 
     // Server-rendered list items already match the initial state. A keyed list's are
     // replaced by template items on the first update instead, so that they can be kept
@@ -1054,6 +1163,9 @@
       document.addEventListener("visibilitychange", () => pageRun(document.visibilityState === "hidden" ? "hidden" : "visible"));
     if (page.on.online) addEventListener("online", () => pageRun("online"));
     if (page.on.offline) addEventListener("offline", () => pageRun("offline"));
+    // The page's keys, wherever the focus is.
+    for (const k of ["keydown", "keyup"])
+      if (page.on[k]) document.addEventListener(k, (e) => root.isConnected && run(page.on[k], e, root, { $event: eventDetail(e) }));
     pageRun("mount");
     measure("mount", t0);
   }

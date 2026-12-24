@@ -53,6 +53,8 @@ pub struct Element<'n> {
     options: Option<&'n Val>,
     /// A client behaviour to start on this element, and its configuration.
     behavior: Option<(&'static str, Json)>,
+    /// The state key (and path into it) the behaviour keeps: `api.bound()` / `api.write(v)`.
+    behavior_bind: Option<(String, Vec<Val>)>,
 }
 
 /// See [`Element::text_shown`].
@@ -84,6 +86,7 @@ impl<'n> Element<'n> {
             list: None,
             options: None,
             behavior: None,
+            behavior_bind: None,
         }
     }
 
@@ -146,6 +149,14 @@ impl<'n> Element<'n> {
 
     /// Two-way binds a form control's value to a key or a field inside it (see
     /// [`RenderCx::bound`]).
+    /// The state the element's behaviour keeps, a key or a path into one (`draft.tags`,
+    /// `rows[{{ i }}].tags`): its script reads it with `api.bound()` and writes it with
+    /// `api.write(value)`, in place of `api.state[key]` and `api.set(key, value)`.
+    pub fn bind_behavior(&mut self, bound: &Bound) -> &mut Self {
+        self.behavior_bind = Some((bound.key.clone(), bound.path.clone()));
+        self
+    }
+
     pub fn bind_to(&mut self, bound: &Bound) -> &mut Self {
         self.bind = Some(bound.key.clone());
         self.bind_path = bound.path.clone();
@@ -271,10 +282,16 @@ pub struct RenderCx<'a> {
     parallel_min_items: Option<usize>,
     /// Counts what's rendered, when the engine asks for [`RenderStats`].
     stats: Option<Box<Collector>>,
+    /// Component configs at least this long go in the page's configs script, not their
+    /// element's attribute (see `Engine::configs_aside`).
+    pub(crate) configs_aside: Option<usize>,
+    /// Those configs, by the key their element names.
+    pub(crate) configs: IndexMap<String, Json>,
 }
 
 pub(crate) struct Finished<'a> {
     pub body: String,
+    pub configs: IndexMap<String, Json>,
     pub styles: StyleCompiler<'a>,
     pub interactive: bool,
     pub scripts: IndexMap<&'static str, &'static str>,
@@ -314,6 +331,8 @@ impl<'a> RenderCx<'a> {
             early: registry.early_scripts().clone(),
             parallel_min_items,
             stats: None,
+            configs_aside: None,
+            configs: IndexMap::new(),
         }
     }
 
@@ -363,6 +382,7 @@ impl<'a> RenderCx<'a> {
     pub(crate) fn finish(self) -> Finished<'a> {
         Finished {
             body: self.out,
+            configs: self.configs,
             styles: self.styles,
             interactive: self.interactive,
             scripts: self.scripts,
@@ -762,11 +782,41 @@ impl<'a> RenderCx<'a> {
             self.write_val_js(&mut bindings, options);
             bindings.push('}');
         }
+        if let Some((key, path)) = &el.behavior_bind {
+            self.out.push_str(" data-i-xb=\"");
+            escape::push_attr(&mut self.out, key);
+            self.out.push('"');
+            if !path.is_empty() {
+                let mut js = String::from("[");
+                for (i, seg) in path.iter().enumerate() {
+                    if i > 0 {
+                        js.push(',');
+                    }
+                    self.write_val_js(&mut js, seg);
+                }
+                js.push(']');
+                self.out.push_str(" data-i-xbp=\"");
+                escape::push_attr(&mut self.out, &js);
+                self.out.push('"');
+            }
+        }
         if let Some((name, config)) = &el.behavior {
             self.out.push_str(" data-i-x=\"");
             escape::push_attr(&mut self.out, name);
             self.out.push_str("\" data-i-xc=\"");
-            escape::push_attr(&mut self.out, &config.to_string());
+            let text = config.to_string();
+            match self.configs_aside.filter(|min| text.len() >= *min) {
+                // `@` and a hash of it: the same config twice is kept once.
+                Some(_) => {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    text.hash(&mut h);
+                    let key = format!("@{:016x}", h.finish());
+                    self.out.push_str(&key);
+                    self.configs.entry(key).or_insert_with(|| config.clone());
+                }
+                None => escape::push_attr(&mut self.out, &text),
+            }
             self.out.push('"');
             self.interactive = true;
         }
@@ -954,6 +1004,7 @@ impl<'a> RenderCx<'a> {
         // read-only parts and build their own context.
         let (registry, policy, theme, labels, state, data) = (self.registry, self.policy, self.theme, self.labels, self.state, self.data);
         let min = self.parallel_min_items;
+        let aside = self.configs_aside;
         let (scopes, contexts) = (&self.scopes, &self.contexts);
         let depth = self.stats.as_ref().map(|s| s.depth());
         let start = depth.and_then(|_| crate::stats::now());
@@ -975,19 +1026,23 @@ impl<'a> RenderCx<'a> {
                 cx.scopes = scopes.clone();
                 cx.contexts = contexts.clone();
                 cx.stats = depth.map(|d| Box::new(Collector::new(d)));
+                cx.configs_aside = aside;
                 for (j, value) in chunk_items.iter().enumerate() {
                     let vars = vec![(item.to_string(), value.clone()), (index.to_string(), json!(c * chunk + j))];
                     cx.with_scope(vars, |cx| cx.children(node))?;
                 }
                 let stats = cx.take_stats();
-                Ok((cx.out, cx.styles.into_rules(), cx.interactive, cx.scripts, cx.early, stats))
+                Ok((cx.out, cx.styles.into_rules(), cx.interactive, cx.scripts, cx.early, stats, cx.configs))
             })
             .collect();
         // The chunks ran side by side: the node waited this long for all of them.
         let waited = start.map(|s| s.elapsed()).unwrap_or_default();
         let mut waited = Some(waited);
         for result in chunks {
-            let (out, rules, interactive, scripts, early, stats) = result?;
+            let (out, rules, interactive, scripts, early, stats, configs) = result?;
+            for (key, config) in configs {
+                self.configs.entry(key).or_insert(config);
+            }
             if let (Some(own), Some(chunk)) = (self.stats.as_mut(), stats) {
                 own.merge(chunk, out.len(), waited.take().unwrap_or_default());
             }
@@ -1236,6 +1291,25 @@ impl<'a> RenderCx<'a> {
             }
             Action::Wait { ms } => {
                 let _ = write!(out, "{{\"a\":\"wait\",\"ms\":{ms}");
+            }
+            Action::Debounce { ms } => {
+                let _ = write!(out, "{{\"a\":\"debounce\",\"ms\":{ms}");
+            }
+            Action::Prevent => out.push_str("{\"a\":\"prevent\""),
+            Action::Seq(actions) => {
+                out.push_str("{\"a\":\"seq\",\"l\":");
+                list(out, actions, client);
+            }
+            Action::Repeat { every, actions, while_, times } => {
+                let _ = write!(out, "{{\"a\":\"repeat\",\"every\":{every},\"l\":");
+                list(out, actions, client);
+                if let Some(w) = while_ {
+                    out.push_str(",\"wh\":");
+                    val(out, w);
+                }
+                if let Some(t) = times {
+                    let _ = write!(out, ",\"t\":{t}");
+                }
             }
             Action::When { when, action } => {
                 // The action, with its condition: `{ …, "w": expr }`.

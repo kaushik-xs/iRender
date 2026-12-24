@@ -14,8 +14,12 @@ pub const URL_ATTRIBUTES: &[&str] =
 pub struct Policy {
     /// Allow `onclick`-style attributes. Interactivity should go through `on` actions.
     pub allow_event_attributes: bool,
-    /// Allow `javascript:`, `data:` and other non-http(s) URLs and CSS `expression()`.
+    /// Allow `data:`, `blob:` and other non-http(s) URLs.
     pub allow_unsafe_urls: bool,
+    /// With `allow_unsafe_urls`, allow `javascript:` and `vbscript:` URLs and CSS
+    /// `expression()` too. Off in both policies: one from render data (a user's own link,
+    /// say) would run as the page. The browser never lets a bound one through either.
+    pub allow_script_urls: bool,
     pub blocked_tags: BTreeSet<String>,
     pub blocked_attributes: BTreeSet<String>,
     /// When set, only these CSS properties may be used (custom properties `--*` always may).
@@ -77,6 +81,7 @@ impl Policy {
         Self {
             allow_event_attributes: true,
             allow_unsafe_urls: true,
+            allow_script_urls: false,
             blocked_tags: BTreeSet::new(),
             blocked_attributes: BTreeSet::new(),
             allowed_css_properties: None,
@@ -91,6 +96,7 @@ impl Policy {
         Self {
             allow_event_attributes: false,
             allow_unsafe_urls: false,
+            allow_script_urls: false,
             blocked_tags: set(&[
                 "script", "style", "iframe", "frame", "frameset", "object", "embed", "applet",
                 "link", "meta", "base", "template",
@@ -185,7 +191,7 @@ impl Policy {
     }
 
     pub fn url_allowed(&self, url: &str) -> bool {
-        self.allow_unsafe_urls || is_safe_url(url)
+        is_safe_url(url) || (self.allow_unsafe_urls && (self.allow_script_urls || !is_script_url(url)))
     }
 
     pub fn check_url_attr(&self, name: &str, value: &str) -> Result<(), String> {
@@ -209,7 +215,7 @@ impl Policy {
 
     pub fn check_css_value(&self, value: &str) -> Result<(), String> {
         css_value_is_contained(value)?;
-        if !self.allow_unsafe_urls {
+        if !(self.allow_unsafe_urls && self.allow_script_urls) {
             let lower = value.to_ascii_lowercase();
             if ["javascript:", "vbscript:", "expression("].iter().any(|bad| lower.contains(bad)) {
                 return Err(format!("CSS value `{value}` is not allowed by the policy"));
@@ -225,6 +231,14 @@ pub fn css_value_is_contained(value: &str) -> Result<(), String> {
         return Err(format!("CSS value `{value}` must not contain `{{`, `}}`, `;` or `</`"));
     }
     Ok(())
+}
+
+/// A `javascript:` or `vbscript:` URL, which runs as the page when followed.
+pub fn is_script_url(url: &str) -> bool {
+    // As a browser reads it: leading spaces and control characters gone, and tabs and
+    // line breaks anywhere (`java\tscript:` is `javascript:`).
+    let u: String = url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).take(11).collect();
+    ["javascript:", "vbscript:"].iter().any(|s| u.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)))
 }
 
 /// Relative URLs and http(s), mailto and tel URLs.
@@ -245,6 +259,21 @@ pub fn is_safe_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_urls_are_refused_even_when_trusted() {
+        let trusted = Policy::trusted();
+        assert!(trusted.url_allowed("data:image/png;base64,AA"));
+        assert!(trusted.url_allowed("blob:https://x.dev/1"));
+        for bad in ["javascript:alert(1)", " JavaScript:x", "java\tscript:x", "\u{1}vbscript:x", "jav\nascript:x"] {
+            assert!(is_script_url(bad), "{bad:?}");
+            assert!(!trusted.url_allowed(bad), "{bad:?}");
+        }
+        assert!(trusted.check_css_value("url(javascript:x)").is_err());
+        let anything = Policy { allow_script_urls: true, ..Policy::trusted() };
+        assert!(anything.url_allowed("javascript:void(0)"));
+        assert!(!is_script_url("/javascript:x") && !is_script_url("https://x.dev/javascript:"));
+    }
 
     #[test]
     fn urls() {

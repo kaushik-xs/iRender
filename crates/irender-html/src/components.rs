@@ -140,6 +140,7 @@ const BUTTON_PROPS: &[PropDef] = &[
     PropDef::new("variant", PropKind::Enum(&["primary", "secondary", "ghost"]), "Default `primary`"),
     PropDef::new("type", PropKind::Enum(&["button", "submit", "reset"]), "Default `button`"),
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
+    PropDef::new("bare", PropKind::Bool, "Without the built-in look (border, padding, colours): the page's own classes and styles style it"),
 ];
 
 static BUTTON_BASE: LazyLock<StyleBlock> = LazyLock::new(|| {
@@ -204,13 +205,22 @@ impl Component for Button {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
+        Self::render_bare(node, cx, bare(node))
+    }
+}
+
+impl Button {
+    /// Renders without the built-in look when `bare`.
+    fn render_bare(node: &Node, cx: &mut RenderCx<'_>, bare: bool) -> Result<(), RenderError> {
         let variant = match cx.prop_string(node, "variant").as_deref() {
             Some("secondary") => &BUTTON_VARIANTS[1],
             Some("ghost") => &BUTTON_VARIANTS[2],
             _ => &BUTTON_VARIANTS[0],
         };
         let mut el = cx.element("button", node);
-        el.base_style_ref(&BUTTON_BASE).base_style_ref(variant);
+        if !bare {
+            el.base_style_ref(&BUTTON_BASE).base_style_ref(variant);
+        }
         el.attr("type", cx.prop_string(node, "type").unwrap_or_else(|| "button".into()));
         if let Some(d) = node.prop("disabled") {
             el.attr("disabled", d.clone());
@@ -225,6 +235,42 @@ impl Component for Button {
         cx.children(node)?;
         cx.close("button");
         Ok(())
+    }
+}
+
+/// No style: a `bare` control's.
+static NO_STYLE: LazyLock<StyleBlock> = LazyLock::new(StyleBlock::default);
+
+fn bare(node: &Node) -> bool {
+    node.prop("bare").and_then(Val::as_lit).is_some_and(expr::truthy)
+}
+
+/// `button`, `input`, `select` and `textarea` without their built-in look, whatever the
+/// document says: for an app that styles every control itself (a utility-class
+/// stylesheet, a design system). See [`Registry::bare_controls`](crate::Registry::bare_controls).
+pub struct BareControl(pub &'static str);
+
+impl Component for BareControl {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn info(&self) -> ComponentInfo {
+        match self.0 {
+            "button" => Button.info(),
+            "select" => Select.info(),
+            "textarea" => Textarea.info(),
+            _ => Input.info(),
+        }
+    }
+
+    fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
+        match self.0 {
+            "button" => Button::render_bare(node, cx, true),
+            "select" => Select::render_styled(node, cx, &NO_STYLE),
+            "textarea" => Textarea::render_styled(node, cx, &NO_STYLE),
+            _ => Input::render_styled(node, cx, &NO_STYLE),
+        }
     }
 }
 
@@ -250,6 +296,8 @@ const INPUT_PROPS: &[PropDef] = &[
     PropDef::new("name", PropKind::String, "Form field name (bound radios default to the `bind` key)"),
     PropDef::new("value", PropKind::Any, "Initial value when not bound; for a bound radio, the value it stands for"),
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
+    PropDef::new("live", PropKind::Bool, "Show the bound value even while the field has focus, so a value cleaned as it's typed (a `watch` that lower-cases it) shows at once; the caret keeps its place from the end"),
+    PropDef::new("bare", PropKind::Bool, "Without the built-in look (border, padding, colours): the page's own classes and styles style it"),
 ];
 
 impl Component for Input {
@@ -262,7 +310,7 @@ impl Component for Input {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        Self::render_styled(node, cx, &INPUT_BASE)
+        Self::render_styled(node, cx, if bare(node) { &NO_STYLE } else { &INPUT_BASE })
     }
 }
 
@@ -282,6 +330,9 @@ impl Input {
         if let Some(bound) = cx.bound(node, "bind") {
             let current = cx.bound_value(&bound);
             let key = bound.key.clone();
+            if node.prop("live").and_then(Val::as_lit).is_some_and(expr::truthy) {
+                el.attr("data-i-live", true);
+            }
             match ty.as_str() {
                 "checkbox" => {
                     el.attr("checked", expr::truthy(&current));
@@ -326,6 +377,7 @@ const SELECT_PROPS: &[PropDef] = &[
     PropDef::new("name", PropKind::String, "Form field name"),
     PropDef::new("value", PropKind::Any, "Initially selected value when not bound"),
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
+    PropDef::new("bare", PropKind::Bool, "Without the built-in look (border, padding, colours): the page's own classes and styles style it"),
 ];
 
 /// An option's value, label and whether it's disabled. Plain values are their own label.
@@ -350,7 +402,7 @@ impl Component for Select {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        Self::render_styled(node, cx, &SELECT_BASE)
+        Self::render_styled(node, cx, if bare(node) { &NO_STYLE } else { &SELECT_BASE })
     }
 }
 
@@ -428,6 +480,8 @@ const TEXTAREA_PROPS: &[PropDef] = &[
     PropDef::new("rows", PropKind::Any, "Visible lines (default 3)"),
     PropDef::new("value", PropKind::Any, "Initial text when not bound"),
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
+    PropDef::new("live", PropKind::Bool, "Show the bound text even while the field has focus (see `input`'s `live`)"),
+    PropDef::new("bare", PropKind::Bool, "Without the built-in look (border, padding, colours): the page's own classes and styles style it"),
 ];
 
 impl Component for Textarea {
@@ -440,7 +494,7 @@ impl Component for Textarea {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        Self::render_styled(node, cx, &TEXTAREA_BASE)
+        Self::render_styled(node, cx, if bare(node) { &NO_STYLE } else { &TEXTAREA_BASE })
     }
 }
 
@@ -456,6 +510,9 @@ impl Textarea {
             }
         }
         if let Some(bound) = cx.bound(node, "bind") {
+            if node.prop("live").and_then(Val::as_lit).is_some_and(expr::truthy) {
+                el.attr("data-i-live", true);
+            }
             // Initial text only: the runtime keeps the value in sync from then on.
             el.text(Val::Lit(cx.bound_value(&bound)));
             el.bind_to(&bound);

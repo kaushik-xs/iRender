@@ -12,6 +12,8 @@ default = ["lightningcss", "yaml"]
 # Validate CSS declarations at load time and allow minified output.
 lightningcss = ["irender-style/lightningcss"]
 yaml = ["irender-core/yaml"]
+# `date` in a named time zone on the server too (see irender-core's `time-zones`).
+time-zones = ["irender-core/time-zones"]
 # Render large lists on several threads (see `Engine::parallel_min_items`).
 parallel = ["dep:rayon"]
 # `tracing` spans around loading and rendering, and one per node (see the README).

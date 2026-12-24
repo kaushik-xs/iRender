@@ -9,7 +9,10 @@ repository.workspace = true
 
 [features]
 default = ["yaml"]
-yaml = ["dep:serde_yaml_ng"]
+yaml = ["dep:serde_norway"]
+# `date` in a named time zone (`Asia/Kolkata`) on the server too, from a bundled copy of
+# the time zone database (about 200 KB). Without it only the browser knows named zones.
+time-zones = ["dep:jiff"]
 # `tracing` spans around resolving (see the README).
 tracing = ["dep:tracing"]
 
@@ -19,6 +22,7 @@ serde_json.workspace = true
 indexmap.workspace = true
 schemars.workspace = true
 serde_path_to_error.workspace = true
-serde_yaml_ng = { workspace = true, optional = true }
+serde_norway = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing = { workspace = true, optional = true }
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }

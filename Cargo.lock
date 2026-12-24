@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "irender-chart-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "irender-core",
  "irender-html",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "irender-cli"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "clap",
  "irender-chart-kit",
@@ -441,21 +441,22 @@ dependencies = [
 
 [[package]]
 name = "irender-core"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "indexmap",
+ "jiff",
  "schemars",
  "serde",
  "serde_json",
+ "serde_norway",
  "serde_path_to_error",
- "serde_yaml_ng",
  "thiserror",
  "tracing",
 ]
 
 [[package]]
 name = "irender-flow-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "irender-core",
  "irender-html",
@@ -465,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "irender-html"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "criterion",
  "indexmap",
@@ -479,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "irender-icon-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "indexmap",
  "irender-core",
@@ -489,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "irender-map-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "irender-core",
  "irender-html",
@@ -499,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "irender-markdown-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "indexmap",
  "irender-core",
@@ -510,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "irender-style"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "indexmap",
  "irender-core",
@@ -520,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "irender-twin-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "irender-core",
  "irender-html",
@@ -530,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "irender-ui-kit"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "indexmap",
  "irender-core",
@@ -540,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "irender-wasm"
-version = "0.19.1"
+version = "0.20.0"
 dependencies = [
  "irender-chart-kit",
  "irender-core",
@@ -578,6 +579,48 @@ name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jiff"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "jiff-tzdb",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
 
 [[package]]
 name = "lazy_static"
@@ -789,6 +832,21 @@ name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "precomputed-hash"
@@ -1008,6 +1066,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_norway"
+version = "0.9.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e408f29489b5fd500fab51ff1484fc859bb655f32c671f307dcd733b72e8168c"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "ryu",
+ "serde",
+ "unsafe-libyaml-norway",
+]
+
+[[package]]
 name = "serde_path_to_error"
 version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1016,19 +1087,6 @@ dependencies = [
  "itoa",
  "serde",
  "serde_core",
-]
-
-[[package]]
-name = "serde_yaml_ng"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b4db627b98b36d4203a7b458cf3573730f2bb591b28871d916dfa9efabfd41f"
-dependencies = [
- "indexmap",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml",
 ]
 
 [[package]]
@@ -1150,10 +1208,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
 
 [[package]]
-name = "unsafe-libyaml"
-version = "0.2.11"
+name = "unsafe-libyaml-norway"
+version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
+checksum = "b39abd59bf32521c7f2301b52d05a6a2c975b6003521cbd0c6dc1582f0a22104"
 
 [[package]]
 name = "utf8parse"

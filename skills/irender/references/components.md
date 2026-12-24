@@ -25,6 +25,7 @@ button: A button. Wire it up with `on.click`.
   variant      one of: primary, secondary, ghost  Default `primary`
   type         one of: button, submit, reset  Default `button`
   disabled     any  Boolean or expression
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   parts: label
   children: yes
 input: Form input.
@@ -34,6 +35,8 @@ input: Form input.
   name         string  Form field name (bound radios default to the `bind` key)
   value        any  Initial value when not bound; for a bound radio, the value it stands for
   disabled     any  Boolean or expression
+  live         bool  Show the bound value even while the field has focus, so a value cleaned as it's typed (a `watch` that lower-cases it) shows at once; the caret keeps its place from the end
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   children: no
 select: Dropdown.
   options      any (required)  Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.
@@ -43,6 +46,7 @@ select: Dropdown.
   name         string  Form field name
   value        any  Initially selected value when not bound
   disabled     any  Boolean or expression
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   children: no
 textarea: Multi-line text input.
   bind         statepath  State key kept in sync with the text
@@ -51,6 +55,8 @@ textarea: Multi-line text input.
   rows         any  Visible lines (default 3)
   value        any  Initial text when not bound
   disabled     any  Boolean or expression
+  live         bool  Show the bound text even while the field has focus (see `input`'s `live`)
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   children: no
 list: Renders its children once per item. Rebuilt in the browser when `items` uses state.
   items        any (required)  An array: `{{ data.path }}`, or `{{ state_key }}` to rebuild in the browser
@@ -740,6 +746,8 @@ ui-input: A text field. Same props as `input`.
   name         string  Form field name (bound radios default to the `bind` key)
   value        any  Initial value when not bound; for a bound radio, the value it stands for
   disabled     any  Boolean or expression
+  live         bool  Show the bound value even while the field has focus, so a value cleaned as it's typed (a `watch` that lower-cases it) shows at once; the caret keeps its place from the end
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   children: no
 ui-textarea: A multi-line text field. Same props as `textarea`.
   bind         statepath  State key kept in sync with the text
@@ -748,6 +756,8 @@ ui-textarea: A multi-line text field. Same props as `textarea`.
   rows         any  Visible lines (default 3)
   value        any  Initial text when not bound
   disabled     any  Boolean or expression
+  live         bool  Show the bound text even while the field has focus (see `input`'s `live`)
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   children: no
 ui-select: A dropdown. Same props as `select`.
   options      any (required)  Array of values or `{ value, label, disabled }`. Rebuilt in the browser when it uses state.
@@ -757,6 +767,7 @@ ui-select: A dropdown. Same props as `select`.
   name         string  Form field name
   value        any  Initially selected value when not bound
   disabled     any  Boolean or expression
+  bare         bool  Without the built-in look (border, padding, colours): the page's own classes and styles style it
   children: no
 ui-checkbox: A checkbox with a label.
   label        any  Text next to the box
@@ -1484,7 +1495,7 @@ ui-mention-input: A text area that names people with `@`, from a list that opens
   parts: input
   children: no
 ui-tags-input: Tags typed one after another: Enter or a comma adds one, a pasted list adds them all, Backspace takes the last.
-  bind         statekey (required)  State key holding the tags, a list of texts
+  bind         statepath (required)  State key holding the tags, a list of texts, or a path into one (`draft.tags`, `purposes[{{ i }}].items`)
   suggestions  any  Tags offered as it's typed in; may use state
   only         bool  Only suggestions can be added
   max          number  The most tags

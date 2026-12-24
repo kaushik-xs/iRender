@@ -454,9 +454,16 @@ window.addEventListener("load", () => {
   const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
 });
 </script>"#;
-    let html = engine.render(&ir, &json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
-    let Some(result) = drive("behaviours", &html) else { return };
-    assert_eq!(result.lines().collect::<Vec<_>>(), ["start 1 n=0", "clicks n=4 4", "inserted 1 n=4", "both n=5 n=5 starts 11"], "\n{result}");
+    // The configs in their attributes, then beside the state (`Engine::configs_aside`),
+    // the inserted one's from its template too.
+    for aside in [None, Some(1)] {
+        engine.configs_aside = aside;
+        let html = engine.render(&ir, &json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+        assert_eq!(html.contains("data-i-configs>{\"@"), aside.is_some(), "{html}");
+        assert_eq!(html.matches("data-i-xc=\"@").count(), if aside.is_some() { 2 } else { 0 });
+        let Some(result) = drive("behaviours", &html) else { return };
+        assert_eq!(result.lines().collect::<Vec<_>>(), ["start 1 n=0", "clicks n=4 4", "inserted 1 n=4", "both n=5 n=5 starts 11"], "{aside:?}\n{result}");
+    }
 }
 
 /// `Engine::marks` has the runtime measure its start, and behaviours their own, on the
@@ -928,4 +935,112 @@ fn push_calls_from_any_element_in_chrome() {
         ],
         "{result}"
     );
+}
+
+/// Named action lists (`run`), `debounce`, `prevent`, `repeat`, the keys in `$event`, the
+/// page's own `keydown`, and the document's `submit` defaults.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn named_lists_debounce_repeat_keys_and_submit_defaults_in_chrome() {
+    let doc = r##"{ "version": 1,
+      "state": { "q": "", "sent": [], "chips": [], "ticks": 0, "keys": "", "typed": "", "said": "" },
+      "actions": { "add-chip": [
+        { "action": "set_state", "key": "chips", "value": "{{ toggle(chips, trim(q)) }}", "when": "{{ trim(q) != '' }}" },
+        { "action": "set_state", "key": "q", "value": "" } ] },
+      "defaults": { "submit": {
+        "headers": { "x-app": "1", "x-who": "default" },
+        "on_error": { "action": "set_state", "key": "said", "value": "sign in again", "when": "{{ response.status == 401 }}" } } },
+      "on": {
+        "mount": { "action": "repeat", "every": 100, "while": "{{ ticks < 3 }}", "actions": { "action": "set_state", "key": "ticks", "value": "{{ ticks + 1 }}" } },
+        "keydown": { "action": "set_state", "key": "keys", "value": "{{ keys + $event.key }}", "when": "{{ $event.key == '[' }}" } },
+      "root": { "type": "element", "children": [
+        { "type": "input", "attrs": { "id": "search" }, "props": { "bind": "typed" }, "on": { "input": [
+          { "action": "debounce", "ms": 200 },
+          { "action": "submit", "endpoint": "/search", "body": { "q": "{{ $event.value }}" }, "headers": { "x-who": "own" } } ] } },
+        { "type": "input", "attrs": { "id": "chip" }, "props": { "bind": "q" }, "on": { "keydown": [
+          { "action": "prevent", "when": "{{ $event.key == ',' || $event.key == 'Enter' }}" },
+          { "action": "run", "name": "add-chip", "when": "{{ $event.key == ',' || $event.key == 'Enter' }}" } ] } },
+        { "type": "button", "attrs": { "id": "fail" }, "props": { "label": "fail" }, "on": { "click": {
+          "action": "submit", "endpoint": "/fail", "on_error": { "action": "set_state", "key": "sent", "value": "{{ toggle(sent, 'own error ' + response.status) }}" } } } } ] } }"##;
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [], root = document.querySelector("[data-i-root]"), S = () => root.__irender.state, $ = (s) => document.querySelector(s);
+      window.fetch = async (url, init) => {
+        out.push(init.method + " " + url + " " + init.body + " " + init.headers["x-app"] + " " + init.headers["x-who"]);
+        return new Response("{}", { status: url === "/fail" ? 401 : 200, headers: { "content-type": "application/json" } });
+      };
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const search = $("#search");
+      for (const v of ["a", "ab", "abc"]) { search.value = v; search.dispatchEvent(new Event("input", { bubbles: true })); await wait(50); }
+      await wait(400);
+      const chip = $("#chip");
+      chip.focus();
+      chip.value = " rust "; chip.dispatchEvent(new Event("input", { bubbles: true }));
+      const comma = new KeyboardEvent("keydown", { key: ",", bubbles: true, cancelable: true });
+      chip.dispatchEvent(comma);
+      out.push("comma prevented " + comma.defaultPrevented);
+      const x = new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true });
+      chip.dispatchEvent(x);
+      out.push("x prevented " + x.defaultPrevented);
+      await wait(20);
+      out.push("chips " + JSON.stringify(S().chips) + " q '" + S().q + "'");
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "[", bubbles: true }));
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true }));
+      $("#fail").click();
+      await wait(50);
+      await wait(400);
+      out.push("ticks " + S().ticks + " keys " + S().keys + " said " + S().said + " sent " + JSON.stringify(S().sent));
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let engine = Engine::new();
+    let ir = engine.load(doc, Format::Json).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("named-lists", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            r#"POST /search {"q":"abc"} 1 own"#,
+            "comma prevented true",
+            "x prevented false",
+            r#"chips ["rust"] q ''"#,
+            r#"POST /fail {} 1 default"#,
+            r#"ticks 3 keys [ said sign in again sent ["own error 401"]"#,
+        ],
+        "\n{result}"
+    );
+}
+
+/// A `live` bound field shows its value while it has focus: a `watch` cleans what's typed
+/// and the field shows it at once, the caret as far from the end. Without `live` the field
+/// keeps what was typed until the next update after it loses focus.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn live_fields_show_cleaned_values_while_typing_in_chrome() {
+    let doc = r##"{ "version": 1, "state": { "a": "", "b": "" },
+      "watch": { "a": { "action": "set_state", "key": "a", "value": "{{ slug($event.value) }}" }, "b": { "action": "set_state", "key": "b", "value": "{{ slug($event.value) }}" } },
+      "root": { "type": "element", "children": [
+        { "type": "input", "attrs": { "id": "a" }, "props": { "bind": "a", "live": true } },
+        { "type": "input", "attrs": { "id": "b" }, "props": { "bind": "b" } } ] } }"##;
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [], $ = (s) => document.querySelector(s), tick = () => new Promise((r) => setTimeout(r, 20));
+      for (const id of ["a", "b"]) {
+        const el = $("#" + id);
+        el.focus();
+        el.value = "Acme Retail X"; el.setSelectionRange(11, 11);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        await tick();
+        out.push(id + " '" + el.value + "' caret " + el.selectionEnd);
+        el.blur(); await tick();
+      }
+      out.push("blurred '" + $("#b").value + "'");
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let engine = Engine::new();
+    let ir = engine.load(doc, Format::Json).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("live-fields", &html) else { return };
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["a 'acme-retail-x' caret 11", "b 'Acme Retail X' caret 11", "blurred 'Acme Retail X'"], "\n{result}");
 }

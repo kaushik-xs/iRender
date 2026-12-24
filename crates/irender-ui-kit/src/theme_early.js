@@ -6,8 +6,11 @@
 // It also applies the theme options picked with `ui-theme-option` (a palette, a
 // radius, …): each is a `data-theme-<option>` attribute on <html>, kept in
 // localStorage (`irender-theme-options`) so every page shows the same choices.
+// An app with its own dark mode names the localStorage key it keeps the choice under
+// (`light`, `dark` or `system`) on <html>, `data-theme-key="app-theme"`, and the kit
+// reads and writes that one instead.
 (() => {
-  const KEY = "irender-theme";
+  const KEY = document.documentElement.dataset.themeKey || "irender-theme";
   const OPTIONS = "irender-theme-options";
   // Custom colours (`ui-theme-colors`): a primary and a second brand colour, each with
   // an optional gradient end (`primary-to`) and the gradients' `angle`, and backgrounds, as hex. They apply while

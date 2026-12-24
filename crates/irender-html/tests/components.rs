@@ -224,8 +224,10 @@ fn unsafe_urls_from_data_are_dropped_at_render() {
     let data = json!({ "link": "javascript:alert(1)" });
     let page = render_with(&Engine::untrusted(), root.clone(), json!({}), data.clone()).unwrap();
     assert_eq!(page.body, "<a></a>");
-    let page = render_with(&Engine::new(), root, json!({}), data).unwrap();
-    assert_eq!(page.body, r#"<a href="javascript:alert(1)"></a>"#, "trusted documents may use any URL");
+    let page = render_with(&Engine::new(), root.clone(), json!({}), data).unwrap();
+    assert_eq!(page.body, "<a></a>", "a trusted document still runs no script from a URL");
+    let page = render_with(&Engine::new(), root, json!({}), json!({ "link": "data:text/plain,hi" })).unwrap();
+    assert_eq!(page.body, r#"<a href="data:text/plain,hi"></a>"#, "trusted documents may use other URLs");
 }
 
 #[test]
@@ -645,7 +647,7 @@ fn include_errors_are_located() {
         "root.children[0]@a.children[0]@b.props.name: include cycle: a → b → a",
         "root.children[1]@bad.props.size: `text` has no prop `size` (props: value, tag; use `attrs` for HTML attributes)",
         "root.children[2].props.name: expected a fragment name (expressions are not allowed)",
-        "root.children[3]: `include` only takes `props.name` and `props.with`; style the fragment's root instead",
+        "root.children[3]: `include` only takes `props.name`, `props.with` and children (for the fragment's `slot`); style the fragment's root instead",
         "root.children[3]@bad.props.size: `text` has no prop `size` (props: value, tag; use `attrs` for HTML attributes)",
     ], "{err}");
 }

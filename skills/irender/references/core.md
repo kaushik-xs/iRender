@@ -63,7 +63,18 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **attrs** accept any HTML attribute and override the component's defaults.
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
-- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call` and `wait`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too, and is null for the browser's own events and `mount`; the `$` keeps it apart from a state key called `event`.
+- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call`, `wait`, `debounce`, `prevent`, `repeat` and `run`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too. For the browser's keyboard events it's `{ key, code, shift, ctrl, alt, meta, repeat }`, for `input` and `change` `{ value, checked }` (the control's), and for its other events and `mount` it's null; the `$` keeps it apart from a state key called `event`.
+  - **`debounce`** (`{ action: debounce, ms: 350 }`, at most 60 000) pauses like `wait`, but when the same event comes again meanwhile, the earlier run stops there: only the last of a burst goes on. A search box that asks the server once typing pauses: `on: { input: [ { action: debounce, ms: 300 }, { action: submit, method: GET, endpoint: /api/search, body: { q: "{{ $event.value }}" }, into: hits } ] }`.
+  - **`prevent`** stops the browser doing what it would with the event (typing the key, following the link, sending the form), usually with a `when`. Enter or a comma adds a tag, and the comma isn't typed:
+
+    ```yaml
+    on:
+      keydown:
+        - { action: prevent, when: "{{ $event.key == ',' || $event.key == 'Enter' }}" }
+        - { action: set_state, key: tags, value: "{{ toggle(tags, trim(draft)) }}", when: "{{ ($event.key == ',' || $event.key == 'Enter') && trim(draft) != '' }}" }
+    ```
+  - **`repeat`** runs its `actions`, then again every `every` ms (100 to 3 600 000) while `while` is true (checked before each round), at most `times` rounds, and stops when its element is gone; it waits while the tab is hidden. Polling a job until it's done: `on: { mount: { action: repeat, every: 600, while: "{{ job.status != 'ready' }}", actions: { action: submit, method: GET, endpoint: "/api/jobs/{{ job.id }}", into: job } } }`. The actions after it wait until it stops.
+  - **`run`** (`{ action: run, name: redraft }`) runs one of the document's named lists of actions (below), as if written there.
   - **A `call` can be waited for:** a handler that works on hands its promise to `event.detail.wait(promise)`, and the actions after the call wait for it, e.g. a sign-out that tells the server before it navigates. Kits' calls that take time do this.
   - **`push.subscribe` and `push.unsubscribe`** are built in, so any element can run them (a menu item, a sign-out link, a settings switch). They fire `ui-push-opt-in`'s events on that element: `subscribe` (`{ subscription, endpoint, topics }`), `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go), `refused` and `failed` (`{ error }`), and the actions after the call wait for theirs. `push.subscribe` takes `{ publicKey, topics }`; a subscription under another key is swapped. Any `ui-push-opt-in` on the page shows the change.
 
@@ -76,7 +87,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
     ```
   - **`when`** on any action runs it only when the expression is true: `{ "action": "navigate", "url": "/login", "when": "{{ response.status == 401 }}" }`.
   - **`set_state` into a field:** `key` may be a path into a key's value, `draft.customer`, `rows[0].done`, `fields['first-name']` or `values[{{ f.key }}]`. The objects and lists on the way are copied with that field changed, and made when missing (a list for a number, else an object).
-  - **`submit`** takes `headers` (`{ "x-requested-with": "app", "x-id": "{{ id }}" }`; not ones the browser controls, such as `cookie` or `origin`; with `Engine::untrusted()` none at all, unless the host names some with `Policy::with_submit_headers`, since a header is how a server tells its own pages' requests apart), and `on_success` and `on_error` actions. They run with `response` in scope, `{ ok, status, data, error }`: `on_success` for a 2xx answer, `on_error` for any other answer and for no answer at all (`status` 0, and `error` says why). The next action in the list waits for them.
+  - **`submit`** takes `headers` (`{ "x-requested-with": "app", "x-id": "{{ id }}" }`; not ones the browser controls, such as `cookie` or `origin`; with `Engine::untrusted()` none at all, unless the host names some with `Policy::with_submit_headers(["x-requested-with"])`, since a header is how a server tells its own pages' requests apart), and `on_success` and `on_error` actions. They run with `response` in scope, `{ ok, status, data, error }`: `on_success` for a 2xx answer, `on_error` for any other answer and for no answer at all (`status` 0, and `error` says why). The next action in the list waits for them.
 
     ```yaml
     on:
@@ -90,6 +101,21 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
           - { action: navigate, url: /login, when: "{{ response.status == 401 }}" }
           - { action: set_state, key: problem, value: "{{ response.data.error || response.error }}" }
     ```
+  - **Named action lists and defaults.** A document's `actions` names lists of actions that `run` runs from anywhere, so a dozen inputs can share one; a list may run another, but not in a circle, and each list's problems are reported once, at `actions.<name>`. `defaults.submit` gives every `submit` in the document `headers` (a submit's own header of the same name wins) and an `on_error` that runs after the submit's own: one place to sign in again on a 401.
+
+    ```yaml
+    actions:
+      redraft:
+        - { action: debounce, ms: 200 }
+        - { action: submit, endpoint: /api/draft, body: "{{ draft }}", into: preview }
+    defaults:
+      submit:
+        headers: { x-requested-with: app }
+        on_error:
+          - { action: navigate, url: /login, when: "{{ response.status == 401 }}" }
+          - { action: set_state, key: problem, value: "We couldn't reach the server.", when: "{{ response.status == 0 }}" }
+    # on any input: { action: run, name: redraft }
+    ```
 - **Expressions** (`{{ … }}`) support paths, literals, arithmetic, comparisons, `&& || !`, `?:` and the built-in functions (below). An expression that references `state` updates live in the browser. Any other path is filled in from server `data` at render time.
   - Paths: `user.name`, `rows[0].id`, `obj['first-name']`, and computed keys, such as `names[dim]` (the field `dim` names) or `rows[i + 1]`. A key that's neither a string nor a whole number from 0 gives `null`.
   - `range(n)` is the list `[0, 1, …, n - 1]`, and `range(start, end)` runs from `start` to `end - 1`, for a `list` that repeats something a number of times: `"items": "{{ range(stars) }}"`.
@@ -97,17 +123,17 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
   - At most 1000 items.
   - `includes(list, value)` says whether the list has the value (compared as `==`), and `toggle(list, value)` is the list without it if it has it, or with it added at the end. Together they keep a set of choices in state: a button whose `aria-pressed` is `"{{ includes(tags, 'rust') }}"` and whose click sets `tags` to `"{{ toggle(tags, 'rust') }}"`. Anything not a list counts as empty.
   - `round(x)` rounds to a whole number and `round(x, digits)` to that many decimals (0 to 10), halves away from zero: `{{ round(oee, 1) }}`. Anything not a number counts as 0.
-  - Text: `pad(x, width)` puts zeros before `x` until it's `width` characters long (at most 100), and `pad(x, width, fill)` uses `fill`: `pad(42, 5)` is `00042`. `upper(s)`, `lower(s)` and `trim(s)` change case and take off spaces at the ends. `slice(s, start, end)` is the characters from `start` up to `end` (left out: to the end), a negative one counting from the end: `slice(name, 0, 3)`, `slice(year, -2)`. `replace(s, find, with)` replaces every `find`, as written (not a pattern). Anything that isn't text is used in its text form (`upper(42)` is `"42"`), and lengths are in characters, so an emoji counts as one.
-  - Lists, by field, so no code is needed: `map(list, 'field')` is each item's field (`'port.code'` for one inside it, `''` for the item itself). `filter(list, 'field')` keeps the items whose field is truthy, `filter(list, 'field', value)` those where it equals `value`, and `filter(list, 'field', value, op)` tests with `op`: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` (the field is one of the list `value`) or `contains` (a list field has `value`, or a text field has it, ignoring case). `find(list, …)` is the first item `filter` would keep (or `null`) and `count(list, …)` how many; `count(list)` counts them all. `sum`, `min` and `max` take a list and an optional field, and skip what isn't a number. `sort(list, 'field', 'desc')` orders by value (field and direction optional): numbers, then text, then lists and objects, with `null` last either way; ties keep their order. `unique(list)` drops repeats (`unique(list, 'field')`: the field's distinct values), `flat(list)` takes one level of lists apart, `keys(obj)` and `values(obj)` list an object's, and `join(list, sep)` makes text (`, ` by default). Anything not a list counts as empty. `{{ count(runs, 'status', 'running') }} running`, `{{ sum(lines, 'amount') }}`, `{{ map(filter(rows, 'status', ['done', 'failed'], 'in'), 'id') }}`.
+  - Text: `pad(x, width)` puts zeros before `x` until it's `width` characters long (at most 100), and `pad(x, width, fill)` uses `fill`: `pad(42, 5)` is `00042`. `upper(s)`, `lower(s)` and `trim(s)` change case and take off spaces at the ends. `slug(s)` makes a slug, `Acme Retail Pvt. Ltd.` → `acme-retail-pvt-ltd`: lower-case ASCII letters and digits, accents taken off Latin letters (`Café` → `cafe`), every run of anything else one `-`, none at the ends; `slug(s, 40)` keeps at most 40 characters. `slice(s, start, end)` is the characters from `start` up to `end` (left out: to the end), a negative one counting from the end: `slice(name, 0, 3)`, `slice(year, -2)`. `replace(s, find, with)` replaces every `find`, as written (not a pattern). Anything that isn't text is used in its text form (`upper(42)` is `"42"`), and lengths are in characters, so an emoji counts as one.
+  - Lists, by field, so no code is needed: `map(list, 'field')` is each item's field (`'port.code'` for one inside it, `''` for the item itself), and `map(list, '• {label}: {description}')` makes each item text from a template, `{field}` filled in (a list field's items joined with `, `, `{}` the item itself): `{{ join(map(purposes, '• {label} (uses: {items})'), '\n') }}`. `filter(list, 'field')` keeps the items whose field is truthy, `filter(list, 'field', value)` those where it equals `value`, and `filter(list, 'field', value, op)` tests with `op`: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` (the field is one of the list `value`) or `contains` (a list field has `value`, or a text field has it, ignoring case). `find(list, …)` is the first item `filter` would keep (or `null`) and `count(list, …)` how many; `count(list)` counts them all. `sum`, `min` and `max` take a list and an optional field, and skip what isn't a number. `sort(list, 'field', 'desc')` orders by value (field and direction optional): numbers, then text, then lists and objects, with `null` last either way; ties keep their order. `unique(list)` drops repeats (`unique(list, 'field')`: the field's distinct values), `flat(list)` takes one level of lists apart, `keys(obj)` and `values(obj)` list an object's, and `join(list, sep)` makes text (`, ` by default). Anything not a list counts as empty. `{{ count(runs, 'status', 'running') }} running`, `{{ sum(lines, 'amount') }}`, `{{ map(filter(rows, 'status', ['done', 'failed'], 'in'), 'id') }}`.
   - `json(value)` writes a value as JSON text, and `parse(text)` reads it back (`null` if it isn't JSON, or over 1 000 000 characters).
   - A list is written `[a, b]`, and `.field` and `[i]` follow anything: `find(rows, 'id', 3).name`, `(a || b).length`, `['low', 'high'][i]`.
-  - `date(d, format)` writes a date: `{{ date(due, 'DD/MM/YYYY') }}`. `d` is `YYYY-MM-DD` text, with an optional time (`2026-03-04T09:05` or `…:07`; fractions and a zone after it are ignored), or milliseconds since 1970 (read in UTC). Text is taken as written, never moved to the browser's time zone, so the server and the browser give the same answer. The tokens are `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm` and `ss`; `[text]` is kept as it is (`'[Week of] D/M'`), and anything else is copied. The default format is `YYYY-MM-DD`. Anything that isn't a valid date (`2026-02-30`, `soon`, `null`) gives `null`.
-  - `date(d, format, zone)` moves the moment `d` to a time zone first: `UTC`, an offset (`+04:00`, `-0800`), a name (`Asia/Muscat`) or `local` (the viewer's). Here `d` is a moment: text with an offset (`2026-03-04T09:05Z`, `…+05:30`) is that moment, text without one is UTC, and a number is milliseconds since 1970. Named zones and `local` are worked out in the browser (the server has no zone database), so the server's HTML has `null` there until the page starts.
+  - `date(d, format)` writes a date: `{{ date(due, 'DD/MM/YYYY') }}`. `d` is `YYYY-MM-DD` text, with an optional time (`2026-03-04T09:05` or `…:07`; fractions and a zone after it are ignored), or milliseconds since 1970 (read in UTC). Text is taken as written, never moved to the browser's time zone, so the server and the browser give the same answer. The tokens are `YYYY`, `YY`, `MMMM` (`January`), `MMM` (`Jan`), `MM`, `M`, `DD`, `D`, `dddd` (`Monday`), `ddd` (`Mon`), `HH`, `H`, `hh` and `h` (12-hour), `mm`, `ss`, `A` (`AM` / `PM`) and `a` (`am` / `pm`): `{{ date(at, 'D MMM, h:mm a', 'Asia/Kolkata') }}` is `3 Dec, 10:34 am`. Names are in English. `[text]` is kept as it is (`'[Week of] D/M'`), and anything else is copied, so put words in brackets: a letter such as `a` or `h` is a token. The default format is `YYYY-MM-DD`. Anything that isn't a valid date (`2026-02-30`, `soon`, `null`) gives `null`.
+  - `date(d, format, zone)` moves the moment `d` to a time zone first: `UTC`, an offset (`+04:00`, `-0800`), a name (`Asia/Muscat`) or `local` (the viewer's). Here `d` is a moment: text with an offset (`2026-03-04T09:05Z`, `…+05:30`) is that moment, text without one is UTC, and a number is milliseconds since 1970. `local` is worked out in the browser, and so are named zones unless the server is built with the `time-zones` feature (a bundled zone database, about 200 KB): without it the server's HTML has `null` there until the page starts.
   - `diff(a, b, unit)` is the time from `a` to `b` in whole `seconds`, `minutes`, `hours`, `days` (the default) or `weeks`, towards zero: `{{ diff(today(), due) }} days left`. `relative(d)` says how far `d` is from now, `just now`, `5 minutes ago`, `in 2 days` (then hours, days, months and years), and `relative(d, from)` counts from `from`. They read moments as `date` with a zone does.
   - `now()` is the date and time with its offset, as `2026-03-04T09:05:07+05:30` (`Z` in UTC), and `today()` the date as `2026-03-04`, in the viewer's time zone, ready for `date`: `{{ date(today(), 'DD/MM/YYYY') }}`, or `set_state` with `"{{ now() }}"` to stamp when something was done. They're read in the browser: when the page starts, when an action using them runs, and when anything else in an expression changes. Text, attributes, classes and style values that use them (or `relative(d)`, or a date in a zone) are worked out again every second while the page is shown, so `{{ relative(started) }}` and `{{ diff(started, now(), 'seconds') }}` keep time; `if` and `list` follow the clock only when something else changes. The server doesn't know the viewer's zone, so the HTML it writes has the time in UTC, and the browser replaces it as the page starts; a page without the runtime keeps the UTC value.
   - These are the only functions, and none takes code: a document can't define one.
   - In `style`, a value from an expression is set on the element itself: `null` (or a value that's dropped as unsafe) leaves the property as if it weren't declared, never taking a parent's value, and `inherit`, `initial`, `unset`, `revert` and `revert-layer` work, under `:hover`, a media query or a nested selector too (a rule for each is compiled there, picked by the element's `data-i-kw`).
-- **Built-in components:** `element`, `text`, `stack`, `button`, `input`, `select`, `textarea`, `list` and `if`. Run `irender components` for their props. `include` and `else` are handled by the resolver; see below.
+- **Built-in components:** `element`, `text`, `stack`, `button`, `input`, `select`, `textarea`, `list` and `if`. Run `irender components` for their props. `include`, `slot` and `else` are handled by the resolver; see below.
 - **Cascade order:** theme variables → `i-base` layer (component defaults) → `i-instance` layer (the document's `style`). The document always wins.
 
 ### Theme
@@ -198,7 +224,7 @@ irender app app.yaml --dir site
 
 ## Form controls
 
-`input`, `select` and `textarea` take `bind: <state key>` to keep a state value in sync both ways. The key may be a path into its value, so a form can edit an object kept in state, or fields that come from data: `bind: draft.customer`, `bind: "rows[{{ index }}].done"`, `bind: "values[{{ field.key }}]"` in a `list` over `fields`. Typing copies the objects on the way with that field changed (and makes them when missing), as `set_state` with a path does. The UI kit's `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group` and `ui-slider` take paths too; components with scripts of their own (`ui-combobox`, `ui-date-picker`, …) take a key.
+`input`, `select` and `textarea` take `bind: <state key>` to keep a state value in sync both ways. The key may be a path into its value, so a form can edit an object kept in state, or fields that come from data: `bind: draft.customer`, `bind: "rows[{{ index }}].done"`, `bind: "values[{{ field.key }}]"` in a `list` over `fields`. Typing copies the objects on the way with that field changed (and makes them when missing), as `set_state` with a path does. The UI kit's `ui-input`, `ui-textarea`, `ui-select`, `ui-checkbox`, `ui-switch`, `ui-radio-group`, `ui-slider` and `ui-tags-input` take paths too; other components with scripts of their own (`ui-combobox`, `ui-date-picker`, …) take a key.
 
 ```json
 { "type": "select", "props": { "bind": "country", "placeholder": "Country",
@@ -211,6 +237,8 @@ irender app app.yaml --dir site
 - **`select`:** `options` is an array of plain values or `{ value, label, disabled }`. If it comes from server data, the options are fixed. If it reads `state`, the browser rebuilds them when the array changes and keeps the current choice. `placeholder` adds a first, empty option that shows while the key is empty. `multiple: true` makes it a list box where several can be picked (Ctrl or ⌘ and a click, Shift for a run); the key holds a list, of numbers when it held numbers, and has no placeholder.
 - **Radios:** a bound radio needs a `value`. It is checked when the state equals that value, and choosing it writes the value. Radios bound to the same key share `name` automatically, so the browser keeps one checked.
 - **Checkboxes:** a bound checkbox stores `true` / `false`.
+- **While typing:** the browser doesn't set a field that has focus, so it doesn't fight the person typing. A field with `live: true` shows its key's value even then, keeping the caret as far from the end, so a value cleaned as it's typed shows at once: `watch: { handle: { action: set_state, key: handle, value: "{{ slug($event.value) }}" } }` with `{ type: input, props: { bind: handle, live: true } }`.
+- **Without the built-in look:** `bare: true` on a `button`, `input`, `select` or `textarea` leaves out its border, padding, radius, colours and focus outline, for a page whose own classes style it; `engine.registry.bare_controls()` does that for every one.
 - **Types:** the DOM holds option and radio values as text. If a key starts out as a number, choosing a radio or option keeps it a number, as a `number` input does. Otherwise it becomes a string.
 
 ### Generated values
@@ -257,7 +285,7 @@ Parts of a page can come from API calls or other runtime work in four ways. Pick
 
 | known when | use |
 |---|---|
-| the request comes in | server `data`: `engine.render(&ir, &data)`. `{{ path }}`, `list` and `if` read it. The document is loaded once and reused. |
+| the request comes in | server `data`: `engine.render(&ir, &data)`. `{{ path }}`, `list` and `if` read it, and so can `state`'s starting values (below). The document is loaded once and reused. |
 | the document is loaded | `include` fragments built by your code (below), or build the whole `Document` in code and call `engine.resolve(&doc)`. |
 | after the page loads, in the browser | `submit` with `into` stores a JSON response in `state`. Text, attributes, `if` and `list` that use that key update. |
 | the page opens | `on: { mount: … }` runs actions as soon as an element appears. |
@@ -304,9 +332,13 @@ Inside a rebuilt item, `item` and `index` (or your `as` / `index` names) are kno
 
 Without a `key`, every item is rebuilt when the array changes, so focus and typed input inside an item are lost. Give `list` a `key` (e.g. `"key": "{{ r.id }}"`) and an item whose key is still in the new array keeps its DOM nodes: input values, focus and hidden `if` content survive, `mount` doesn't run again, and only text and attributes that read the item or `index` update. Items are moved only when they're out of order. Keys should be unique; a repeated key reuses one old item per occurrence. A keyed list's server-rendered items are replaced by template items when the page starts, because the server baked their values into plain HTML.
 
+### State that starts from server data
+
+A `state` value with `{{ }}` in it is filled in from the render data when the page renders, so a page can start from a record it edits, or a setting the server knows (a cookie): `state: { rail: "{{ collapsed }}", draft: { name: "{{ customer.name }}", tags: "{{ customer.tags }}" } }`. Those expressions read the data only: state isn't there yet, so one that reads a state key or `$event` is an error. After that the key is ordinary state.
+
 ### The page's own events, and watching state
 
-A document's own `on` runs actions for the page as a whole: `mount` (once, after the first update), `visible` and `hidden` (the tab shown again, or hidden), `online` and `offline`. `watch` runs actions when a state key changes, whatever changed it (a control, an action, a component writing its key, the host), with `$event` as `{ key, value, previous }`. A watch that keeps changing what it watches stops after 16 rounds.
+A document's own `on` runs actions for the page as a whole: `mount` (once, after the first update), `visible` and `hidden` (the tab shown again, or hidden), `online` and `offline`, and `keydown` and `keyup`, the page's keys wherever the focus is (`$event.key`): `keydown: { action: set_state, key: rail, value: "{{ !rail }}", when: "{{ $event.key == '[' }}" }`. `watch` runs actions when a state key changes, whatever changed it (a control, an action, a component writing its key, the host), with `$event` as `{ key, value, previous }`. A watch that keeps changing what it watches stops after 16 rounds.
 
 ```yaml
 state: { orders: [], count: 0 }
@@ -359,7 +391,7 @@ engine.fragments = Some(Arc::new(move |name: &str| -> Result<Option<NodeSpec>, S
 }));
 ```
 
-`include` takes `props.name`, which must be a fixed name, and optionally `props.with`. An error from your source is reported at the include's path. Cycles are rejected, and nesting, including fragments, is limited to `MAX_DEPTH` (64) levels. Fragments are expanded at load time, so a fragment that changes per request means loading per request. Loading costs tens of µs for typical documents (see Performance). Cache the `Ir` per fragment version if that matters.
+`include` takes `props.name`, which must be a fixed name, optionally `props.with`, and children for the fragment's `slot` (below). An error from your source is reported at the include's path. Cycles are rejected, and nesting, including fragments, is limited to `MAX_DEPTH` (64) levels. Fragments are expanded at load time, so a fragment that changes per request means loading per request. Loading costs tens of µs for typical documents (see Performance). Cache the `Ir` per fragment version if that matters.
 
 #### Parameters
 
@@ -388,9 +420,32 @@ Literal arguments stay literal, so the usual checks apply to them: prop types, `
 
 Names the fragment uses but no `with` passes are looked up at render time as usual, so fragments can still read the scope they're included in. Defaults are expressions: `{{ size || 'md' }}`. A parameter the fragment never uses gives a warning, which catches typos. A `list` inside the fragment whose `item` or `index` name matches a parameter is an error, since it would hide the parameter.
 
+#### Wrapping content: `slot`
+
+A fragment can wrap content the includer gives it, such as a layout, a card or a field around its control: a `{ type: slot }` among its children is where the include's children go.
+
+```yaml
+fragments:
+  field:
+    type: element
+    props: { tag: label }
+    class: [field]
+    children:
+      - { type: text, props: { value: "{{ label }}" }, class: [field-label] }
+      - { type: slot }
+      - { type: text, props: { value: "{{ hint }}" }, class: [field-hint] }
+root:
+  type: include
+  props: { name: field, with: { label: Email, hint: "We'll write to it." } }
+  children:
+    - { type: input, props: { bind: email, type: email } }
+```
+
+The children are resolved where they were written: they see the includer's parameters, not the fragment's, and a `slot` among them is the includer's own (so layouts nest). A fragment has one `slot`; children given to a fragment without one, or a `slot` outside a fragment, are errors.
+
 ## Policies
 
-`Engine::new()` trusts the document. `Engine::untrusted()` (or `--untrusted` in the CLI) is for user- or LLM-written configs. It blocks `on*` attributes, `javascript:` URLs, dangerous tags and CSS `expression()`. CSS values that could break out of their declaration are always rejected. So are `data-i-*` attributes, which the runtime reads its bindings and actions from. Frames are among the blocked tags; `Policy::untrusted().with_sandboxed_frames()` (`--untrusted --sandboxed-frames`) lets the UI kit's `ui-iframe` show an `https:` page in a sandbox the document can't widen, while a plain `iframe` stays refused; `with_frame_sites(["maps.example.com", "*.example.org"])` (`--frame-site`, repeatable) shows only those sites. An address from state is checked as it's drawn and again in the browser each time it changes.
+`Engine::new()` trusts the document. `Engine::untrusted()` (or `--untrusted` in the CLI) is for user- or LLM-written configs. It blocks `on*` attributes, URLs other than relative, `http(s)`, `mailto` and `tel`, dangerous tags and CSS `expression()`. A trusted document may use other URLs (`data:`, `blob:`), but neither policy lets a `javascript:` or `vbscript:` URL (or CSS `expression()`) through, from the document or its data: one in render data, a user's own link, would run as the page. `Policy { allow_script_urls: true, ..Policy::trusted() }` allows them; the browser still never lets a bound one through. CSS values that could break out of their declaration are always rejected. So are `data-i-*` attributes, which the runtime reads its bindings and actions from. Frames are among the blocked tags; `Policy::untrusted().with_sandboxed_frames()` (`--untrusted --sandboxed-frames`) lets the UI kit's `ui-iframe` show an `https:` page in a sandbox the document can't widen, while a plain `iframe` stays refused; `with_frame_sites(["maps.example.com", "*.example.org"])` (`--frame-site`, repeatable) shows only those sites. An address from state is checked as it's drawn and again in the browser each time it changes.
 
 lightningcss reports unknown CSS properties and invalid values as **warnings**, because it doesn't know every valid property. Standard properties it doesn't model, such as `border-collapse`, `float` or `pointer-events`, are on an allowlist in `irender-style/src/validate.rs`. Their names are accepted, but their values aren't checked. Use `strict_css` (`--strict-css` in the CLI) to make them errors.
 
@@ -526,7 +581,9 @@ The output is byte-identical to a single-thread render, and the first error in d
 
 | crate | feature | default | effect |
 |---|---|---|---|
-| `irender-core` | `yaml` | yes | Accept `.yaml` / `.yml` documents. |
+| `irender-core` | `yaml` | yes | Accept `.yaml` / `.yml` documents (read with `serde_norway`). |
+| `irender-core` | `time-zones` | no | `date` in a named zone (`Asia/Kolkata`) on the server too, from a bundled zone database (`jiff`). |
+| `irender-html` | `time-zones` | no | Forwards to `irender-core`'s. |
 | `irender-style` | `lightningcss` | yes | Validate CSS declarations and allow `--minify`. |
 | `irender-html` | `lightningcss`, `yaml` | yes | Forward to the crates above. |
 | `irender-html` | `parallel` | no | Parallel list rendering (`rayon`). The CLI enables it. |
@@ -599,6 +656,30 @@ A component that needs more than per-element styles and the built-in actions can
   return { update(state) { el.textContent = state.n; } };
 };
 ```
+
+- **A component that keeps a `bind`:** give its prop `PropKind::StatePath` and call `el.bind_behavior(&cx.bound(node, "bind")?)`; the script reads the value with `api.bound()` and writes it with `api.write(value)`, so the document can bind a key or a path into one (`draft.tags`, `"rows[{{ index }}].tags"`), in a list the browser rebuilds too.
+- **Large configs:** a config travels in its element's `data-i-xc` attribute, escaped. With `engine.configs_aside = Some(4096)`, each config of at least that many bytes goes into one `<script type="application/json" data-i-configs>` beside the page's state instead (the same config twice is written once), and the element names it. `Page::fragment`, `Page::document` and `Page::embedded` write the script; a host writing a page from its parts writes `Page::configs_json()` inside the root.
+
+#### A large interactive editor
+
+Something like a form builder (drag and drop, undo, a draft that's a nested tree, a live preview) is past what state and actions should say; write it as one component whose script draws its own part of the page. What works well:
+
+- Server work stays in Rust: the component's `render` writes the first drawing (so the page shows something before the script starts) and passes everything the script needs in its config: the record, the catalogue, the user's role.
+- The script keeps its own model, draws from it into its element, and puts only what the rest of the page shows into state with `api.set` (a dirty flag, a title). `update(state)` hears changes the page makes.
+- Saving goes to the host's endpoints with `fetch`, the same ones the page's `submit`s use; or `api.emit` an event and let the document's `on` actions submit it, so the policy's checks and `defaults.submit` still apply.
+- Redrawing by replacing `innerHTML` loses focus, the caret and scroll positions. Keep the element's own nodes and patch them (match children by a key, update attributes and text in place), or draw each part once and change only what changed.
+
+### The page from a host script
+
+A host's own script can read and change a page's state: `root.__irender.state` is the state now, and `root.__irender.set(key, value)` changes a key as an action would (bindings, `watch` and `remember` follow), where `root` is the page's `[data-i-root]` element. `window.__irender.mount(element)` starts a root added later, such as an embedded page. A host that needs a page-wide shortcut or Escape handling can usually say it in the document instead, with the page's own `keydown`.
+
+### Styling with your own stylesheet
+
+A design system or utility-class stylesheet (Tailwind, say) can style a document through `class`. Things to know:
+
+- iRender's CSS is in cascade layers, `i-base` (components' defaults) then `i-instance` (the document's `style`). Unlayered CSS beats every layer, and among layers the order they're first declared decides, so declare yours first, in a stylesheet before the page's own `<style>`, to put iRender's where you want them: `@layer reset, i-base, components, utilities, i-instance;` puts a reset under the built-in look and utilities over it.
+- Built-in controls have a look of their own in `i-base` (a border, padding, a focus outline). `bare: true` on a control, or `engine.registry.bare_controls()` for all of them, leaves it out, so only your classes style it.
+- A build that finds class names by reading files finds them in the documents if every class item is written out whole and quoted (`class: ["px-4", "md:flex"]`): one made by joining text in an expression (`"{{ 'text-' + tone }}"`) is never seen, so write each one out (`"{{ tone == 'red' ? 'text-red-600' : 'text-gray-600' }}"`).
 
 - `cx.early_js(name, js)` adds a script once per page that runs right after the page's `<style>`, before any content is shown. Use it only for what must happen before the first paint. `ui-theme-toggle` uses it to apply a stored colour scheme without a flash.
 - `registry.early_js(name, js)` adds such a script to every page rendered with that registry, whatever components it uses. A kit uses it for a setting that covers the whole page: `irender-ui-kit` applies the colour scheme chosen with `ui-theme-toggle` on every page, with a toggle on it or not.

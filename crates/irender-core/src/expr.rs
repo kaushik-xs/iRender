@@ -68,6 +68,7 @@ pub enum Func {
     Upper,
     /// `lower(s)`: the text in small letters.
     Lower,
+    Slug,
     /// `trim(s)`: the text without spaces at either end.
     Trim,
     /// `slice(s, start)` / `slice(s, start, end)`: the characters from `start` up to
@@ -140,7 +141,7 @@ pub enum Func {
 }
 
 /// The functions, in the order the error for an unknown one lists them.
-const FUNCS: [Func; 30] = [
+const FUNCS: [Func; 31] = [
     Func::Range,
     Func::Includes,
     Func::Toggle,
@@ -148,6 +149,7 @@ const FUNCS: [Func; 30] = [
     Func::Pad,
     Func::Upper,
     Func::Lower,
+    Func::Slug,
     Func::Trim,
     Func::Slice,
     Func::Replace,
@@ -192,6 +194,7 @@ impl Func {
             Func::Pad => "pad",
             Func::Upper => "upper",
             Func::Lower => "lower",
+            Func::Slug => "slug",
             Func::Trim => "trim",
             Func::Slice => "slice",
             Func::Replace => "replace",
@@ -230,6 +233,7 @@ impl Func {
             Func::Round => (1, 2),
             Func::Pad => (2, 3),
             Func::Upper | Func::Lower | Func::Trim => (1, 1),
+            Func::Slug => (1, 2),
             Func::Slice => (2, 3),
             Func::Replace => (3, 3),
             Func::Date => (1, 3),
@@ -296,6 +300,10 @@ impl Func {
             }
             Func::Upper => Json::String(stringify(args.first().unwrap_or(&Json::Null)).to_uppercase()),
             Func::Lower => Json::String(stringify(args.first().unwrap_or(&Json::Null)).to_lowercase()),
+            Func::Slug => {
+                let max = args.get(1).filter(|m| !m.is_null()).map(|m| int_arg(Some(m)).max(0.0) as usize);
+                Json::String(slug(&stringify(args.first().unwrap_or(&Json::Null)), max))
+            }
             // JavaScript's `trim`: Unicode's spaces but U+0085, and U+FEFF.
             Func::Trim => Json::String(
                 stringify(args.first().unwrap_or(&Json::Null))
@@ -323,11 +331,13 @@ impl Func {
             Func::Date => {
                 let format = args.get(1).filter(|f| !f.is_null()).map_or_else(|| "YYYY-MM-DD".to_string(), stringify);
                 let d = match args.get(2) {
-                    // In a zone: the moment, moved there. Here only UTC and fixed offsets;
-                    // the browser knows the named zones.
+                    // In a zone: the moment, moved there. UTC and fixed offsets; named zones
+                    // with the `time-zones` feature (the browser always knows them).
                     Some(zone) => {
-                        let (Some(ms), Some(off)) = (args.first().and_then(instant_ms), fixed_offset_min(&stringify(zone))) else { return Json::Null };
-                        DateTime::from_millis(ms + f64::from(off) * 60_000.0)
+                        let Some(ms) = args.first().and_then(instant_ms) else { return Json::Null };
+                        let zone = stringify(zone);
+                        let Some(off) = fixed_offset_min(&zone).map(|m| f64::from(m) * 60_000.0).or_else(|| named_zone_offset_ms(ms, &zone)) else { return Json::Null };
+                        DateTime::from_millis(ms + off)
                     }
                     None => args.first().and_then(DateTime::from_json),
                 };
@@ -336,10 +346,14 @@ impl Func {
             // With its offset, so `diff`, `relative` and a date in a zone read the right moment.
             Func::Now => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD[T]HH:mm:ss[Z]"))),
             Func::Today => clock().map_or(Json::Null, |d| Json::String(d.format("YYYY-MM-DD"))),
-            Func::Map => {
-                let field = field_path(args.get(1));
-                Json::Array(items(args.first()).iter().map(|x| lookup(x, &field)).collect())
-            }
+            Func::Map => match args.get(1) {
+                // A template: each item as text, its `{field}`s filled in.
+                Some(Json::String(t)) if t.contains('{') => Json::Array(items(args.first()).iter().map(|x| Json::String(fill_item(t, x))).collect()),
+                field => {
+                    let field = field_path(field);
+                    Json::Array(items(args.first()).iter().map(|x| lookup(x, &field)).collect())
+                }
+            },
             Func::Filter => Json::Array(items(args.first()).iter().filter(|x| keeps(x, &args[1..])).cloned().collect()),
             Func::Find => items(args.first()).iter().find(|x| keeps(x, &args[1..])).cloned().unwrap_or(Json::Null),
             Func::Count => Json::from(match args.len() {
@@ -471,6 +485,78 @@ fn func_list() -> String {
     format!("{} and {}", names[..names.len() - 1].join(", "), names[names.len() - 1])
 }
 
+/// `map`'s template for one item: `{field}` (a path, `{a.b}`) is that field as text, a
+/// list's items joined with `, `; `{}` is the item itself. A `{` with no `}` is text.
+fn fill_item(template: &str, item: &Json) -> String {
+    let text = |v: &Json| match v {
+        Json::Array(xs) => xs.iter().map(stringify).collect::<Vec<_>>().join(", "),
+        v => stringify(v),
+    };
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let Some(j) = after.find('}') else {
+            out.push_str(&rest[i..]);
+            return out;
+        };
+        let path = after[..j].trim();
+        out.push_str(&text(&if path.is_empty() { item.clone() } else { lookup(item, &field_path(Some(&Json::String(path.to_string())))) }));
+        rest = &after[j + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Accented Latin letters and the letter they lose their accent to, for `slug`
+/// (`SLUG_FOLD` in runtime.js).
+const SLUG_FOLD: &[(&str, char)] = &[
+    ("àáâãäåāăą", 'a'),
+    ("çćĉċč", 'c'),
+    ("ďđ", 'd'),
+    ("èéêëēĕėęě", 'e'),
+    ("ĝğġģ", 'g'),
+    ("ĥ", 'h'),
+    ("ìíîïĩīĭįı", 'i'),
+    ("ĵ", 'j'),
+    ("ķ", 'k'),
+    ("ĺļľŀł", 'l'),
+    ("ñńņňŉ", 'n'),
+    ("òóôõöøōŏő", 'o'),
+    ("ŕŗř", 'r'),
+    ("śŝşšș", 's'),
+    ("ţťŧț", 't'),
+    ("ùúûüũūŭůűų", 'u'),
+    ("ŵ", 'w'),
+    ("ýÿŷ", 'y'),
+    ("źżž", 'z'),
+];
+
+/// Text as a slug: lower-case ASCII letters and digits, accents dropped from Latin
+/// letters, every run of anything else one `-`, none at the ends; at most `max` characters.
+fn slug(text: &str, max: Option<usize>) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for c in text.to_lowercase().chars() {
+        let c = SLUG_FOLD.iter().find(|(from, _)| from.contains(c)).map_or(c, |(_, to)| *to);
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            if dash && !out.is_empty() {
+                out.push('-');
+            }
+            dash = false;
+            out.push(c);
+        } else {
+            dash = true;
+        }
+    }
+    if let Some(max) = max {
+        out.truncate(max);
+        out.truncate(out.trim_end_matches('-').len());
+    }
+    out
+}
+
 /// Milliseconds since 1970 now, where there is a clock.
 fn clock_ms() -> Option<f64> {
     if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
@@ -512,6 +598,24 @@ fn instant_ms(v: &Json) -> Option<f64> {
 }
 
 /// `Z` / `UTC` (0), or `+05:30`, `-0800`, `+04` as minutes east of UTC.
+/// A named zone's offset from UTC at `ms`, in ms: with the `time-zones` feature, from the
+/// bundled time zone database. `local` is the viewer's, which only the browser knows.
+#[cfg(feature = "time-zones")]
+fn named_zone_offset_ms(ms: f64, zone: &str) -> Option<f64> {
+    // An offset is only ever read as one (the database has `Etc/GMT+5`, not `+05`).
+    if zone.starts_with(['+', '-']) || zone == "local" {
+        return None;
+    }
+    let tz = jiff::tz::TimeZone::get(zone).ok()?;
+    let at = jiff::Timestamp::from_millisecond(ms.floor() as i64).ok()?;
+    Some(f64::from(tz.to_offset(at).seconds()) * 1000.0)
+}
+
+#[cfg(not(feature = "time-zones"))]
+fn named_zone_offset_ms(_: f64, _: &str) -> Option<f64> {
+    None
+}
+
 fn fixed_offset_min(z: &str) -> Option<i32> {
     if z == "Z" || z.eq_ignore_ascii_case("utc") {
         return Some(0);
@@ -728,8 +832,26 @@ impl DateTime {
         })
     }
 
+    /// 0 for Sunday to 6 for Saturday.
+    fn weekday(&self) -> usize {
+        // Howard Hinnant's days-from-civil; 1970-01-01 was a Thursday.
+        let y = self.year - i64::from(self.month <= 2);
+        let era = y.div_euclid(400);
+        let yoe = y.rem_euclid(400);
+        let m = i64::from(self.month);
+        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(self.day) - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        (days + 4).rem_euclid(7) as usize
+    }
+
     fn format(&self, format: &str) -> String {
-        const TOKENS: [&str; 10] = ["YYYY", "YY", "MM", "M", "DD", "D", "HH", "H", "mm", "ss"];
+        const TOKENS: [&str; 18] = ["YYYY", "YY", "MMMM", "MMM", "MM", "M", "DD", "D", "dddd", "ddd", "HH", "H", "hh", "h", "mm", "ss", "A", "a"];
+        const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        let month = MONTHS[(self.month as usize).saturating_sub(1) % 12];
+        let day = DAYS[self.weekday()];
+        let h12 = if self.hour.is_multiple_of(12) { 12 } else { self.hour % 12 };
         let mut out = String::new();
         let mut rest = format;
         while let Some(c) = rest.chars().next() {
@@ -748,6 +870,14 @@ impl DateTime {
             out.push_str(&match token {
                 "YYYY" => format!("{:04}", self.year),
                 "YY" => format!("{:02}", self.year % 100),
+                "MMMM" => month.to_string(),
+                "MMM" => month[..3].to_string(),
+                "dddd" => day.to_string(),
+                "ddd" => day[..3].to_string(),
+                "hh" => format!("{h12:02}"),
+                "h" => h12.to_string(),
+                "A" => (if self.hour < 12 { "AM" } else { "PM" }).to_string(),
+                "a" => (if self.hour < 12 { "am" } else { "pm" }).to_string(),
                 "MM" => format!("{:02}", self.month),
                 "M" => self.month.to_string(),
                 "DD" => format!("{:02}", self.day),

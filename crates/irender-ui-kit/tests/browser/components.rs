@@ -4586,3 +4586,32 @@ root:
         "\n{result}"
     );
 }
+
+/// `ui-tags-input` keeps a list inside state: a path into a key, one per item of a list.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn tags_input_binds_a_path_in_chrome() {
+    check(
+        "tags-path",
+        r##"
+state:
+  purposes: [ { label: Marketing, items: [email] }, { label: Billing, items: [] } ]
+root:
+  type: list
+  props: { items: "{{ purposes }}", as: p, index: i }
+  children:
+    - { type: ui-tags-input, props: { bind: "purposes[{{ i }}].items", label: "{{ p.label }}" } }
+"##,
+        r##"
+        const I = (l) => $(`input[aria-label="${l}"]`);
+        log($$("[data-tag]").map((t) => t.textContent));
+        type(I("Billing"), "card,"); log(JSON.stringify(S().purposes));
+        type(I("Marketing"), "phone"); key("Enter"); key("Backspace"); log(JSON.stringify(S().purposes.map((p) => p.items)));
+"##,
+        &[
+            r#"["email"]"#,
+            r#"[{"label":"Marketing","items":["email"]},{"label":"Billing","items":["card"]}]"#,
+            r#"[["email","phone"],["card"]]"#,
+        ],
+    );
+}

@@ -613,6 +613,31 @@ fn stored_theme_applies_on_pages_without_a_toggle_in_chrome() {
     assert_eq!(result, "rgb(2, 2, 2) dark");
 }
 
+/// An app with its own dark mode names its key on <html> (`data-theme-key`): the kit
+/// reads the choice from there, and the kit's own key is left alone.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn the_app_names_the_theme_key_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "root": { "type": "ui-theme-toggle" } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let ir = engine.resolve(&irender_core::parse(&doc.to_string(), Format::Json).unwrap()).unwrap();
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test");
+    let report = r#"<script>window.addEventListener("load", () => {
+      const first = document.documentElement.dataset.theme;
+      window.__irenderTheme.choose("light");
+      const pre = document.createElement("pre"); pre.id = "result";
+      pre.textContent = [first, localStorage.getItem("app-theme"), localStorage.getItem("irender-theme")].join(" ");
+      document.body.append(pre);
+    });</script>"#;
+    let html = html
+        .replacen("<html", r#"<html data-theme-key="app-theme""#, 1)
+        .replace("<head>", r#"<head><script>localStorage.setItem("app-theme", "dark"); localStorage.setItem("irender-theme", "system")</script>"#)
+        .replace("</body>", &format!("{report}</body>"));
+    let Some(result) = drive("theme-key", &html) else { return };
+    assert_eq!(result, "dark light system");
+}
+
 /// Form controls' native parts (a select's popup, a checkbox, a slider's track)
 /// follow the toggle, not only the system. `light-dark()` resolves against an
 /// element's used colour scheme, so it shows which one each control gets.

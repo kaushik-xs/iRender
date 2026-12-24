@@ -43,6 +43,9 @@ jobs:
       # …and this tests the renderer on its own, without it.
       - name: Test renderer without `parallel`
         run: cargo test -p irender-html
+      # Named time zones on the server: `date` in a zone, from the bundled database.
+      - name: Test with `time-zones`
+        run: cargo test -p irender-core --features time-zones
 
       - name: Build without default features
         run: |

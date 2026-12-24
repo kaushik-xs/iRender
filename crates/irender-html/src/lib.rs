@@ -21,7 +21,7 @@ mod escape;
 mod render;
 mod stats;
 
-pub use components::{Button, ElementComponent, If, Input, List, Select, Stack, Text, Textarea};
+pub use components::{BareControl, Button, ElementComponent, If, Input, List, Select, Stack, Text, Textarea};
 pub use render::{Bound, ClientList, Element, RenderCx, RenderError};
 pub use assets::{Asset, AssetContent, Linked};
 pub use stats::{KindStats, RenderStats};
@@ -117,6 +117,16 @@ impl Registry {
             .register(List)
             .register(If);
         r
+    }
+
+    /// Replaces `button`, `input`, `select` and `textarea` with ones that never draw the
+    /// built-in look (border, padding, radius, colours, focus outline), as if each had
+    /// `bare: true`: for an app whose own stylesheet styles every control.
+    pub fn bare_controls(&mut self) -> &mut Self {
+        for name in ["button", "input", "select", "textarea"] {
+            self.register(components::BareControl(name));
+        }
+        self
     }
 
     /// Adds a component, replacing any existing one with the same name.
@@ -239,6 +249,15 @@ pub struct Engine {
     /// time by component kind, and the page's markup, CSS, script and state bytes.
     /// Off by default; on, it adds a little to each node's render.
     pub stats: bool,
+    /// Write each component config of at least this many bytes (a builder's whole draft,
+    /// say) into one `<script type="application/json" data-i-configs>` beside the page's
+    /// state, readable and without HTML escaping, rather than into its element's
+    /// `data-i-xc` attribute; the element names it (`data-i-xc="@…"`), and the same
+    /// config twice is written once. [`Page::fragment`], [`Page::document`] and
+    /// [`Page::embedded`] write the script; a host writing a page from its parts writes
+    /// [`Page::configs_json`] inside the root. `None` (the default) keeps every config
+    /// in its attribute.
+    pub configs_aside: Option<usize>,
 }
 
 impl Default for Engine {
@@ -261,6 +280,7 @@ impl Engine {
             assets: None,
             marks: false,
             stats: false,
+            configs_aside: None,
         }
     }
 
@@ -347,10 +367,20 @@ impl Engine {
         let parallel = self.parallel_min_items;
         #[cfg(not(feature = "parallel"))]
         let parallel = None;
-        let mut cx = RenderCx::new(&self.registry, &self.policy, &ir.theme, &ir.labels, &ir.state, data, parallel);
+        // State that starts from the render data, worked out from it.
+        let filled;
+        let state = if ir.state_from_data.is_empty() {
+            &ir.state
+        } else {
+            let lookup = |p: &[String]| p.split_first().map_or(Json::Null, |(root, rest)| data.get(root).map_or(Json::Null, |v| irender_core::expr::lookup(v, rest)));
+            filled = ir.state.iter().map(|(k, v)| (k.clone(), ir.state_from_data.get(k).map_or_else(|| v.clone(), |t| t.eval(&lookup)))).collect::<IndexMap<_, _>>();
+            &filled
+        };
+        let mut cx = RenderCx::new(&self.registry, &self.policy, &ir.theme, &ir.labels, state, data, parallel);
         if self.stats {
             cx.collect_stats();
         }
+        cx.configs_aside = self.configs_aside;
         {
             #[cfg(feature = "tracing")]
             let _span = tracing::debug_span!("irender.render.tree").entered();
@@ -358,7 +388,7 @@ impl Engine {
         }
         let page_actions = cx.page_js(&ir.page);
         let stats = cx.take_stats();
-        let render::Finished { body, styles, interactive, scripts: named, early } = cx.finish();
+        let render::Finished { body, configs, styles, interactive, scripts: named, early } = cx.finish();
         // Only a whole page links files: an embedded piece's scripts must be in it.
         let base = self.assets_base().filter(|_| theme);
         let (css, scripts, early_scripts, linked) = {
@@ -410,11 +440,11 @@ impl Engine {
         } else {
             (css, linked)
         };
-        let state = Json::Object(ir.state.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+        let state = Json::Object(state.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
         let labels = (!ir.labels.is_empty() || ir.labels.lang.is_some()).then(|| ir.labels.to_json());
         let dir = ir.labels.dir();
         let mut page =
-            Page { css, body, state, page_actions, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, marks: self.marks, stats: None };
+            Page { css, body, state, configs, page_actions, interactive, scripts, early_scripts, labels, lang: ir.labels.lang.clone(), dir, app: ir.app.clone(), linked, marks: self.marks, stats: None };
         if let Some(mut stats) = stats {
             stats.markup_bytes = page.body.len() as u64;
             stats.css_bytes = (page.css.len() + page.linked.as_ref().map_or(0, |l| l.head_css.len())) as u64;
@@ -424,7 +454,7 @@ impl Engine {
             let early = if theme { page.early_scripts.iter().map(|js| js.len()).sum() } else { 0 };
             stats.script_bytes = (page.scripts.iter().map(|js| js.len()).sum::<usize>() + early + runtime) as u64;
             if page.interactive {
-                stats.state_bytes = (escape::script_json(&page.state).len() + page.labels_json().len()) as u64;
+                stats.state_bytes = (escape::script_json(&page.state).len() + page.labels_json().len() + page.configs_json().len()) as u64;
             }
             stats.linked_bytes = page_linked_bytes(self, page.linked.as_ref());
             stats.time = start.map(|s| s.elapsed()).unwrap_or_default();
@@ -441,6 +471,9 @@ pub struct Page {
     pub css: String,
     pub body: String,
     pub state: Json,
+    /// Component configs written beside the state (see [`Engine::configs_aside`]), by
+    /// the key their element names.
+    pub configs: IndexMap<String, Json>,
     /// The document's own `on`, `watch`, `remember` and `url`, as the runtime reads them
     /// (`<script data-i-page>`), when it has any.
     pub page_actions: Option<String>,
@@ -533,6 +566,7 @@ impl Page {
             ));
             s.push_str(&self.page_json());
             s.push_str(&self.labels_json());
+            s.push_str(&self.configs_json());
         }
         s.push_str("</div>\n");
         self.push_scripts(&mut s);
@@ -571,10 +605,21 @@ impl Page {
             s.push_str(&format!("<script type=\"application/json\" data-i-state>{}</script>", escape::script_json(&self.state)));
             s.push_str(&self.page_json());
             s.push_str(&self.labels_json());
+            s.push_str(&self.configs_json());
         }
         s.push_str("</div>\n");
         self.push_scripts(&mut s);
         s
+    }
+
+    /// The configs script (see [`Engine::configs_aside`]) for inside the root, when the
+    /// page has any.
+    pub fn configs_json(&self) -> String {
+        if self.configs.is_empty() {
+            return String::new();
+        }
+        let all = Json::Object(self.configs.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+        format!("<script type=\"application/json\" data-i-configs>{}</script>", escape::script_json(&all))
     }
 
     /// The root's own attributes: ` dir="rtl"` on a right-to-left page, and

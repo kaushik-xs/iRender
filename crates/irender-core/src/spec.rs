@@ -29,6 +29,8 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<crate::app::AppSpec>,
     /// Initial client-side state. Expressions that reference these keys are reactive.
+    /// A value may be filled in from the server's render data (`rail: "{{ collapsed }}"`,
+    /// `draft: { name: "{{ customer.name }}" }`): those expressions read only the data.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub state: IndexMap<String, Json>,
     /// Actions the page as a whole runs: on `mount`, when the tab is shown again
@@ -47,6 +49,13 @@ pub struct Document {
     /// them, each change is a step Back goes back over, and Back and Forward set them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub url: Vec<String>,
+    /// Named lists of actions, run from anywhere with `{ action: run, name: … }`.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub actions: IndexMap<String, OneOrMany<ActionSpec>>,
+    /// What every action of a kind has unless it says otherwise: `submit`'s `headers` and
+    /// `on_error`.
+    #[serde(default, skip_serializing_if = "Defaults::is_empty")]
+    pub defaults: Defaults,
     /// Named subtrees that nodes pull in with `{ "type": "include", "props": { "name": … } }`.
     /// Looked up before the engine's [`Fragments`](crate::Fragments) source.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
@@ -109,6 +118,39 @@ impl<T> OneOrMany<T> {
             OneOrMany::One(t) => std::slice::from_ref(t),
             OneOrMany::Many(v) => v,
         }
+    }
+}
+
+/// A document's `defaults`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Defaults {
+    #[serde(default, skip_serializing_if = "SubmitDefaults::is_empty")]
+    pub submit: SubmitDefaults,
+}
+
+impl Defaults {
+    pub fn is_empty(&self) -> bool {
+        self.submit.is_empty()
+    }
+}
+
+/// What every `submit` in the document has.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubmitDefaults {
+    /// Request headers sent with every `submit`; a submit's own header of the same name wins.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub headers: IndexMap<String, Json>,
+    /// Actions run when any `submit` fails, after its own `on_error`, with `response` in
+    /// scope: one place to sign in again on a 401 (`when: "{{ response.status == 401 }}"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_error: Option<OneOrMany<ActionSpec>>,
+}
+
+impl SubmitDefaults {
+    pub fn is_empty(&self) -> bool {
+        self.headers.is_empty() && self.on_error.is_none()
     }
 }
 
@@ -189,6 +231,37 @@ pub enum ActionSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         when: Option<String>,
     },
+    /// Pause like `wait`, but start again when the same event comes again meanwhile: the
+    /// earlier run stops here, so only the last of a burst (typing) goes on. At most 60 000 ms.
+    Debounce {
+        ms: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
+    /// Stop the browser doing what it would do with the event: type the key, follow the
+    /// link, send the form.
+    Prevent {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
+    /// The document's named list of `actions`, as if written here.
+    Run {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
+    /// Run `actions`, then again every `every` ms (100 to 3 600 000) while `while` is true
+    /// (checked before each round), at most `times` rounds, until the element is gone.
+    Repeat {
+        every: u64,
+        actions: Box<OneOrMany<ActionSpec>>,
+        #[serde(default, rename = "while", skip_serializing_if = "Option::is_none")]
+        while_: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        times: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
 }
 
 impl ActionSpec {
@@ -199,7 +272,11 @@ impl ActionSpec {
             | ActionSpec::Navigate { when, .. }
             | ActionSpec::Submit { when, .. }
             | ActionSpec::Call { when, .. }
-            | ActionSpec::Wait { when, .. } => when.as_deref(),
+            | ActionSpec::Wait { when, .. }
+            | ActionSpec::Debounce { when, .. }
+            | ActionSpec::Prevent { when }
+            | ActionSpec::Run { when, .. }
+            | ActionSpec::Repeat { when, .. } => when.as_deref(),
         }
     }
 }
@@ -249,7 +326,7 @@ pub fn parse_as<T: DeserializeOwned>(src: &str, format: Format) -> Result<T, Dia
         }
         #[cfg(feature = "yaml")]
         Format::Yaml => {
-            let de = serde_yaml_ng::Deserializer::from_str(src);
+            let de = serde_norway::Deserializer::from_str(src);
             serde_path_to_error::deserialize(de).map_err(diag)
         }
     }

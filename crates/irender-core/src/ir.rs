@@ -13,6 +13,9 @@ pub struct Ir {
     /// The document's `app`.
     pub app: Option<crate::AppSpec>,
     pub state: IndexMap<String, Json>,
+    /// The state keys whose values are filled in from the render data, and how: the
+    /// renderer works them out and puts them in place of `state`'s.
+    pub state_from_data: IndexMap<String, Val>,
     /// The document's own `on`, `watch`, `remember` and `url`.
     pub page: PageActions,
     pub root: Node,
@@ -87,6 +90,14 @@ pub enum Action {
     },
     Call { name: String, args: IndexMap<String, Val> },
     Wait { ms: u64 },
+    /// A `wait` that a newer run of the same event's actions cuts short.
+    Debounce { ms: u64 },
+    /// `preventDefault` on the event.
+    Prevent,
+    /// `actions`, every `every` ms while `while_` holds, at most `times` rounds.
+    Repeat { every: u64, actions: Vec<Action>, while_: Option<Val>, times: Option<u64> },
+    /// A named list of `actions`, run in its place.
+    Seq(Vec<Action>),
     /// `action`, run only when `when` is true.
     When { when: Val, action: Box<Action> },
 }
@@ -104,6 +115,7 @@ pub enum Body {
 pub const RESPONSE: &str = "response";
 
 /// The name `on` actions read their event's detail under: what a component's event
-/// says (`{{ $event.item.id }}` in `on: { archive: … }`), null for the browser's own
-/// events (`click`, `input`) and `mount`. The `$` keeps it apart from state keys.
+/// says (`{{ $event.item.id }}` in `on: { archive: … }`); for the browser's keyboard
+/// events `{ key, code, shift, ctrl, alt, meta, repeat }`, and for `input` and `change`
+/// `{ value, checked }`; null for others and `mount`. The `$` keeps it apart from state keys.
 pub const EVENT: &str = "$event";

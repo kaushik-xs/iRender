@@ -214,3 +214,31 @@ fn on_actions_read_the_event_in_the_browser() {
     assert_eq!(on.matches(r#"{"p":["$event","#).count(), 3, "{on}");
     assert!(!on.contains("kept"), "{on}");
 }
+
+#[test]
+fn state_starts_from_the_render_data() {
+    let page = render(
+        &Engine::new(),
+        json!({ "version": 1, "state": { "rail": "{{ collapsed }}", "draft": { "name": "{{ customer.name }}", "tags": ["{{ customer.tier }}"] }, "n": 0 },
+            "root": { "type": "text", "props": { "value": "{{ draft.name }} {{ rail }}" } } }),
+        json!({ "collapsed": true, "customer": { "name": "Ada", "tier": "gold" } }),
+    );
+    assert!(page.fragment().contains(r#"data-i-state>{"rail":true,"draft":{"name":"Ada","tags":["gold"]},"n":0}</script>"#), "{}", page.fragment());
+    assert!(page.body.contains(">Ada true</span>"), "{}", page.body);
+}
+
+#[test]
+fn bare_controls_have_no_built_in_look() {
+    let doc = json!({ "version": 1, "state": { "q": "" }, "root": { "type": "stack", "children": [
+        { "type": "input", "props": { "bind": "q", "bare": true }, "class": ["field"] },
+        { "type": "button", "props": { "label": "Go", "bare": true } } ] } });
+    let page = render(&Engine::new(), doc.clone(), json!({}));
+    assert!(!page.css.contains("solid var(--color-border)"), "{}", page.css);
+    assert!(!page.css.contains("var(--color-on-primary)"), "{}", page.css);
+    let styled = render(&Engine::new(), json!({ "version": 1, "root": { "type": "input" } }), json!({}));
+    assert!(styled.css.contains("solid var(--color-border)"));
+    let mut engine = Engine::new();
+    engine.registry.bare_controls();
+    let page = render(&engine, json!({ "version": 1, "root": { "type": "stack", "children": [{ "type": "input" }, { "type": "select", "props": { "options": ["a"] } }, { "type": "textarea" }, { "type": "button", "props": { "label": "x" } }] } }), json!({}));
+    assert!(!page.css.contains("var(--color-border)") && !page.css.contains("var(--color-primary)"), "{}", page.css);
+}
