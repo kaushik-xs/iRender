@@ -654,7 +654,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-map-failed]", pairs(&[("position", "absolute"), ("inset", "0"), ("overflow", "auto"), ("padding", "16px"), ("color", MUTED)]))
         .nest("& [data-map-failed] ul", pairs(&[("margin", "8px 0 0"), ("padding-inline-start", "18px"), ("color", TEXT)]))
         .nest("&[data-dark][data-map-dark] .leaflet-tile-pane[data-filter]", pairs(&[("filter", "invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9)")]))
-        .nest("@media (prefers-reduced-motion: no-preference)", pairs(&[]).nest("& [data-map-pin]", pairs(&[("transition", "transform .12s")])))
+        .nest("@media (prefers-reduced-motion: no-preference)", pairs(&[]).nest("& [data-map-pin]", pairs(&[("transition", "transform var(--motion-duration-snappy) var(--motion-ease-snappy)")])))
 });
 
 static CANVAS: LazyLock<StyleBlock> = LazyLock::new(|| pairs(&[("position", "absolute"), ("inset", "0"), ("z-index", "0")]));

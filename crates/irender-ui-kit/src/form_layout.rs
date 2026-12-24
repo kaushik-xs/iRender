@@ -88,7 +88,7 @@ static SECTION: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& > details > summary::-webkit-details-marker", pairs(&[("display", "none")]))
         .nest(
             "& > details > summary::after",
-            pairs(&[("content", "'⌄'"), ("grid-column", "3"), ("grid-row", "1 / span 2"), ("color", MUTED), ("line-height", "1"), ("transition", "transform .2s")]),
+            pairs(&[("content", "'⌄'"), ("grid-column", "3"), ("grid-row", "1 / span 2"), ("color", MUTED), ("line-height", "1"), ("transition", concat!("transform ", spring!(snappy)))]),
         )
         .nest("& > details[open] > summary::after", pairs(&[("transform", "rotate(180deg)")]))
         .nest("& > details > summary:focus-visible", pairs(&[("outline", "2px solid var(--color-ring, var(--color-muted))"), ("outline-offset", "2px")]))

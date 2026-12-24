@@ -64,7 +64,7 @@ static LIST: LazyLock<StyleBlock> = LazyLock::new(|| {
         )
         // The item dragged follows the pointer, over the others, which make way for it.
         .nest("& [data-sl-item][data-sl-dragging]", pairs(&[("position", "relative"), ("z-index", "2"), ("opacity", "0.9"), ("box-shadow", "var(--elevation-overlay, 0 8px 24px rgb(0 0 0 / 0.18))"), ("cursor", "grabbing")]))
-        .nest("&[data-sl-active] [data-sl-item]:not([data-sl-dragging])", pairs(&[("transition", "transform .15s ease")]))
+        .nest("&[data-sl-active] [data-sl-item]:not([data-sl-dragging])", pairs(&[("transition", concat!("transform ", spring!(bounce)))]))
         .nest("@media (prefers-reduced-motion: reduce)", pairs(&[]).nest("&[data-sl-active] [data-sl-item]:not([data-sl-dragging])", pairs(&[("transition", "none")])))
         .nest(
             "& [data-sl-item][data-sl-picked]",

@@ -90,3 +90,9 @@ Bad: a different `ui-reveal` effect on every block, and parallax on everything.
 
 Good: one effect for the page, a `stagger` on grids so items arrive in order, and parallax
 on one or two pictures. The kit holds all of it still for readers who prefer less motion.
+
+Bad: `transition: transform .3s ease-in-out` on a thing that moves, or a bounce on everything.
+
+Good: the theme's springs in pairs, `transform $motion.duration.snappy $motion.ease.snappy` for
+small things sliding or turning into place, `bounce` only for something that lands (a toggle,
+a dropped card), `soft` for big panels; plain easing for fades and colours.

@@ -238,7 +238,7 @@ const SWIPE_PROPS: &[PropDef] = &[
 static SWIPE: LazyLock<StyleBlock> = LazyLock::new(|| {
     pairs(&[("position", "relative"), ("overflow", "hidden"), ("color", TEXT), ("font-size", fs!(14))])
         .nest("& [hidden]", pairs(&[("display", "none !important")]))
-        .nest("& > [data-sw-in]", pairs(&[("position", "relative"), ("z-index", "1"), ("background", BG_CARD), ("touch-action", "pan-y"), ("transition", "transform .22s")]))
+        .nest("& > [data-sw-in]", pairs(&[("position", "relative"), ("z-index", "1"), ("background", BG_CARD), ("touch-action", "pan-y"), ("transition", concat!("transform ", spring!(bounce)))]))
         .nest("& > [data-sw-in][data-drag]", pairs(&[("transition", "none"), ("user-select", "none")]))
         .nest("& > [data-sw-acts]", pairs(&[("position", "absolute"), ("inset-block", "0"), ("display", "flex"), ("visibility", "hidden")]))
         .nest("& > [data-sw-acts][data-on]", pairs(&[("visibility", "visible")]))

@@ -153,7 +153,7 @@ static DRAWER: LazyLock<StyleBlock> = LazyLock::new(|| {
         .set("border-radius", "var(--radius-xl, 16px) var(--radius-xl, 16px) 0 0")
         .set("overscroll-behavior", "contain")
         .set("transform", "translateY(100%)")
-        .set("transition", "transform .3s cubic-bezier(.32, .72, 0, 1), overlay .3s allow-discrete, display .3s allow-discrete")
+        .set("transition", concat!("transform ", spring!(soft), ", overlay var(--motion-duration-soft) allow-discrete, display var(--motion-duration-soft) allow-discrete"))
         .nest("&[open]", StyleBlock::from_pairs(&[("transform", "none")]))
         .nest("@starting-style", StyleBlock::new().nest("&[open]", StyleBlock::from_pairs(&[("transform", "translateY(100%)")])))
         .nest("&[data-dragging]", StyleBlock::from_pairs(&[("transition", "none"), ("user-select", "none")]))

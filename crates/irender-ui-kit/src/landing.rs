@@ -678,7 +678,7 @@ static BENTO_ITEM: LazyLock<StyleBlock> = LazyLock::new(|| {
     .nest("& [data-bento-description]", pairs(&[("margin", "0"), ("color", MUTED), ("font-size", fs!(14)), ("line-height", "1.55")]))
     .nest("& > [data-bento-body]", pairs(&[("flex", "1"), ("min-height", "0"), ("display", "flex"), ("flex-direction", "column"), ("gap", gap!(8))]))
     .nest("& > [data-bento-body]:empty", pairs(&[("display", "none")]))
-    .nest("&:is(a)", pairs(&[("transition", "transform 200ms ease, box-shadow 200ms ease")]))
+    .nest("&:is(a)", pairs(&[("transition", concat!("transform ", spring!(snappy), ", box-shadow 200ms ease"))]))
     .nest("&:is(a):hover", pairs(&[("transform", "translateY(-2px)"), ("box-shadow", "var(--elevation-card-raised, 0 8px 24px -6px rgb(0 0 0 / 0.14))")]))
 });
 

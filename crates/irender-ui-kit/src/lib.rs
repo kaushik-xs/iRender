@@ -56,6 +56,14 @@ macro_rules! ctl {
     ($($t:tt)*) => { scaled!(" * var(--size-control, 1)"; $($t)*) };
 }
 
+/// A spring's duration and easing for a transition (irender-core's `motion.*` tokens):
+/// `concat!("transform ", spring!(snappy))`. `snappy` for small things turning or
+/// sliding into place, `bounce` (one small overshoot) for things that land, `soft` for
+/// large panels. Not for fades or colours, nor widths that reflow a layout.
+macro_rules! spring {
+    ($kind:ident) => { concat!("var(--motion-duration-", stringify!($kind), ") var(--motion-ease-", stringify!($kind), ")") };
+}
+
 /// A font size that follows the theme's `font.scale`: `fs!(14)`.
 macro_rules! fs {
     ($n:literal) => { concat!("calc(", $n, "px * var(--font-scale, 1))") };
@@ -1035,4 +1043,7 @@ fn declare_assets(registry: &mut Registry) {
     registry.style("ui-blink", pwa::BLINK);
     registry.style("ui-reading", record::READING);
     registry.style("ui-shake", share::SHAKE);
+    registry.style("ui-cd-pulse", countdown::PULSE);
+    registry.style("ui-reveal-failsafe", motion::REVEAL_FAILSAFE);
+    registry.style("ui-marquee", motion::MARQUEE_KEYFRAMES);
 }

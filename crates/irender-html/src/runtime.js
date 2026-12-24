@@ -12,6 +12,7 @@
   // without one, as the server writes them).
   const labelSets = [];
   const rules = {}, numbers = {};
+  window.__irender.roll = (el, text) => rollText(el, text);
   window.__irender.label = (text, vars = {}) => {
     const [one, other] = Array.isArray(text) ? text : [text, text];
     let set = labelSets.find((x) => x.labels && Object.hasOwn(x.labels, other));
@@ -356,6 +357,142 @@
   // Evaluates a template: `{ r: expr }` (raw value) or `{ t: [string | expr, ...] }` (string).
   const tv = (t, s) => ("r" in t ? ev(t.r, s) : t.t.map((p) => (typeof p === "string" ? p : str(ev(p, s)))).join(""));
 
+  // How fast motion plays: the theme's `--motion-scale` (2 is half as fast), or 0 for
+  // none, as for readers who prefer less motion.
+  const motionPace = (el) => {
+    const scale = parseFloat(getComputedStyle(el).getPropertyValue("--motion-scale"));
+    return scale === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : scale > 0 ? scale : 1;
+  };
+  // A theme spring (`--motion-ease-<kind>`, `--motion-duration-<kind>`) for script
+  // animations, or a plain ease-out where there's none or the browser can't draw it.
+  const springOf = (el, kind) => {
+    const cs = getComputedStyle(el), ease = cs.getPropertyValue(`--motion-ease-${kind}`).trim();
+    return { easing: ease && CSS.supports("transition-timing-function", ease) ? ease : "ease-out", duration: parseFloat(cs.getPropertyValue(`--motion-duration-${kind}`)) || 400 };
+  };
+
+  // Text drawn by CSS (`content: attr(data-i-ch)`), for the parts of an animation that
+  // only show: they're never in the element's `textContent`, which keeps its real text.
+  let chSheet = false;
+  const drawText = (s, text) => {
+    if (!chSheet) {
+      chSheet = true;
+      const rule = "[data-i-ch]::before{content:attr(data-i-ch)}";
+      try {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(rule);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      } catch {
+        document.head.append(Object.assign(document.createElement("style"), { textContent: rule }));
+      }
+    }
+    s.setAttribute("data-i-ch", text);
+    return s;
+  };
+
+  // Text on an element with `data-i-roll` rolls like an odometer when it changes: each
+  // digit that differs turns on its own wheel from the old digit to the new one (the two
+  // texts lined up from the right), on the `soft` spring, a beat apart from the right.
+  // The rest of the text changes at once, and screen readers get only the new text.
+  // Then the element holds plain text again. Not from or to text without digits, nor
+  // with less motion. Also `window.__irender.roll(el, text)`.
+  function rollText(el, t) {
+    const was = el.textContent;
+    if (was === t) return;
+    const pace = el.isConnected ? motionPace(el) : 0;
+    if (!pace || !/\d/.test(was) || !/\d/.test(t)) {
+      el.textContent = t;
+      return;
+    }
+    const cs = getComputedStyle(el);
+    const h = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+    const cell = `display:inline-block;height:${h}px;line-height:${h}px;vertical-align:top`;
+    const { easing, duration } = springOf(el, "soft");
+    const make = (css, text) => {
+      const s = document.createElement("span");
+      s.style.cssText = css;
+      return text === undefined ? s : drawText(s, text);
+    };
+    const row = make("display:inline-block;white-space:pre;vertical-align:top");
+    row.setAttribute("data-i-rolling", "");
+    row.setAttribute("aria-hidden", "true");
+    const said = make("position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap");
+    said.textContent = t;
+    const chars = [...t], old = [...was], wheels = [];
+    chars.forEach((c, i) => {
+      const o = old[old.length - chars.length + i];
+      if (!/\d/.test(c) || o === c) return row.append(make(cell, c));
+      const wheel = make(`${cell};overflow:hidden;mask-image:linear-gradient(transparent, #000 20%, #000 80%, transparent)`);
+      const digits = make(`display:block;transform:translateY(${-c * h}px)`);
+      for (let d = 0; d < 10; d++) digits.append(make(`display:block;height:${h}px`, String(d)));
+      wheel.append(digits);
+      row.append(wheel);
+      wheels.push([digits, /\d/.test(o ?? "") ? +o : 0, +c]);
+    });
+    el.textContent = "";
+    el.append(row, said);
+    const runs = wheels.reverse().map(([digits, from, to], k) =>
+      digits.animate([{ transform: `translateY(${-from * h}px)` }, { transform: `translateY(${-to * h}px)` }],
+        { duration: duration * pace, delay: k * 40 * pace, easing, fill: "backwards" }).finished);
+    Promise.all(runs).then(() => {
+      if (el.querySelector(":scope > [data-i-rolling]") === row) el.textContent = t;
+    }, () => {});
+  }
+
+  // Text on an element with `data-i-swap` crossfades when it changes: the old text
+  // fades out over the new as it fades in, and the element's width follows on a spring.
+  // Not on the first drawing, from or to nothing, or for readers who prefer less
+  // motion (or the theme's `motion: none`).
+  function swapText(el, t) {
+    // The old text fades as CSS draws it, so it's never in `textContent`.
+    const was = el.textContent;
+    if (was === t) return;
+    const cs = getComputedStyle(el);
+    const pace = el.isConnected ? motionPace(el) : 0;
+    if (!pace || !was.trim() || !t.trim()) {
+      el.textContent = t;
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const old = range.getBoundingClientRect(), box = el.getBoundingClientRect();
+    el.textContent = "";
+    const now = document.createElement("span");
+    now.textContent = t;
+    const ghost = drawText(document.createElement("span"), was);
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.setAttribute("data-i-ghost", "");
+    el.append(now);
+    // Placed against the element itself while it shows, then the element is as it was.
+    if (cs.position === "static" && !el.style.position) {
+      el.style.position = "relative";
+      el.__placed = true;
+    }
+    // Where the old text was, from the element's padding box, held to the side the text
+    // keeps to (its middle, for centred text) as the element's width changes.
+    const left = old.left - box.left - el.clientLeft, right = box.left + el.clientLeft + el.clientWidth - old.right;
+    const mid = Math.abs(old.left + old.width / 2 - (box.left + box.width / 2)) < 1;
+    Object.assign(ghost.style, {
+      position: "absolute", margin: "0", whiteSpace: "pre", pointerEvents: "none", top: `${old.top - box.top - el.clientTop}px`,
+      ...(mid ? { left: "50%", translate: "-50% 0" } : right < left ? { right: `${right}px` } : { left: `${left}px` }),
+    });
+    el.append(ghost);
+    const ms = 180 * pace;
+    now.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-out" });
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: "ease-out", fill: "forwards" }).finished.then(() => {
+      ghost.remove();
+      if (el.__placed && !el.querySelector(":scope > [data-i-ghost]")) {
+        el.style.removeProperty("position");
+        delete el.__placed;
+      }
+    }, () => {});
+    // An element that takes its text's width moves to the new width, not jumps.
+    const after = el.getBoundingClientRect().width;
+    if (cs.display !== "inline" && Math.abs(after - box.width) > 0.5) {
+      const { easing, duration } = springOf(el, "snappy");
+      el.animate([{ width: `${box.width}px`, boxSizing: "border-box" }, { width: `${after}px`, boxSizing: "border-box" }], { duration: duration * pace, easing });
+    }
+  }
+
   function mount(root) {
     if (root.__irender) return;
     // Timings for the browser's Performance timeline (`Engine::marks`): measures from
@@ -649,7 +786,9 @@
         const v = tv(b.v, scope);
         if (b.k === "text") {
           const t = str(v);
-          if (el.textContent !== t) el.textContent = t;
+          if (el.hasAttribute("data-i-roll")) rollText(el, t);
+          else if (el.hasAttribute("data-i-swap")) swapText(el, t);
+          else if (el.textContent !== t) el.textContent = t;
         } else if (b.k === "attr") {
           // ARIA states are "true" / "false"; other booleans follow HTML boolean attributes.
           const aria = /^aria-/i.test(b.n) && typeof v === "boolean";

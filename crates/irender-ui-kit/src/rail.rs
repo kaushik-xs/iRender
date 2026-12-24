@@ -152,7 +152,7 @@ static LAYOUT: LazyLock<StyleBlock> = LazyLock::new(|| {
             ("overflow", "hidden"),
             ("border-inline-end", "var(--border-width, 1px) solid var(--color-border)"),
             ("background", "var(--color-surface, #fff)"),
-            ("transition", "width .2s ease"),
+            ("transition", concat!("width ", spring!(soft))),
         ]),
     )
     .nest("&[data-closed] [data-rail-panels]", pairs(&[("width", "0"), ("border-inline-end-width", "0")]))

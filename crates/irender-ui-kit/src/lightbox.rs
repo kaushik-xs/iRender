@@ -45,7 +45,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [data-lb-figure][hidden]", pairs(&[("display", "none")]))
         .nest("& [data-lb-figure] > figcaption", pairs(&[("margin-top", gap!(4)), ("color", MUTED), ("font-size", fs!(13))]))
         .nest("& [data-lb-open]", pairs(&[("position", "relative"), ("display", "block"), ("overflow", "hidden"), ("aspect-ratio", "var(--lb-ratio, 1)"), ("border-radius", "var(--radius-md)"), ("background", SUBTLE), ("cursor", "zoom-in")]))
-        .nest("& [data-lb-open] img", pairs(&[("display", "block"), ("width", "100%"), ("height", "100%"), ("object-fit", "cover"), ("transition", "transform .25s")]))
+        .nest("& [data-lb-open] img", pairs(&[("display", "block"), ("width", "100%"), ("height", "100%"), ("object-fit", "cover"), ("transition", concat!("transform ", spring!(soft)))]))
         .nest("& [data-lb-open]:hover img", pairs(&[("transform", "scale(1.03)")]))
         .nest("& [data-lb-open]:focus-visible", forms::focus_ring())
         .nest("& [data-lb-more]", pairs(&[("position", "absolute"), ("inset", "0"), ("display", "grid"), ("place-items", "center"), ("background", "rgb(0 0 0 / 0.55)"), ("color", "#fff"), ("font-size", fs!(20)), ("font-weight", "var(--font-weight-semibold, 600)")]))

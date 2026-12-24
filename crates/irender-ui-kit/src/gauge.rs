@@ -71,7 +71,7 @@ static GAUGE: LazyLock<StyleBlock> = LazyLock::new(|| {
             pairs(&[("stroke", "var(--tone)"), ("stroke-dasharray", "100 200"), ("stroke-dashoffset", &format!("calc((100 - {P}) * 1px)")), ("transition", "stroke-dashoffset .4s, stroke .4s")]),
         )
         // Needle and target point up at rest and turn about the dial's centre.
-        .nest("& [data-needle], & [data-target]", pairs(&[("transform-box", "view-box"), ("transition", "transform .4s")]))
+        .nest("& [data-needle], & [data-target]", pairs(&[("transform-box", "view-box"), ("transition", concat!("transform ", spring!(bounce)))]))
         .nest("&[data-shape=arc] [data-needle]", pairs(&[("transform", &format!("rotate(calc(-120deg + {P} * 2.4deg))"))]))
         .nest("&[data-shape=arc] [data-target]", pairs(&[("transform", &format!("rotate(calc(-120deg + {T} * 2.4deg))"))]))
         .nest("&[data-shape=half] [data-needle]", pairs(&[("transform", &format!("rotate(calc(-90deg + {P} * 1.8deg))"))]))
@@ -386,6 +386,10 @@ impl Component for Gauge {
             }))));
         cx.open(&fig, node)?;
         let mut t = Element::new("span");
+        // A figure that follows state rolls to a new value (the runtime's `data-i-roll`).
+        if cx.is_reactive(&text) {
+            t.attr("data-i-roll", true);
+        }
         t.text(text);
         cx.open(&t, node)?;
         cx.close("span");

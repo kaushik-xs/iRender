@@ -285,7 +285,7 @@ fn indicator() -> StyleBlock {
         ("color", "inherit"),
         ("font-size", fs!(12)),
         ("cursor", "pointer"),
-        ("transition", "transform .15s, color .15s"),
+        ("transition", concat!("transform ", spring!(snappy), ", color .15s")),
     ])
 }
 

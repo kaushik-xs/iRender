@@ -35,7 +35,7 @@
         li.style.transition = "none";
         li.style.transform = `translateY(${dy}px)`;
         void li.offsetHeight;
-        li.style.transition = "transform .18s ease";
+        li.style.transition = "transform var(--motion-duration-bounce) var(--motion-ease-bounce)";
         li.style.transform = "";
         li.addEventListener("transitionend", () => (li.style.transition = ""), { once: true });
       }

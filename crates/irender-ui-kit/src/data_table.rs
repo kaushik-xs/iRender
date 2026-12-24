@@ -472,7 +472,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         )
         .nest("& [data-dt-fold]:hover", pairs(&[("background", "color-mix(in srgb, var(--color-text) 7%, transparent)")]))
         .nest("& [data-dt-fold]:focus-visible", forms::focus_ring())
-        .nest("& [data-dt-fold] [data-dt-chevron]", pairs(&[("transition", "transform .15s"), ("color", MUTED)]))
+        .nest("& [data-dt-fold] [data-dt-chevron]", pairs(&[("transition", concat!("transform ", spring!(snappy))), ("color", MUTED)]))
         .nest("& [data-dt-fold][aria-expanded=true] [data-dt-chevron]", pairs(&[("transform", "rotate(90deg)")]))
         .nest(
             "& [data-dt-group-count]",
@@ -579,7 +579,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
             ]),
         )
         .nest("& [data-dt-expand]:hover", pairs(&[("background", "color-mix(in srgb, var(--color-text) 8%, transparent)")]))
-        .nest("& [data-dt-expand] svg", pairs(&[("transition", "transform .15s")]))
+        .nest("& [data-dt-expand] svg", pairs(&[("transition", concat!("transform ", spring!(snappy)))]))
         .nest("& [data-dt-expand][aria-expanded=true] svg", pairs(&[("transform", "rotate(90deg)")]))
         // Cell shorthands.
         .nest(
@@ -698,7 +698,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         // Rows without children keep the arrow's space, so siblings line up.
         .nest("& [data-dt-twisty][hidden]", pairs(&[("display", "inline-flex"), ("visibility", "hidden")]))
         .nest("& [data-dt-twisty]:hover", pairs(&[("background", "color-mix(in srgb, var(--color-text) 8%, transparent)")]))
-        .nest("& [data-dt-twisty] svg", pairs(&[("transition", "transform .15s")]))
+        .nest("& [data-dt-twisty] svg", pairs(&[("transition", concat!("transform ", spring!(snappy)))]))
         .nest("& [aria-expanded=true] > [data-dt-tree] [data-dt-twisty] svg", pairs(&[("transform", "rotate(90deg)")]))
         .nest("& [data-dt-twisty][data-loading] svg", pairs(&[("opacity", "0.4")]))
         .nest(

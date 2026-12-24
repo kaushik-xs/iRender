@@ -64,7 +64,7 @@ static ROOT: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& tfoot :is(th, td)", pairs(&[("position", "sticky"), ("bottom", "0"), ("border-bottom", "0"), ("border-top", "var(--border-width, 1px) solid var(--color-border)")]))
         .nest("& tfoot th", pairs(&[("z-index", "2")]))
         .nest("& [data-pv-fold], & [data-pv-sort]", pairs(&[("display", "inline-flex"), ("align-items", "center"), ("gap", gap!(4)), ("padding", "0"), ("border", "0"), ("background", "none"), ("color", "inherit"), ("font", "inherit"), ("cursor", "pointer")]))
-        .nest("& [data-pv-fold] svg", pairs(&[("color", MUTED), ("transition", "transform .15s")]))
+        .nest("& [data-pv-fold] svg", pairs(&[("color", MUTED), ("transition", concat!("transform ", spring!(snappy)))]))
         .nest("& [data-pv-fold][aria-expanded=true] svg", pairs(&[("transform", "rotate(90deg)")]))
         .nest("& [data-pv-sort] svg", pairs(&[("color", MUTED)]))
         .nest("& td[data-cell]", pairs(&[("background", "color-mix(in srgb, var(--color-primary) calc(var(--h, 0) * 45%), transparent)")]))

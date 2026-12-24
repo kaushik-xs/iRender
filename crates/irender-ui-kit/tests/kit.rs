@@ -210,6 +210,19 @@ fn every_component_is_prefixed_documented_and_renders() {
         let page = render_with(root.clone(), json!({ "k": null }), json!({}))
             .unwrap_or_else(|e| panic!("{}: {e}", c.name()));
         assert!(!page.body.is_empty(), "{}", c.name());
+        // Keyframes nested in a style block come out with the class glued to each step
+        // (`.i-…to { … }`), so the animation runs with no frames: they go in global CSS.
+        for kf in page.css.split("@keyframes ").skip(1) {
+            let mut depth = 0;
+            let end = kf.char_indices().find_map(|(i, ch)| {
+                depth += match ch { '{' => 1, '}' => -1, _ => 0 };
+                (ch == '}' && depth == 0).then_some(i)
+            });
+            let rule = &kf[..end.unwrap_or(kf.len())];
+            if rule.contains(".i-") {
+                broken.push(format!("{}: @keyframes {} has its steps scoped to a class", c.name(), &rule[..rule.find(' ').unwrap_or(0)]));
+            }
+        }
         // With `attrs: { id }` on the component, that's its id: on one element, and what
         // its buttons and labels point at.
         fn tag(v: &mut Json, name: &str) -> bool {

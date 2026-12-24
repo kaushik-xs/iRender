@@ -2036,6 +2036,241 @@ fn card_style_tints_text_on_backgrounds_and_motion_in_chrome() {
     );
 }
 
+/// Springs: a switch's thumb lands on the bounce spring (a `linear()` curve sampled from
+/// it, over its settle time), a pressed button gives a little, and `motion: none` still
+/// finishes a spring at once.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn springs_move_the_kit_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "on": false },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-switch", "props": { "bind": "on", "label": "Wi-Fi" }, "attrs": { "id": "sw" } },
+            { "type": "ui-button", "props": { "label": "Save" }, "attrs": { "id": "save" } } ] } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    irender_ui_kit::apply_theme(&mut doc);
+    let ir = engine.resolve(&doc).unwrap();
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      // Waits for a condition without letting time run (a message channel, not a timer),
+      // then holds every animation where it is, so a slow runner can't finish them first.
+      const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+      const until = async (f) => { for (let i = 0; i < 2e5 && !f(); i++) await tick(); };
+      const hold = () => document.getAnimations().forEach((a) => a.pause());
+      const theme = window.__irenderTheme;
+      const sw = document.querySelector("#sw input") || document.getElementById("sw");
+      const thumb = getComputedStyle(sw, "::before");
+      out.push(`thumb ${thumb.transitionProperty} ${thumb.transitionDuration} ${thumb.transitionTimingFunction.startsWith("linear(0")}`);
+      const save = getComputedStyle(document.getElementById("save"));
+      out.push(`button ${save.transitionProperty.split(", ").pop()} ${save.transitionDuration.split(", ").pop()} ${save.transitionTimingFunction.includes("linear(0")}`);
+      // Toggled, the thumb's move is a transition on that curve; `motion: none` ends it.
+      const flip = async () => {
+        sw.click(); getComputedStyle(sw, "::before").transform;
+        sw.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "transform", pseudoElement: "::before", bubbles: true }));
+        const find = () => sw.getAnimations({ subtree: true }).find((a) => a.transitionProperty === "transform" && a.playState !== "finished");
+        await until(() => find() || sw.getAnimations({ subtree: true }).length === 0);
+        hold();
+        // Held while it ran: paused now.
+        const a = find(), said = a ? `${a.effect.getComputedTiming().easing.startsWith("linear(0")} ${a.playState}` : "done";
+        sw.getAnimations({ subtree: true }).forEach((a) => a.finish());
+        return said;
+      };
+      out.push(`toggled ${await flip()}`);
+      theme.setOption("motion", "none"); out.push(`none ${await flip()}`);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"##;
+    let html = engine.render(&ir, &serde_json::json!({ "on": false })).unwrap().document("test")
+        .replace("<head>", r#"<head><script>localStorage.clear()</script>"#)
+        .replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("springs", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        ["thumb transform 0.5s true", "button scale 0.3s true", "toggled true paused", "none done"],
+        "\n{result}"
+    );
+}
+
+/// A button label and a badge that follow state crossfade: the old text stays a moment,
+/// hidden from screen readers, over the new; then the element is as it was. With
+/// `motion: none` the text swaps at once.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn bound_text_crossfades_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "plan": "Monthly" },
+        "root": { "type": "stack", "props": { "direction": "row", "align": "center" }, "children": [
+            { "type": "ui-button", "props": { "label": "{{ plan }}" }, "attrs": { "id": "btn" },
+              "on": { "click": { "action": "set_state", "key": "plan", "value": "{{ plan == 'Monthly' ? 'Lifetime access' : 'Monthly' }}" } } },
+            { "type": "ui-badge", "props": { "text": "{{ plan }}" }, "attrs": { "id": "badge" } },
+            { "type": "ui-button", "props": { "label": "Still" }, "attrs": { "id": "still" } } ] } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    irender_ui_kit::apply_theme(&mut doc);
+    let ir = engine.resolve(&doc).unwrap();
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      // Waits for a condition without letting time run (a message channel, not a timer),
+      // then holds every animation where it is, so a slow runner can't finish them first.
+      const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+      const until = async (f) => { for (let i = 0; i < 2e5 && !f(); i++) await tick(); };
+      const hold = () => document.getAnimations().forEach((a) => a.pause());
+      const theme = window.__irenderTheme;
+      const btn = document.getElementById("btn"), badge = document.querySelector("#badge [data-i-swap]");
+      const look = (el) => {
+        const g = el.querySelector("[data-i-ghost]");
+        // The old text is drawn by CSS, so `textContent` has only the new.
+        return `${el.textContent} ghost=${g ? `${g.getAttribute("data-i-ch")}/${g.getAttribute("aria-hidden")}` : "-"} pos=${el.style.position || "-"}`;
+      };
+      out.push(`marked ${btn.hasAttribute("data-i-swap")} ${!!badge} ${document.getElementById("still").hasAttribute("data-i-swap")}`);
+      btn.click();
+      await until(() => btn.querySelector("[data-i-ghost]") && badge.querySelector("[data-i-ghost]"));
+      hold();
+      out.push(`btn ${look(btn)}`);
+      out.push(`badge ${look(badge)}`);
+      out.push(`width ${btn.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.width))}`);
+      // Ended as time would end them (headless Chrome's virtual clock barely moves them).
+      for (const a of document.getAnimations()) a.finish();
+      await until(() => !btn.querySelector("[data-i-ghost]") && !btn.style.position);
+      out.push(`settled ${look(btn)}`);
+      theme.setOption("motion", "none");
+      btn.click();
+      await until(() => btn.textContent === "Monthly");
+      out.push(`none ${look(btn)}`);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"##;
+    let html = engine.render(&ir, &serde_json::json!({ "plan": "Monthly" })).unwrap().document("test")
+        .replace("<head>", r#"<head><script>localStorage.clear()</script>"#)
+        .replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("crossfade", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "marked true true false",
+            "btn Lifetime access ghost=Monthly/true pos=relative",
+            "badge Lifetime access ghost=Monthly/true pos=relative",
+            "width true",
+            "settled Lifetime access ghost=- pos=-",
+            "none Monthly ghost=- pos=-",
+        ],
+        "\n{result}"
+    );
+}
+
+/// A stat's figure and a gauge's that follow state roll to a new value: a wheel for each
+/// digit that changes, the text itself only the new value; then plain text again. Not
+/// on the first drawing, nor with `motion: none`.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn figures_roll_like_an_odometer_in_chrome() {
+    let doc = serde_json::json!({ "version": 1, "state": { "n": 1280 },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-stat", "props": { "label": "Steps", "value": "{{ n }}" }, "attrs": { "id": "stat" } },
+            { "type": "ui-gauge", "props": { "value": "{{ n }}", "max": 2000 }, "attrs": { "id": "gauge" } },
+            { "type": "ui-button", "props": { "label": "Walk" }, "attrs": { "id": "go" },
+              "on": { "click": { "action": "set_state", "key": "n", "value": "{{ n + 15 }}" } } } ] } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    irender_ui_kit::apply_theme(&mut doc);
+    let ir = engine.resolve(&doc).unwrap();
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      // Waits for a condition without letting time run (a message channel, not a timer),
+      // then holds every animation where it is, so a slow runner can't finish them first.
+      const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+      const until = async (f) => { for (let i = 0; i < 2e5 && !f(); i++) await tick(); };
+      const hold = () => document.getAnimations().forEach((a) => a.pause());
+      const theme = window.__irenderTheme;
+      const fig = document.querySelector("#stat [data-stat-figure]"), dial = document.querySelector("#gauge [data-i-roll]");
+      const look = (el) => {
+        const row = el.querySelector("[data-i-rolling]");
+        return `${el.textContent} ${row ? `wheels=${row.querySelectorAll(":scope > span:has(> span)").length} hidden=${row.getAttribute("aria-hidden")}` : "plain"}`;
+      };
+      out.push(`start ${look(fig)} | ${dial ? look(dial) : "no gauge roll"}`);
+      document.getElementById("go").click();
+      await until(() => fig.querySelector("[data-i-rolling]") && dial.querySelector("[data-i-rolling]"));
+      hold();
+      out.push(`rolling ${look(fig)} | ${look(dial)}`);
+      // Ended as time would end them (headless Chrome's virtual clock barely moves them).
+      for (const a of document.getAnimations()) a.finish();
+      await until(() => !fig.querySelector("[data-i-rolling]") && !dial.querySelector("[data-i-rolling]"));
+      out.push(`settled ${look(fig)} | ${look(dial)}`);
+      theme.setOption("motion", "none");
+      document.getElementById("go").click();
+      await until(() => fig.textContent === "1,310");
+      out.push(`none ${look(fig)}`);
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"##;
+    let html = engine.render(&ir, &serde_json::json!({ "n": 1280 })).unwrap().document("test")
+        .replace("<head>", r#"<head><script>localStorage.clear()</script>"#)
+        .replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("odometer", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "start 1,280 plain | 1280 plain",
+            // 1,280 → 1,295: the tens and the units turn.
+            "rolling 1,295 wheels=2 hidden=true | 1295 wheels=2 hidden=true",
+            "settled 1,295 plain | 1295 plain",
+            "none 1,310 plain",
+        ],
+        "\n{result}"
+    );
+}
+
+/// Concentric corners: a card in a card takes the outer radius less the padding, at
+/// least `radius.sm` (unless the outer card is sharper), and `$radius.nested` gives the
+/// same to anything else inside.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn nested_cards_have_concentric_corners_in_chrome() {
+    let doc = serde_json::json!({ "version": 1,
+        "root": { "type": "ui-card", "attrs": { "id": "outer" }, "props": { "title": "Outer" }, "children": [
+            { "type": "ui-card", "attrs": { "id": "inner" }, "props": { "title": "Inner" } },
+            { "type": "element", "attrs": { "id": "tile" }, "style": { "border-radius": "$radius.nested" } } ] } });
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let mut doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    irender_ui_kit::apply_theme(&mut doc);
+    let ir = engine.resolve(&doc).unwrap();
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = [];
+      const tick = () => new Promise((r) => setTimeout(r, 50));
+      const theme = window.__irenderTheme;
+      const r = (id) => getComputedStyle(document.getElementById(id)).borderTopLeftRadius;
+      const row = (name) => out.push(`${name} outer=${r("outer")} inner=${r("inner")} tile=${r("tile")}`);
+      row("default");
+      // 40px corners: 40 less the 24px padding.
+      theme.setOption("card-radius", "x-large"); document.getElementById("outer").style.setProperty("--radius-card", "40px"); await tick();
+      row("round");
+      theme.setOption("card-radius", "square"); document.getElementById("outer").style.removeProperty("--radius-card"); await tick();
+      row("square");
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n");
+      document.body.append(pre);
+    });
+    </script>"##;
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test")
+        .replace("<head>", r#"<head><script>localStorage.clear()</script>"#)
+        .replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("concentric", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        ["default outer=10px inner=6px tile=6px", "round outer=40px inner=16px tile=16px", "square outer=0px inner=0px tile=0px"],
+        "\n{result}"
+    );
+}
+
 /// Custom colours: a hex typed or picked picks the palette's `custom` choice, with
 /// readable text on it; an incomplete one is flagged and ignored; the chart scheme
 /// follows them; another palette drops them, and Reset clears them.

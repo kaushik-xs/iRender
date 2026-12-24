@@ -34,6 +34,9 @@ fn pairs(p: &[(&str, &str)]) -> StyleBlock {
     StyleBlock::from_pairs(p)
 }
 
+// In the page's global CSS: a style block would scope the keyframe steps to the class.
+pub(crate) const PULSE: &str = "@keyframes ui-cd-pulse {\n  50% { opacity: 0.35; }\n}";
+
 static COUNTDOWN: LazyLock<StyleBlock> = LazyLock::new(|| {
     status::tone_rules(
         pairs(&[("--tone", MUTED), ("display", "inline-flex"), ("flex-direction", "column"), ("gap", gap!(6)), ("color", TEXT), ("font-variant-numeric", "tabular-nums")])
@@ -76,7 +79,6 @@ static COUNTDOWN: LazyLock<StyleBlock> = LazyLock::new(|| {
                 "& [data-cd-live]",
                 pairs(&[("position", "absolute"), ("width", "1px"), ("height", "1px"), ("overflow", "hidden"), ("clip-path", "inset(50%)"), ("white-space", "nowrap")]),
             )
-            .nest("@keyframes ui-cd-pulse", pairs(&[]).nest("50%", pairs(&[("opacity", "0.35")])))
             .nest("@media (prefers-reduced-motion: reduce)", pairs(&[]).nest("& [data-cd-dot]", pairs(&[("animation", "none")])).nest("& [data-cd-bar] > span", pairs(&[("transition", "none")]))),
         "&",
     )
@@ -177,6 +179,7 @@ impl Component for Countdown {
         let tiles = cx.prop_string(node, "variant").as_deref() == Some("tiles");
         widget::kit(cx);
         cx.global_js("ui-countdown", SCRIPT);
+        cx.global_css("ui-cd-pulse", PULSE);
 
         let mut el = cx.element("div", node);
         el.base_style_ref(&COUNTDOWN).behavior("ui-countdown", Json::Object(config)).attr("data-status", "ok").attr("role", "timer");

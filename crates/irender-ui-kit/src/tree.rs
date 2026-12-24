@@ -102,7 +102,7 @@ static TREE: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("& [role=treeitem]:focus-visible > [data-tree-row]", forms::focus_ring().set("outline-offset", "-2px"))
         .nest(
             "& [data-tree-twisty]",
-            pairs(&[("display", "inline-flex"), ("flex", "none"), ("width", "calc(16px * var(--size-icon, 1))"), ("justify-content", "center"), ("color", MUTED), ("transition", "transform .15s")]),
+            pairs(&[("display", "inline-flex"), ("flex", "none"), ("width", "calc(16px * var(--size-icon, 1))"), ("justify-content", "center"), ("color", MUTED), ("transition", concat!("transform ", spring!(snappy)))]),
         )
         .nest("& [aria-expanded=true] > [data-tree-row] [data-tree-twisty]", pairs(&[("transform", "rotate(90deg)")]))
         // Its icon is mirrored right to left (pointing left): it turns the other way to point down.

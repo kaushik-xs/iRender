@@ -1,0 +1,67 @@
+# Block: a daily streak with physical motion. Claiming today's reward crossfades the
+# button ("Claim" → "Claimed") and the streak badge while the button springs to its new
+# width; logging a walk rolls the step count and the goal gauge digit by digit and
+# swings the needle on a spring; the week's tiles and the reminder switch land with one
+# small overshoot. Inner tiles have concentric corners (`$radius.nested`). All of it is
+# the kit's own motion, with no script here. For readers who prefer less motion nothing
+# overshoots and the text and figures change at once; the theme's Motion: None stops it all.
+#
+#   cargo run -p irender-cli -- render examples/blocks/streak-01.yaml --ui-kit --icon-kit -o streak-01.html
+version: 1
+state:
+  streak: 3
+  claimed: false
+  steps: 6420
+  goal: 10000
+  remind: true
+  days: [M, T, W, T, F, S, S]
+root:
+  type: element
+  props: { tag: main }
+  style: { min-height: 100svh, box-sizing: border-box, display: grid, place-items: center, padding: 32px 16px, font-family: $font.body, color: $color.text, background: $color.subtle }
+  children:
+    - type: ui-card
+      props: { title: Daily streak, description: Walk every day to keep it going. }
+      style: { box-sizing: border-box, width: 100%, max-width: 420, --radius-card: 24px }
+      children:
+        - type: stack
+          props: { direction: row, gap: 8, align: center, justify: space-between }
+          children:
+            - { type: ui-badge, props: { text: "{{ streak }}-day streak", variant: secondary, icon: lightning-bolt } }
+            - type: ui-button
+              props: { label: "{{ claimed ? 'Claimed' : 'Claim today' }}", variant: "{{ claimed ? 'secondary' : 'default' }}", size: sm }
+              on:
+                click:
+                  - { action: set_state, key: streak, value: "{{ streak + 1 }}", when: "{{ !claimed }}" }
+                  - { action: set_state, key: claimed, value: true }
+        # The week: a tile per day, filled up to the streak. Corners follow the card's.
+        - type: list
+          props: { items: "{{ days }}", as: d, index: i }
+          style: { display: grid, grid-template-columns: "repeat(7, 1fr)", gap: 6 }
+          children:
+            - type: element
+              attrs: { aria-label: "{{ d }}: {{ i < streak ? 'walked' : 'not yet' }}" }
+              style:
+                display: grid
+                place-items: center
+                aspect-ratio: "1"
+                border-radius: $radius.nested
+                font-size: 13px
+                font-weight: 600
+                background: "{{ i < streak ? 'var(--color-primary)' : 'var(--color-secondary)' }}"
+                color: "{{ i < streak ? 'var(--color-on-primary)' : 'var(--color-muted)' }}"
+                scale: "{{ i < streak ? '1' : '0.9' }}"
+                transition: "scale $motion.duration.bounce $motion.ease.bounce, background-color .2s, color .2s"
+              children: [ { type: text, props: { value: "{{ d }}" } } ]
+        - type: element
+          style: { display: grid, grid-template-columns: 1fr auto, gap: 12, align-items: center }
+          children:
+            - { type: ui-stat, props: { label: Steps today, value: "{{ steps }}", target: "{{ goal }}" } }
+            - { type: ui-gauge, props: { value: "{{ steps / goal * 100 }}", decimals: 0, unit: "%", size: 112, needle: true, caption: Of the goal } }
+        - type: stack
+          props: { direction: row, gap: 8, align: center, justify: space-between }
+          children:
+            - type: ui-button
+              props: { label: Log a walk, variant: outline, icon: add }
+              on: { click: { action: set_state, key: steps, value: "{{ steps + 1250 }}" } }
+            - { type: ui-switch, props: { bind: remind, label: Remind me at 6 pm } }

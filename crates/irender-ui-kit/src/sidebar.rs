@@ -197,7 +197,7 @@ static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("background", SIDEBAR_BG),
         ("color", TEXT),
         ("font-size", fs!(14)),
-        ("transition", "width .2s ease-out"),
+        ("transition", concat!("width ", spring!(soft))),
     ]), "sidebar")
     .nest("[data-side=left]:not([data-variant=inset]):not([data-variant=floating]) > &", pairs(&[("border-inline-end", "var(--border-width, 1px) solid var(--color-border)")]))
     .nest("[data-side=right]:not([data-variant=inset]):not([data-variant=floating]) > &", pairs(&[("border-inline-start", "var(--border-width, 1px) solid var(--color-border)")]))
@@ -226,7 +226,7 @@ static PANEL: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("box-shadow", "var(--elevation-dialog, 0 10px 30px rgb(0 0 0 / 0.2))"),
                 ("transform", "translateX(calc(-100% * var(--ui-dir, 1)))"),
                 ("visibility", "hidden"),
-                ("transition", "transform .2s ease-out, visibility .2s"),
+                ("transition", concat!("transform ", spring!(soft), ", visibility var(--motion-duration-soft)")),
             ]),
         )
         .nest(format!("[data-side=right]{CLOSES} > &"), pairs(&[("inset-inline-start", "auto"), ("inset-inline-end", "0"), ("border-inline-end", "0"), ("border-inline-start", "var(--border-width, 1px) solid var(--color-border)"), ("transform", "translateX(calc(100% * var(--ui-dir, 1)))")]))
@@ -450,7 +450,7 @@ static ITEM: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("position", "relative"),
         ("cursor", "pointer"),
         ("list-style", "none"),
-        ("transition", "width .2s, padding .2s"),
+        ("transition", concat!("width ", spring!(soft), ", padding ", spring!(soft))),
     ])
     .nest("&::-webkit-details-marker", pairs(&[("display", "none")]))
     .nest(":hover", pairs(&[("background", ACCENT)]))
@@ -504,7 +504,7 @@ static BADGE: LazyLock<StyleBlock> = LazyLock::new(|| {
     ])
 });
 static CHEVRON: LazyLock<StyleBlock> = LazyLock::new(|| {
-    pairs(&[("display", "inline-flex"), ("margin-inline-start", "auto"), ("color", MUTED), ("transition", "transform .2s")])
+    pairs(&[("display", "inline-flex"), ("margin-inline-start", "auto"), ("color", MUTED), ("transition", concat!("transform ", spring!(snappy)))])
         .nest("details[open] > summary > &", pairs(&[("transform", "rotate(90deg)")]))
         // Its icon is mirrored right to left (pointing left): it turns the other way to point down.
         .nest("details[open] > summary > &:dir(rtl)", pairs(&[("transform", "rotate(-90deg)")]))

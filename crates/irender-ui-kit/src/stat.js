@@ -34,6 +34,7 @@ window.__irenderBehaviors["ui-stat"] = (el, api) => {
     }, { rootMargin: "0px 0px -10% 0px" });
     io.observe(el);
   }
+  let drawn = false;
   function draw() {
     const value = K.value(api, cfg.value), previous = num(K.value(api, cfg.previous)), n = num(value);
     const figure = $("[data-stat-figure]"), text = K.blank(value) ? "—" : write(value);
@@ -43,7 +44,12 @@ window.__irenderBehaviors["ui-stat"] = (el, api) => {
       count.n = n;
       figure.textContent = write(0);
     } else if (count && n !== count.n) count = null;
-    if (!count && figure.textContent !== text) figure.textContent = text;
+    // A figure that changes later rolls to the new one, digit by digit.
+    if (!count) {
+      if (drawn && window.__irender?.roll) window.__irender.roll(figure, text);
+      else if (figure.textContent !== text) figure.textContent = text;
+    }
+    drawn = true;
     // The change: given, or from the figure before.
     let change = num(K.value(api, cfg.change)), by = change;
     const own = cfg.changeAs === "value";

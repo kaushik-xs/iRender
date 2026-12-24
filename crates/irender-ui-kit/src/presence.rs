@@ -84,7 +84,7 @@ static PRESENCE: LazyLock<StyleBlock> = LazyLock::new(|| {
                 ("font-size", "calc(var(--pr-size) * 0.38)"),
                 ("font-weight", "var(--font-weight-semibold, 600)"),
                 ("line-height", "1"),
-                ("transition", "margin .15s"),
+                ("transition", concat!("margin ", spring!(snappy))),
             ]),
         )
         .nest("& [data-pr-av] img", pairs(&[("width", "100%"), ("height", "100%"), ("border-radius", "50%"), ("object-fit", "cover")]))

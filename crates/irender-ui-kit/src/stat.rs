@@ -49,7 +49,7 @@ static STAT: LazyLock<StyleBlock> = LazyLock::new(|| {
     pairs(&[("position", "relative"), ("display", "flex"), ("flex-direction", "column"), ("gap", gap!(6)), ("min-width", "0"), ("color", TEXT), ("font-size", fs!(14)), ("text-decoration", "none")])
         .nest(
             "&[data-variant=card]",
-            pairs(&[("padding", pad!(16, 20)), ("border", "var(--border-width, 1px) solid"), ("border-color", BORDER), ("border-radius", "var(--radius-card, var(--radius-lg))"), ("--ui-bg", BG_CARD), ("background", BG_CARD), ("box-shadow", "var(--elevation-card, 0 1px 2px rgb(0 0 0 / 0.04))")]),
+            pairs(&[("padding", pad!(16, 20)), ("border", "var(--border-width, 1px) solid"), ("border-color", BORDER), ("border-radius", "var(--ui-in-card, var(--radius-card, var(--radius-lg)))"), ("--ui-bg", BG_CARD), ("background", BG_CARD), ("box-shadow", "var(--elevation-card, 0 1px 2px rgb(0 0 0 / 0.04))")]),
         )
         .nest("&[href]:hover", pairs(&[("border-color", "color-mix(in srgb, var(--color-text) 30%, var(--color-border))")]))
         .nest("&[href]:focus-visible", forms::focus_ring())

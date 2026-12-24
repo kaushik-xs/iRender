@@ -466,7 +466,7 @@ static NAV: LazyLock<StyleBlock> = LazyLock::new(|| {
             "& > ul > li > *:focus-visible",
             pairs(&[("outline", "2px solid var(--color-ring, var(--color-muted))"), ("outline-offset", "1px")]),
         )
-        .nest("& [data-ui-chevron]", pairs(&[("transition", "transform .2s"), ("color", MUTED)]))
+        .nest("& [data-ui-chevron]", pairs(&[("transition", concat!("transform ", spring!(snappy))), ("color", MUTED)]))
         .nest("& [aria-expanded=true] [data-ui-chevron]", pairs(&[("transform", "rotate(180deg)")]))
         .nest(
             "& [data-ui-nav-panel] [data-ui-nav-link]",

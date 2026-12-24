@@ -128,7 +128,9 @@ impl Component for Badge {
         let style = &BADGE[choice(cx, node, "variant", BADGE_VARIANTS)];
         let dot = cx.prop(node, "dot").and_then(|v| v.as_bool()).unwrap_or(false);
         let icon = node.prop("icon");
-        if !dot && icon.is_none() {
+        // Text that follows state crossfades when it changes (the runtime's `data-i-swap`).
+        let swaps = node.prop("text").is_some_and(|t| cx.is_reactive(t));
+        if !dot && icon.is_none() && !swaps {
             return leaf(cx, node, "span", style, node.prop("text"));
         }
         let mut el = cx.element("span", node);
@@ -141,7 +143,12 @@ impl Component for Badge {
             crate::icon(cx, node, i, 12)?;
         }
         if let Some(t) = node.prop("text") {
-            cx.open(Element::new("span").text(t), node)?;
+            let mut text = Element::new("span");
+            text.text(t);
+            if swaps {
+                text.attr("data-i-swap", true);
+            }
+            cx.open(&text, node)?;
             cx.close("span");
         }
         cx.close("span");
@@ -178,18 +185,25 @@ static CARD: LazyLock<Vec<StyleBlock>> = LazyLock::new(|| {
             ("gap", gap!(16)),
             ("padding", pad!(24)),
             ("border", border),
-            ("border-radius", "var(--radius-card, var(--radius-lg))"),
+            // Concentric corners: what's inside a card has the radius that follows the
+            // card's curve at the padding's distance (the card's less its padding), but
+            // never sharper than `radius.sm` unless the card is: `--radius-nested` (the
+            // `radius.nested` token). A card inside a card takes it (`--ui-in-card`,
+            // set on a card's children). Cards three deep keep the second's.
+            ("--radius-nested", concat!("max(min(var(--radius-sm, 6px), var(--radius-card, var(--radius-lg))), calc(var(--radius-card, var(--radius-lg)) - ", pad!(24), "))")),
+            ("border-radius", "var(--ui-in-card, var(--radius-card, var(--radius-lg)))"),
             ("--ui-bg", bg),
             ("background", bg),
             ("color", TEXT),
             ("box-shadow", shadow),
         ])
+        .nest("& > *", StyleBlock::from_pairs(&[("--ui-in-card", "var(--radius-nested)")]))
         // A card that is a link: no underline, and it lifts towards the pointer.
         .nest(
             "&[href]",
             StyleBlock::from_pairs(&[
                 ("text-decoration", "none"),
-                ("transition", "box-shadow 150ms ease, border-color 150ms ease, translate 150ms ease"),
+                ("transition", concat!("box-shadow 150ms ease, border-color 150ms ease, translate ", spring!(snappy))),
             ]),
         )
         .nest(

@@ -54,8 +54,10 @@ static BUTTON: LazyLock<StyleBlock> = LazyLock::new(|| {
         ("line-height", "1"),
         ("text-decoration", "none"),
         ("cursor", "pointer"),
-        ("transition", "background-color .15s, color .15s, box-shadow .15s"),
+        ("transition", concat!("background-color .15s, color .15s, box-shadow .15s, scale ", spring!(snappy))),
     ])
+    // Pressed, it gives a little, and springs back when let go.
+    .nest("@media (prefers-reduced-motion: no-preference)", StyleBlock::new().nest("&:active", StyleBlock::from_pairs(&[("scale", "0.97")])))
     .nest(":focus-visible", focus_ring())
     .nest(":disabled", StyleBlock::from_pairs(&[("opacity", "0.5"), ("pointer-events", "none")]))
     .nest("&[aria-disabled=true]", StyleBlock::from_pairs(&[("opacity", "0.5"), ("pointer-events", "none")]))
@@ -169,10 +171,15 @@ impl Component for Button {
             }
         }
         let icon = node.prop("icon");
+        // A label that follows state crossfades when it changes (the runtime's `data-i-swap`).
+        let swaps = node.prop("label").is_some_and(|l| cx.is_reactive(l));
         if icon.is_none()
             && let Some(label) = node.prop("label")
         {
             el.text(label);
+            if swaps {
+                el.attr("data-i-swap", true);
+            }
         }
         cx.open(&el, node)?;
         if let Some(i) = icon {
@@ -180,6 +187,9 @@ impl Component for Button {
             if let Some(label) = node.prop("label") {
                 let mut text = irender_html::Element::new("span");
                 text.text(label);
+                if swaps {
+                    text.attr("data-i-swap", true);
+                }
                 cx.open(&text, node)?;
                 cx.close("span");
             }
@@ -425,7 +435,7 @@ static SWITCH: LazyLock<StyleBlock> = LazyLock::new(|| {
             ("border-radius", "999px"),
             ("background", SURFACE),
             ("box-shadow", "0 1px 2px rgb(0 0 0 / 0.2)"),
-            ("transition", "transform .15s"),
+            ("transition", concat!("transform ", spring!(bounce))),
         ]),
     )
     .nest(":checked", StyleBlock::from_pairs(&[("background", PRIMARY)]))

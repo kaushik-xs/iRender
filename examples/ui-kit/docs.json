@@ -1,117 +1,8 @@
 {
  "new": {
-  "ui-form": "2026-11-22",
-  "ui-error-summary": "2026-11-22",
-  "ui-save-bar": "2026-11-22",
-  "ui-stepper": "2026-11-22",
-  "ui-step": "2026-11-22",
-  "ui-repeater": "2026-11-22",
-  "ui-import": "2026-11-22",
-  "ui-tags-input": "2026-11-22",
-  "ui-masked-input": "2026-11-22",
-  "ui-phone-input": "2026-11-22",
-  "ui-time-picker": "2026-11-22",
-  "ui-mention-input": "2026-11-22",
-  "ui-tree-select": "2026-11-22",
-  "ui-transfer-list": "2026-11-22",
-  "ui-query-builder": "2026-11-22",
-  "ui-signature": "2026-11-22",
-  "ui-image-cropper": "2026-11-22",
   "ui-qr-code": "2026-11-22",
-  "ui-barcode": "2026-11-22",
-  "ui-code-scanner": "2026-11-22",
-  "ui-stat": "2026-11-22",
-  "ui-description-list": "2026-11-22",
-  "ui-description-item": "2026-11-22",
-  "ui-item-group": "2026-11-22",
-  "ui-item": "2026-11-22",
-  "ui-comments": "2026-11-22",
-  "ui-lightbox": "2026-11-22",
-  "ui-pivot": "2026-11-22",
-  "ui-scheduler": "2026-11-22",
-  "ui-plan": "2026-11-22",
-  "ui-pdf": "2026-11-22",
-  "ui-diff": "2026-11-22",
-  "ui-log": "2026-11-22",
-  "ui-code-editor": "2026-11-22",
-  "ui-banner": "2026-11-22",
-  "ui-tour": "2026-11-22",
-  "ui-session-timeout": "2026-11-22",
-  "ui-attachment": "2026-11-22",
-  "ui-sources": "2026-11-22",
-  "ui-tool-call": "2026-11-22",
-  "ui-trace": "2026-11-22",
-  "ui-questionnaire": "2026-11-22",
-  "ui-install-prompt": "2026-11-22",
-  "ui-update-prompt": "2026-11-22",
-  "ui-offline-indicator": "2026-11-22",
-  "ui-offline-queue": "2026-11-22",
-  "ui-local-store": "2026-11-22",
-  "ui-app-shell": "2026-11-22",
-  "ui-app-screen": "2026-11-22",
-  "ui-app-actions": "2026-11-22",
-  "ui-camera": "2026-11-22",
-  "ui-photo-annotate": "2026-11-22",
-  "ui-permission-manager": "2026-11-22",
-  "ui-location": "2026-11-22",
-  "ui-geo-checkin": "2026-11-22",
-  "ui-route-tracker": "2026-11-22",
-  "ui-compass": "2026-11-22",
-  "ui-level": "2026-11-22",
-  "ui-push-opt-in": "2026-11-22",
-  "ui-app-badge": "2026-11-22",
-  "ui-share": "2026-11-22",
-  "ui-share-target": "2026-11-22",
-  "ui-contact-picker": "2026-11-22",
-  "ui-passkey": "2026-11-22",
-  "ui-app-lock": "2026-11-22",
-  "ui-audio-recorder": "2026-11-22",
-  "ui-video-recorder": "2026-11-22",
-  "ui-screen-capture": "2026-11-22",
-  "ui-voice-input": "2026-11-22",
-  "ui-read-aloud": "2026-11-22",
-  "ui-document-scanner": "2026-11-22",
-  "ui-swipe-actions": "2026-11-22",
-  "ui-wake-lock": "2026-11-22",
-  "ui-field-map": "2026-11-22",
-  "ui-nfc": "2026-11-22",
-  "ui-bluetooth": "2026-11-22",
-  "ui-serial": "2026-11-22",
-  "ui-usb": "2026-11-22",
-  "ui-file-handler": "2026-11-22",
-  "ui-form-section": "2026-11-23",
-  "ui-color-picker": "2026-11-23",
-  "ui-gauge": "2026-11-23",
-  "ui-sortable-list": "2026-11-23",
-  "ui-form-builder": "2026-11-23",
-  "ui-countdown": "2026-11-23",
-  "ui-compare-slider": "2026-11-23",
-  "ui-presence": "2026-11-23",
-  "ui-virtual-list": "2026-11-23",
-  "ui-file-browser": "2026-11-23",
-  "ui-approval": "2026-11-23",
-  "ui-whiteboard": "2026-11-23",
-  "ui-mindmap": "2026-11-24",
-  "ui-iframe": "2026-11-25",
-  "ui-data-source": "2026-11-27",
-  "ui-data-query": "2026-11-27",
-  "ui-data-conflicts": "2026-11-27",
-  "ui-stream": "2026-12-11",
-  "ui-reveal": "2026-12-12",
-  "ui-parallax": "2026-12-12",
-  "ui-tilt": "2026-12-12",
-  "ui-marquee": "2026-12-12",
-  "ui-pattern": "2026-12-12",
-  "ui-image": "2026-12-12",
-  "ui-hero": "2026-12-12",
-  "ui-feature-grid": "2026-12-12",
-  "ui-feature": "2026-12-12",
-  "ui-bento": "2026-12-12",
-  "ui-bento-item": "2026-12-12",
-  "ui-testimonial": "2026-12-12",
-  "ui-logo-cloud": "2026-12-12",
-  "ui-site-header": "2026-12-12",
-  "ui-site-footer": "2026-12-12"
+  "ui-kanban": "2026-12-19",
+  "ui-plan": "2026-12-19"
  },
  "sections": [
   {
@@ -125,6 +16,7 @@
   {
    "id": "theme",
    "group": "Getting started",
+   "new": "2026-12-19",
    "title": "Theming",
    "summary": "The kit reads its colours, radius, density, text size and font from theme tokens. Theme options let people choose between sets of them on the page, and the choice is kept and applied before the page shows, on every page that uses the kit. The light and dark mode is a theme option too. A style (editorial, warm minimal, soft depth, crisp, bold) sets the shape, spacing and type options at once. Fonts include open-licence web fonts (Inter, Geist, Fraunces, Instrument Serif and more), loaded only once picked.",
    "usage": "- { type: ui-theme-toggle }                                   # System, Light, Dark\n- { type: ui-theme-option, props: { option: palette, swatch: color.primary } }\n- { type: ui-theme-option, props: { option: style } }   # several options at once\n- { type: ui-popover, props: { trigger: Theme }, children: [ { type: ui-theme-panel } ] }",
@@ -359,8 +251,7 @@
    "usage": "- type: ui-import\n  props:\n    bind: draft\n    bindImported: contacts\n    url: /api/contacts/import\n    fields:\n      - { field: name, label: Name, required: true, aliases: [contact] }\n      - { field: email, label: Email, required: true, unique: true }\n      - { field: joined, label: Joined, type: date, default: \"{{ today() }}\" }\n      - { field: ref, label: Ref, unique: true, value: \"{{ 'C-' + date(joined, 'YYMM') + '-' + pad(_index + 1, 3) }}\" }",
    "components": [
     "ui-import"
-   ],
-   "new": "2026-12-01"
+   ]
   },
   {
    "id": "text-inputs",
@@ -383,8 +274,7 @@
    "nav": "Generated values",
    "summary": "A value made from other fields, such as an invoice code, a slug or a date in a set format, is an expression over state: shown live, or stored with set_state. Text functions shape it (pad, upper, lower, trim, slice, replace), date writes a date in any format, and now() and today() give the viewer's own time. A part the server decides, such as the next number in a sequence, is fetched first with submit and into. Rows imported from a spreadsheet get theirs from a ui-import field's value (see Import).",
    "usage": "# Shown live as the fields change\n- { type: text, props: { value: \"INV-{{ upper(slice(trim(client), 0, 3)) }}-{{ date(issued, 'YYMM') }}-{{ pad(seq, 4) }}\" } }\n# A field started at today's date\n- { type: ui-date-picker, props: { bind: issued }, on: { mount: { action: set_state, key: issued, value: \"{{ today() }}\" } } }\n# Stored when something is done\n- { type: ui-button, props: { label: Stamp }, on: { click: { action: set_state, key: stamped, value: \"{{ now() }}\" } } }\n# With a number from the server\n- type: ui-select\n  props: { bind: region, options: [north, south] }\n  on:\n    change:\n      - { action: submit, endpoint: /api/next-number, method: GET, body: { region: \"{{ region }}\" }, into: next }\n      - { action: set_state, key: code, value: \"{{ next.number ? upper(region) + '-' + pad(next.number, 5) : '' }}\" }",
-   "components": [],
-   "new": "2026-11-30"
+   "components": []
   },
   {
    "id": "tree-select",
@@ -618,8 +508,7 @@
    "usage": "- type: ui-event-calendar\n  props:\n    events: \"{{ events }}\"   # [{ id, title, start, end, category }]\n    categories: { Meetings: info, Maintenance: warning }\n    days: \"{{ coverage }}\"   # [{ date, end, tone, label, items }]\n    bindEvent: event\n    bindDay: day",
    "components": [
     "ui-event-calendar"
-   ],
-   "new": "2026-11-24"
+   ]
   },
   {
    "id": "timeline",
@@ -666,8 +555,7 @@
    "components": [
     "ui-data-table",
     "ui-data-table-column"
-   ],
-   "new": "2026-11-22"
+   ]
   },
   {
    "id": "stat",
@@ -784,8 +672,7 @@
    "usage": "- type: ui-plan\n  props: { items: \"{{ seats }}\", bindItems: seats, bind: seat, image: floor.svg, width: 1000, height: 600, tones: { Free: success, Taken: danger }, legend: true, search: true }\n- type: ui-plan\n  props: { layout: { kind: aircraft, rows: 30, seats: \"ABC DEF\", exits: [12], status: Free }, data: \"{{ taken }}\", bind: seats, multiple: true, max: 2, available: [Free], bindTotal: total }\n- type: ui-plan\n  props: { bindFloor: floor, floors: [ { id: f1, label: \"1\", layout: { kind: office, pods: 6 } }, { id: g, label: G, items: \"{{ rooms }}\" } ] }",
    "components": [
     "ui-plan"
-   ],
-   "new": "2026-11-22"
+   ]
   },
   {
    "id": "pdf",

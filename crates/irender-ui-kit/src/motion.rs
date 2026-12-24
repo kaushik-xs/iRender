@@ -59,7 +59,7 @@ static REVEAL: LazyLock<StyleBlock> = LazyLock::new(|| {
     block = block.nest(
         items("&[data-revealing]"),
         pairs(&[
-            ("transition", "opacity var(--reveal-duration, 700ms) ease-out, transform var(--reveal-duration, 700ms) cubic-bezier(0.2, 0.7, 0.2, 1), filter var(--reveal-duration, 700ms) ease-out"),
+            ("transition", "opacity var(--reveal-duration, 700ms) ease-out, transform var(--reveal-duration, 700ms) var(--motion-ease-soft), filter var(--reveal-duration, 700ms) ease-out"),
             ("transition-delay", "var(--reveal-delay, 0ms)"),
         ]),
     );
@@ -69,9 +69,12 @@ static REVEAL: LazyLock<StyleBlock> = LazyLock::new(|| {
         pairs(&[("animation", "ui-reveal-failsafe 0s 3s forwards")]),
     );
     block
-        .nest("@keyframes ui-reveal-failsafe", pairs(&[]).nest("to", pairs(&[("opacity", "1"), ("transform", "none"), ("filter", "none")])))
         .nest("@media print", pairs(&[]).nest(items("&"), pairs(&[("opacity", "1"), ("transform", "none"), ("filter", "none")])))
 });
+
+// Keyframes go in the page's global CSS: a style block would scope their steps to the class.
+pub(crate) const REVEAL_FAILSAFE: &str = "@keyframes ui-reveal-failsafe {\n  to { opacity: 1; transform: none; filter: none; }\n}";
+pub(crate) const MARQUEE_KEYFRAMES: &str = "@keyframes ui-marquee {\n  to { transform: translateX(-100%); }\n}";
 
 const REVEAL_PROPS: &[PropDef] = &[
     PropDef::new("effect", PropKind::Enum(&["up", "down", "left", "right", "fade", "scale", "blur"]), "How the children come in: rising `up` (default), from above, from the end or the start of the line, fading, growing, or out of a blur"),
@@ -103,6 +106,7 @@ impl Component for Reveal {
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
         cx.early_js("ui-reveal", EARLY);
         cx.global_js("ui-motion", SCRIPT);
+        cx.global_css("ui-reveal-failsafe", REVEAL_FAILSAFE);
         let mut vars = StyleBlock::new();
         for (prop, var) in [("duration", "--reveal-duration"), ("distance", "--reveal-distance")] {
             if let Some(n) = widget::number(cx, node, prop) {
@@ -157,6 +161,7 @@ impl Component for Parallax {
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
         cx.global_js("ui-motion", SCRIPT);
+        cx.global_css("ui-marquee", MARQUEE_KEYFRAMES);
         let speed = widget::number(cx, node, "speed").unwrap_or(0.15);
         if !(-1.0..=1.0).contains(&speed) {
             return Err(RenderError::new(node, "`speed` is from -1 to 1"));
@@ -182,7 +187,7 @@ static TILT: LazyLock<StyleBlock> = LazyLock::new(|| {
     pairs(&[
         ("display", "block"),
         ("transform", "perspective(900px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(var(--tilt-scale, 1))"),
-        ("transition", "transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1)"),
+        ("transition", concat!("transform ", spring!(bounce))),
         ("transform-style", "preserve-3d"),
         ("position", "relative"),
     ])
@@ -264,7 +269,6 @@ pub(crate) static MARQUEE: LazyLock<StyleBlock> = LazyLock::new(|| {
         .nest("&[data-running] > [data-marquee-track]", pairs(&[("animation", "ui-marquee var(--marquee-duration, 30s) linear infinite")]))
         .nest("&[data-running][data-direction=right] > [data-marquee-track]", pairs(&[("animation-direction", "reverse")]))
         .nest("&[data-pause-on-hover]:is(:hover, :focus-within) > [data-marquee-track]", pairs(&[("animation-play-state", "paused")]))
-        .nest("@keyframes ui-marquee", pairs(&[]).nest("to", pairs(&[("transform", "translateX(-100%)")])))
         // Still: a row that scrolls by hand instead.
         .nest("&:not([data-running])", pairs(&[("overflow-x", "auto"), ("scrollbar-width", "thin")]))
 });

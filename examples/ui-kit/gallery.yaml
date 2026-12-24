@@ -153,6 +153,7 @@ state:
   airplane: false
   plan: pro
   saved: 0
+  plan: Monthly
   profile: Pedro Duarte
   tab: account
   bold: false
@@ -709,6 +710,15 @@ root:
                         - type: ui-button
                           props: { label: "Saved {{ saved }} times" }
                           on: { click: { action: set_state, key: saved, value: "{{ saved + 1 }}" } }
+                    # A label or badge text that follows state crossfades and the button
+                    # springs to its new width.
+                    - type: stack
+                      props: { direction: row, gap: 8, wrap: true, align: center }
+                      children:
+                        - type: ui-button
+                          props: { label: "{{ plan }}", variant: outline }
+                          on: { click: { action: set_state, key: plan, value: "{{ plan == 'Monthly' ? 'Lifetime access' : 'Monthly' }}" } }
+                        - { type: ui-badge, props: { text: "{{ plan == 'Monthly' ? '$9 a month' : '$199 once' }}", variant: secondary } }
 
                 - { type: if, props: { when: "{{ api.button.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
@@ -2035,6 +2045,18 @@ root:
                     - type: element
                       style: { display: grid, gap: 16, grid-template-columns: "repeat(auto-fit, minmax(260px, 1fr))" }
                       children:
+                        # Concentric corners: a card in a card, and a tile with `$radius.nested`,
+                        # curve with the outer card (its radius less its padding).
+                        - type: ui-card
+                          props: { title: This week, description: "Inner corners follow the outer card's curve." }
+                          children:
+                            - type: element
+                              style: { display: grid, gap: 12, grid-template-columns: 1fr 1fr }
+                              children:
+                                - { type: ui-card, props: { variant: muted, title: "12", description: Orders } }
+                                - type: element
+                                  style: { padding: 16, border-radius: $radius.nested, background: "color-mix(in srgb, var(--color-primary) 10%, transparent)", color: $color.primary }
+                                  children: [ { type: text, props: { value: "4 returns" } } ]
                         - type: ui-card
                           props: { title: Create project, description: Deploy your new project in one click. }
                           children:
@@ -2859,6 +2881,14 @@ root:
                     - { type: ui-stat, props: { label: Enrolled, value: 640, target: 800 } }
                     - { type: ui-stat, props: { label: Visitors, value: 1254300, format: compact, change: -0.02 } }
                     - { type: ui-stat, props: { label: Riders this year, value: 12840, countUp: true, description: "countUp: from 0 as it comes into view" } }
+                # A figure that follows state rolls to its new value, digit by digit.
+                - type: stack
+                  props: { direction: row, gap: 8, wrap: true, align: center }
+                  children:
+                    - type: ui-button
+                      props: { label: Add a sale, variant: outline, size: sm }
+                      on: { click: { action: set_state, key: stVal, value: "{{ stVal + 1385 }}" } }
+                    - { type: ui-text, props: { variant: muted, text: "Revenue rolls to the new figure, digit by digit." } }
                 - { type: if, props: { when: "{{ api.stat.length > 0 }}" }, children: [ { type: ui-heading, props: { level: 4, text: API reference }, style: { margin-top: 8 } } ] }
                 - type: list
                   props: { items: "{{ api.stat }}", as: c }

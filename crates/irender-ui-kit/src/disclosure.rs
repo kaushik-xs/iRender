@@ -41,7 +41,7 @@ fn summary_rules(block: StyleBlock) -> StyleBlock {
         .nest("& > summary::-webkit-details-marker", StyleBlock::from_pairs(&[("display", "none")]))
         .nest(
             "& > summary::after",
-            StyleBlock::from_pairs(&[("content", "'⌄'"), ("color", MUTED), ("line-height", "1"), ("transition", "transform .2s")]),
+            StyleBlock::from_pairs(&[("content", "'⌄'"), ("color", MUTED), ("line-height", "1"), ("transition", concat!("transform ", spring!(snappy)))]),
         )
         .nest("&[open] > summary::after", StyleBlock::from_pairs(&[("transform", "rotate(180deg)")]))
         .nest("& > summary:focus-visible", focus_outline())
