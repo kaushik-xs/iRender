@@ -1266,6 +1266,20 @@ fn data_table_formats_cells_on_the_server() {
 }
 
 #[test]
+fn data_table_column_locale_wins_over_the_tables() {
+    // Indian grouping for the table, the US's for one money column, on the server and in the config.
+    let rows = json!([{ "a": 5000001, "b": 1234567 }]);
+    let cols = json!([
+        { "field": "a", "format": "currency", "currency": "INR", "decimals": 0, "locale": "en-US", "summary": "sum" },
+        { "field": "b", "format": "number" }
+    ]);
+    let body = render_with(json!({ "type": "ui-data-table", "props": { "rows": "{{ rows }}", "columns": cols, "locale": "en-IN" } }), json!({ "rows": rows }), json!({})).unwrap().body;
+    assert!(body.contains("data-dt-fmt>₹5,000,001</td>"), "{body}");
+    assert!(body.contains("data-dt-fmt>12,34,567</td>"), "{body}");
+    assert!(body.contains("&quot;locale&quot;:&quot;en-US&quot;"), "{body}");
+}
+
+#[test]
 fn data_table_virtual_and_remote_structure() {
     // A virtual table: its rows are a keyed list the behaviour fills, between spacers.
     let rows: Vec<Json> = (0..100).map(|i| json!({ "id": i })).collect();

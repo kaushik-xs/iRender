@@ -13408,3 +13408,75 @@ fn stream_events_into_state_in_chrome() {
         "\n{result}"
     );
 }
+
+/// A column's own `locale` (`en-US` money in an `en-IN` table) in its cells, footer and a
+/// group's row, and in its editor; one `Intl` can't read falls back to the table's.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn data_table_column_locale_in_chrome() {
+    let rows = serde_json::json!([
+        { "id": 1, "region": "North", "money": 5000000.5, "eu": 1234.5, "qty": 1234567, "odd": 1234567 },
+        { "id": 2, "region": "North", "money": 0.11, "eu": 2, "qty": 10, "odd": 10 },
+        { "id": 3, "region": "South", "money": 2500000, "eu": 3, "qty": 100000, "odd": 100000 }
+    ]);
+    let cols = serde_json::json!([
+        { "field": "region", "label": "Region", "groupable": true },
+        { "field": "money", "label": "Money", "format": "number", "locale": "en-US", "summary": "sum" },
+        { "field": "eu", "label": "EU", "format": "number", "locale": "de-DE", "edit": "number" },
+        { "field": "qty", "label": "Qty", "format": "number", "summary": "sum" },
+        { "field": "odd", "label": "Odd", "format": "number", "locale": "en--US", "summary": "sum" }
+    ]);
+    let doc = serde_json::json!({ "version": 1, "state": { "rows": rows },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-data-table", "attrs": { "id": "flat" }, "props": { "rows": "{{ rows }}", "rowKey": "id", "locale": "en-IN", "columnsMenu": false, "pageSize": 0, "columns": cols } },
+            { "type": "ui-data-table", "attrs": { "id": "grouped" }, "props": { "rows": "{{ rows }}", "rowKey": "id", "locale": "en-IN", "columnsMenu": false, "groupBy": "region", "pageSize": 0, "columns": cols } }
+        ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const cells = (id, k) => [...document.querySelectorAll(`#${id} [data-dt-body] > tr[data-dt-row]:not([hidden]) td[data-dt-col=${k}]`)].map((c) => c.textContent).join(" | ");
+      const sum = (id, k) => document.querySelector(`#${id} [data-dt-sum=${k}]`)?.textContent;
+      try {
+        await wait(300);
+        log("money", cells("flat", "money"), "/", sum("flat", "money"));
+        log("qty", cells("flat", "qty"), "/", sum("flat", "qty"));
+        log("odd", cells("flat", "odd"), "/", sum("flat", "odd"));
+        const groups = [...document.querySelectorAll("#grouped [data-dt-body] > tr[data-dt-group]")];
+        log("groups", groups.map((g) => [...g.cells].map((c) => c.textContent.trim()).filter(Boolean).join(" ")).join(" || "));
+        // The editor shows and reads a de-DE column's numbers as de-DE: "1.000,5" is a
+        // thousand and a half, not one (as the table's en-IN would read it).
+        log("eu", cells("flat", "eu"));
+        const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+        document.querySelector("#flat [data-dt-body] > tr[data-dt-row] td[data-dt-col=eu]").click(); key("Enter"); await wait(30);
+        const input = document.querySelector("[data-dt-editor]");
+        log("editor", input?.value);
+        input.value = "1.000,5"; key("Enter"); await wait(50);
+        log("edited", JSON.stringify(document.querySelector("[data-i-root]").__irender.state.rows[0].eu), cells("flat", "eu"));
+      } catch (e) { log("error", e.message, e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("column-locale", &html) else { return };
+    let result = result.replace('\u{a0}', " ");
+    assert_eq!(
+        result,
+        [
+            // en-US money in an en-IN table: its cells, the footer and each group's sum.
+            "money 5,000,000.5 | 0.11 | 2,500,000 / 7,500,000.61",
+            "qty 12,34,567 | 10 | 1,00,000 / 13,34,577",
+            // A locale `Intl` can't read is the table's, and the table still works.
+            "odd 12,34,567 | 10 | 1,00,000 / 13,34,577",
+            "groups Region: North2 5,000,000.61 12,34,577 12,34,577 || Region: South1 2,500,000 1,00,000 1,00,000",
+            "eu 1.234,5 | 2 | 3",
+            "editor 1234,5",
+            "edited 1000.5 1.000,5 | 2 | 3",
+        ]
+        .join("\n")
+    );
+}

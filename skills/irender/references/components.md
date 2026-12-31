@@ -2489,6 +2489,7 @@ ui-data-table-column: A column of the `ui-data-table` it is in. Children, if any
   format       one of: number, currency, percent, date, datetime  How the browser shows the value (in `locale`)
   currency     string  With `format: currency`, e.g. `EUR` (default `USD`)
   decimals     number  Digits after the point for `number`, `currency` and `percent`
+  locale       string  This column's locale for `format`, e.g. `en-US` in an `en-IN` table (default: the table's)
   cell         one of: text, badge, progress, sparkline  Draw the value as `badge`, `progress` (0–100) or `sparkline` (needs the chart kit)
   tones        any  With `cell: badge`, a tone per value: `{ Paid: success, Failed: destructive }`
   summary      one of: sum, avg, min, max, count  A footer cell summing (or averaging, …) the rows that pass the filters

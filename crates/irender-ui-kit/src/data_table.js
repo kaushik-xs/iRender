@@ -56,7 +56,22 @@
   const fieldValue = at; // for where `at` is a position
   const fold = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const keyOf = (v) => JSON.stringify(v ?? null);
-  const num = (n) => Number(n).toLocaleString(cfg.locale || undefined);
+  // A locale `Intl` takes, or undefined (the browser's) for none or one it can't read
+  // (`en--US`), which would otherwise throw and stop the table. `en_US` is read as `en-US`,
+  // as the server's formatting reads it.
+  const validLocale = (l) => {
+    if (!l || typeof l !== "string") return undefined;
+    try {
+      return Intl.getCanonicalLocales(l.replace(/_/g, "-"))[0];
+    } catch {
+      return undefined;
+    }
+  };
+  const tableLocale = validLocale(cfg.locale);
+  // A column formats, edits and filters in its own locale (`en-US` money in an `en-IN`
+  // table), else the table's.
+  const localeOf = (c) => validLocale(c?.locale) ?? tableLocale;
+  const num = (n) => Number(n).toLocaleString(tableLocale);
   const text = (v) => (blank(v) ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
   // Filters use ui-chart's `filter` conditions (`matches` in chart.js), so the same
@@ -68,7 +83,7 @@
     if (isNum(a) && isNum(b)) return Number(a) - Number(b);
     // A day against a time is the day's midnight, there; alike, they compare as they are.
     if (looksLikeDate(a) && looksLikeDate(b)) return dateOnly(a) === dateOnly(b) && clockTime(a) === clockTime(b) ? Date.parse(a) - Date.parse(b) : instant(a) - instant(b);
-    return String(a ?? "").localeCompare(String(b ?? ""), cfg.locale || undefined, { numeric: true, sensitivity: "base" });
+    return String(a ?? "").localeCompare(String(b ?? ""), tableLocale, { numeric: true, sensitivity: "base" });
   };
   const OPS = {
     from: (v, b) => cmp(v, b) >= 0,
@@ -214,7 +229,7 @@
       if (o) return text(o.label ?? o.value);
     }
     if (blank(v) || !c.format) return text(v);
-    const loc = cfg.locale || undefined;
+    const loc = localeOf(c);
     if (c.format === "date" || c.format === "datetime") {
       // `timeZone`: moments shown on that zone's clock, with its name, and a time with no
       // offset (`2026-03-01T09:30`) taken as that clock's.
@@ -2374,7 +2389,7 @@
   // Editable cells (table_edit.js).
   if (cfg.edit && window.__irenderTableEdit) {
     edit = window.__irenderTableEdit({
-      el, api, cfg, $, $$, body, scroller, table, at, blank, rowKey, keyOf, indexOf, side, L, announce, resolve, isDataRow, remote,
+      el, api, cfg, $, $$, body, scroller, table, at, blank, rowKey, keyOf, indexOf, side, L, announce, resolve, isDataRow, remote, localeOf,
       data: () => data,
       shown: () => shown,
       selection,

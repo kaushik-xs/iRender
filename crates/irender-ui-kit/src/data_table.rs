@@ -180,6 +180,7 @@ const COLUMN_PROPS: &[PropDef] = &[
     PropDef::new("format", PropKind::Enum(FORMATS), "How the browser shows the value (in `locale`)"),
     PropDef::new("currency", PropKind::String, "With `format: currency`, e.g. `EUR` (default `USD`)"),
     PropDef::new("decimals", PropKind::Number, "Digits after the point for `number`, `currency` and `percent`"),
+    PropDef::new("locale", PropKind::String, "This column's locale for `format`, e.g. `en-US` in an `en-IN` table (default: the table's)"),
     PropDef::new("cell", PropKind::Enum(CELLS), "Draw the value as `badge`, `progress` (0–100) or `sparkline` (needs the chart kit)"),
     PropDef::new("tones", PropKind::Any, "With `cell: badge`, a tone per value: `{ Paid: success, Failed: destructive }`"),
     PropDef::new("summary", PropKind::Enum(SUMMARIES), "A footer cell summing (or averaging, …) the rows that pass the filters"),
@@ -850,6 +851,8 @@ struct Column<'n> {
     format: Option<String>,
     currency: Option<String>,
     decimals: Option<f64>,
+    /// The column's own locale for `format`, over the table's.
+    locale: Option<String>,
     cell: Option<String>,
     tones: Map<String, Json>,
     summary: Option<String>,
@@ -953,6 +956,7 @@ fn column<'n>(
         align,
         format,
         currency: string("currency"),
+        locale: string("locale").filter(|l| !l.is_empty()),
         decimals: get("decimals").filter(|v| !v.is_null()).map(|v| expr::to_num(&v)),
         cell,
         tones,
@@ -1417,7 +1421,7 @@ impl Component for DataTable {
             "selectChildren": flag(cx, "selectChildren", true),
             "columns": columns.iter().enumerate().map(|(i, c)| json!({
                 "key": c.key, "field": c.field, "sortField": c.sort_field, "label": c.label_text, "sortable": c.sortable, "filter": c.filter,
-                "options": c.options, "format": c.format, "currency": c.currency, "decimals": c.decimals,
+                "options": c.options, "format": c.format, "currency": c.currency, "decimals": c.decimals, "locale": c.locale,
                 "summary": c.summary, "hidden": c.hidden, "group": c.group, "groupable": c.groupable, "pin": c.pin, "align": c.align, "edit": c.edit,
                 "groupLabel": group_labels[i], "groupCell": c.group_cell, "cell": c.cell, "tones": c.tones,
             })).collect::<Vec<_>>(),
@@ -1542,7 +1546,8 @@ impl Component for DataTable {
                 cx.open(&input, node)?;
             }
             for c in &filtered {
-                filter_control(cx, node, &id, c, locale.as_deref())?;
+                // A column's own locale, else the table's, as its cells.
+                filter_control(cx, node, &id, c, c.locale.as_deref().or(locale.as_deref()))?;
             }
             if !filtered.is_empty() || search.is_some() {
                 let mut reset = Element::new("button");
@@ -2275,7 +2280,7 @@ fn cell(cx: &mut RenderCx<'_>, table: &Node, c: &Column) -> Result<(), RenderErr
         text.text(v.clone());
         // Written formatted on the server too, close to the browser's (which formats it again).
         if c.format.is_some() || choices.is_some() {
-            let (format, currency, decimals, locale) = (c.format.clone(), c.currency.clone(), c.decimals, crate::locale(cx, table));
+            let (format, currency, decimals, locale) = (c.format.clone(), c.currency.clone(), c.decimals, c.locale.clone().or_else(|| crate::locale(cx, table)));
             text.text_shown(move |v| {
                 if let Some(label) = choices.as_deref().and_then(|o| crate::numfmt::choice_label(v, o)) {
                     return Some(label);
