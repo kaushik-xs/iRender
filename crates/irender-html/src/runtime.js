@@ -29,6 +29,63 @@
     });
   };
 
+  // Saving a file under a name. A browser keeps a link's `download` name only for a file
+  // on this site; for one on another (a signed storage address) it opens the file
+  // instead. So the page fetches it and saves what comes back. `save` rejects when it
+  // can't read it (that site doesn't allow this one, CORS, or answers an error), and
+  // the caller opens the address instead. Kits call it as `window.__irender.save`.
+  const fileName = (res, url) => {
+    const cd = res.headers.get("content-disposition") || "";
+    const star = /filename\*\s*=\s*(?:[\w-]+)?'[^']*'([^;]+)/i.exec(cd), plain = /filename\s*=\s*"?([^";]+)"?/i.exec(cd);
+    try {
+      if (star) return decodeURIComponent(star[1].trim());
+    } catch {}
+    if (plain) return plain[1].trim();
+    try {
+      return decodeURIComponent(new URL(url, location.href).pathname.split("/").pop()) || "download";
+    } catch {
+      return "download";
+    }
+  };
+  async function save(url, name, init) {
+    const res = await fetch(url, init);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const href = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { href, download: name || fileName(res, url), hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+    return a.download;
+  }
+  window.__irender.save = save;
+  // A link with `download` to another site (its name would be dropped) saves by `save`
+  // too; one it can't read is followed as the browser would have, so nothing that
+  // worked stops working. Links on this site, `blob:` ones, a click with a modifier
+  // (a new tab) and `data-i-plain` links are the browser's.
+  const following = new WeakSet();
+  document.addEventListener?.("click", (e) => {
+    const a = e.target instanceof Element ? e.target.closest("a[download][href]") : null;
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.hasAttribute("data-i-plain")) return;
+    if (following.has(a)) return following.delete(a);
+    let u;
+    try {
+      u = new URL(a.href, location.href);
+    } catch {
+      return;
+    }
+    if (u.origin === location.origin || !/^https?:$/.test(u.protocol)) return;
+    e.preventDefault();
+    a.setAttribute("aria-busy", "true");
+    save(u.href, a.getAttribute("download") || "")
+      .catch(() => {
+        following.add(a);
+        a.click();
+      })
+      .finally(() => a.removeAttribute("aria-busy"));
+  });
+
   const CSS_WIDE = /^\s*(inherit|initial|unset|revert|revert-layer)\s*$/i;
   const URL_ATTRS = new Set(["href", "src", "action", "formaction", "poster", "cite", "data", "xlink:href"]);
   const safeUrl = (u) => !/^\s*(javascript|vbscript|data):/i.test(u);
@@ -1036,7 +1093,7 @@
       for (const a of actions) {
         if (a.w && !truthy(val(a.w))) {
           // Skipped, but the browser still mustn't submit the form or follow the link itself.
-          if (a.a === "submit" || a.a === "nav") event?.preventDefault();
+          if (a.a === "submit" || a.a === "nav" || a.a === "download") event?.preventDefault();
           continue;
         }
         if (a.a === "set" && a.kp) {
@@ -1047,6 +1104,20 @@
           event?.preventDefault();
           const url = str(val(a.u));
           if (safeUrl(url)) location.assign(url);
+        } else if (a.a === "download") {
+          event?.preventDefault();
+          const url = str(val(a.u));
+          if (!url || !safeUrl(url)) continue;
+          const headers = {};
+          for (const [k, v] of Object.entries(a.h ? values(a.h) : {})) if (v !== null && v !== undefined) headers[k.toLowerCase()] = str(v);
+          try {
+            const name = await save(url, "n" in a ? str(val(a.n)) : "", { headers });
+            emit(el, "irender:downloaded", { url, name });
+          } catch (error) {
+            // Not readable from here: opened in a new tab, as a link would be.
+            emit(el, "irender:error", { error: String(error) });
+            window.open(url, "_blank", "noopener");
+          }
         } else if (a.a === "submit") {
           event?.preventDefault();
           // `bw`: one value sent as it is (a bare list, say); `b`: an object field by field.

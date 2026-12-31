@@ -812,6 +812,23 @@ impl Resolver<'_> {
         Some(val)
     }
 
+    /// A `submit`'s or `download`'s request headers: names a document may set.
+    fn check_headers(&mut self, headers: &IndexMap<String, Json>, path: &str) {
+        for name in headers.keys() {
+            if !header_name_ok(name) {
+                self.diags.push(
+                    format!("{path}.headers.{name}"),
+                    format!("`{name}` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)"),
+                );
+            } else if !self.policy.submit_header_allowed(name) {
+                self.diags.push(
+                    format!("{path}.headers.{name}"),
+                    format!("the policy doesn't let a document set the header `{name}` (the host can allow it with `Policy::with_submit_headers([\"{name}\"])`)"),
+                );
+            }
+        }
+    }
+
     fn action(&mut self, spec: &ActionSpec, path: &str) -> Option<Action> {
         let action = self.action_only(spec, path);
         let Some(when) = spec.when() else { return action };
@@ -846,6 +863,12 @@ impl Resolver<'_> {
             ActionSpec::Navigate { url, .. } => {
                 Some(Action::Navigate { url: self.url(url, &format!("{path}.url"))? })
             }
+            ActionSpec::Download { url, name, headers, .. } => {
+                self.check_headers(headers, path);
+                let headers = self.val_map(headers, &format!("{path}.headers"));
+                let name = name.as_ref().and_then(|n| self.val(&Json::String(n.clone()), &format!("{path}.name")));
+                Some(Action::Download { url: self.url(url, &format!("{path}.url"))?, name, headers })
+            }
             ActionSpec::Submit { endpoint, method, body, headers, into, invalidates, on_success, on_error, .. } => {
                 let method = method.to_ascii_uppercase();
                 if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
@@ -867,19 +890,7 @@ impl Resolver<'_> {
                         Body::Whole(self.action_val(whole, &format!("{path}.body")).unwrap_or(Val::Lit(Json::Null)))
                     }
                 };
-                for name in headers.keys() {
-                    if !header_name_ok(name) {
-                        self.diags.push(
-                            format!("{path}.headers.{name}"),
-                            format!("`{name}` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)"),
-                        );
-                    } else if !self.policy.submit_header_allowed(name) {
-                        self.diags.push(
-                            format!("{path}.headers.{name}"),
-                            format!("the policy doesn't let a document set the header `{name}` (the host can allow it with `Policy::with_submit_headers([\"{name}\"])`)"),
-                        );
-                    }
-                }
+                self.check_headers(headers, path);
                 let headers = self.val_map(headers, &format!("{path}.headers"));
                 let invalidates = match invalidates {
                     None => IndexMap::new(),

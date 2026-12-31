@@ -186,6 +186,23 @@ pub enum ActionSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         when: Option<String>,
     },
+    /// Save the file at `url` under `name`: the browser fetches it and saves what comes
+    /// back, so the name holds for a file on another site too (a link's `download`
+    /// doesn't). If it can't read it (another site that doesn't allow this one, CORS), it
+    /// opens `url` in a new tab instead, as a link would.
+    Download {
+        url: String,
+        /// The file's name. Default: the one the server gives (`Content-Disposition`),
+        /// else the last part of the address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Request headers, e.g. `{ authorization: "Bearer {{ token }}" }`. Only these:
+        /// `defaults.submit.headers` aren't sent, as the file may be on another site.
+        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        headers: IndexMap<String, Json>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when: Option<String>,
+    },
     /// Send `body` as JSON (or a query string for GET). Optionally store the JSON response in `into`.
     Submit {
         endpoint: String,
@@ -270,6 +287,7 @@ impl ActionSpec {
         match self {
             ActionSpec::SetState { when, .. }
             | ActionSpec::Navigate { when, .. }
+            | ActionSpec::Download { when, .. }
             | ActionSpec::Submit { when, .. }
             | ActionSpec::Call { when, .. }
             | ActionSpec::Wait { when, .. }

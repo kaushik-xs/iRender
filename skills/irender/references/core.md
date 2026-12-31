@@ -63,7 +63,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **attrs** accept any HTML attribute and override the component's defaults.
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
-- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call`, `wait`, `debounce`, `prevent`, `repeat` and `run`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too. For the browser's keyboard events it's `{ key, code, shift, ctrl, alt, meta, repeat }`, for `input` and `change` `{ value, checked }` (the control's), and for its other events and `mount` it's null; the `$` keeps it apart from a state key called `event`.
+- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `download`, `submit`, `call`, `wait`, `debounce`, `prevent`, `repeat` and `run`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too. For the browser's keyboard events it's `{ key, code, shift, ctrl, alt, meta, repeat }`, for `input` and `change` `{ value, checked }` (the control's), and for its other events and `mount` it's null; the `$` keeps it apart from a state key called `event`.
   - **`debounce`** (`{ action: debounce, ms: 350 }`, at most 60 000) pauses like `wait`, but when the same event comes again meanwhile, the earlier run stops there: only the last of a burst goes on. A search box that asks the server once typing pauses: `on: { input: [ { action: debounce, ms: 300 }, { action: submit, method: GET, endpoint: /api/search, body: { q: "{{ $event.value }}" }, into: hits } ] }`.
   - **`prevent`** stops the browser doing what it would with the event (typing the key, following the link, sending the form), usually with a `when`. Enter or a comma adds a tag, and the comma isn't typed:
 
@@ -74,6 +74,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
         - { action: set_state, key: tags, value: "{{ toggle(tags, trim(draft)) }}", when: "{{ ($event.key == ',' || $event.key == 'Enter') && trim(draft) != '' }}" }
     ```
   - **`repeat`** runs its `actions`, then again every `every` ms (100 to 3 600 000) while `while` is true (checked before each round), at most `times` rounds, and stops when its element is gone; it waits while the tab is hidden. Polling a job until it's done: `on: { mount: { action: repeat, every: 600, while: "{{ job.status != 'ready' }}", actions: { action: submit, method: GET, endpoint: "/api/jobs/{{ job.id }}", into: job } } }`. The actions after it wait until it stops.
+  - **`download`** (`{ action: download, url: "/files/{{ f.id }}", name: "{{ f.name }}" }`) saves a file; see [downloads](#downloads).
   - **`run`** (`{ action: run, name: redraft }`) runs one of the document's named lists of actions (below), as if written there.
   - **A `call` can be waited for:** a handler that works on hands its promise to `event.detail.wait(promise)`, and the actions after the call wait for it, e.g. a sign-out that tells the server before it navigates. Kits' calls that take time do this.
   - **`push.subscribe` and `push.unsubscribe`** are built in, so any element can run them (a menu item, a sign-out link, a settings switch). They fire `ui-push-opt-in`'s events on that element: `subscribe` (`{ subscription, endpoint, topics }`), `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go), `refused` and `failed` (`{ error }`), and the actions after the call wait for theirs. `push.subscribe` takes `{ publicKey, topics }`; a subscription under another key is swapped. Any `ui-push-opt-in` on the page shows the change.
@@ -363,6 +364,20 @@ state: { section: A, density: comfortable }
 remember: [section, density]
 url: [section]
 ```
+
+### Downloads
+
+A browser keeps a link's `download` name only for a file on the page's own site. For one on another (a signed storage address, a CDN) it ignores it and opens the file, which for a PDF or a picture means leaving the page. So the runtime saves such files itself:
+
+- **The `download` action** fetches `url` and saves what comes back as `name` (default: the name the server gives in `Content-Disposition`, else the last part of the address). `headers` are sent with it; `defaults.submit.headers` aren't, since the file may be on another site. It fires `irender:downloaded` (`{ url, name }`). If the file can't be read from the page (the site doesn't allow yours, CORS, or answers an error), it fires `irender:error` and opens `url` in a new tab instead.
+
+  ```yaml
+  - type: button
+    props: { label: Download }
+    on: { click: { action: download, url: "{{ row.attachmentPath }}", name: "{{ row.attachmentName }}" } }
+  ```
+- **Links with `download`** to another site (`https:` or `http:`) are saved the same way when clicked, the kits' download links among them. One that can't be read is followed as before, so nothing that worked stops working. Links on the page's own site and `blob:` links are left to the browser, and so are clicks with a modifier key (a new tab) and links marked `data-i-plain`.
+- **Reading needs the other site's say-so.** Fetching a file from another site needs that site to allow yours (CORS). Where it doesn't, there are two ways to keep the name: an address on your own site that sends the file on (a route on your server), or a signed address that names it (S3's and GCS's `response-content-disposition=attachment; filename="…"`), which saves under that name even when followed.
 
 ### `mount` actions
 

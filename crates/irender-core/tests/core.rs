@@ -482,6 +482,37 @@ fn actions_take_when_headers_callbacks_and_state_paths() {
 }
 
 #[test]
+fn download_actions_check_their_url_and_headers() {
+    let d = doc(json!({ "type": "leaf", "on": { "click": [
+        { "action": "download", "url": "/files/{{ n }}", "name": "report.xlsx", "headers": { "x-id": "{{ n }}" } },
+        { "action": "download", "url": "javascript:alert(1)" },
+        { "action": "download", "url": "/a", "headers": { "cookie": "x" } },
+        { "action": "download", "url": "/b", "when": "{{ n > 1 }}" }
+    ] } }));
+    let errs: Vec<String> = check_with(d.clone(), &Policy::trusted()).unwrap_err().iter().map(|e| e.to_string()).collect();
+    assert_eq!(
+        errs,
+        [
+            "root.on.click[1].url: URL `javascript:alert(1)` is not allowed by the policy",
+            "root.on.click[2].headers.cookie: `cookie` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)",
+        ]
+    );
+    // The document's `defaults.submit.headers` aren't sent: the file may be on another site.
+    let ok = check(json!({ "version": 1, "state": { "n": 0 },
+        "defaults": { "submit": { "headers": { "authorization": "Bearer t" } } },
+        "root": { "type": "leaf", "on": { "click": [
+            { "action": "download", "url": "/files/{{ n }}", "name": "report.xlsx", "headers": { "x-id": "{{ n }}" } },
+            { "action": "download", "url": "/b", "when": "{{ n > 1 }}" } ] } } }))
+    .unwrap();
+    let click = &ok.root.on["click"];
+    let irender_core::Action::Download { url, name, headers } = &click[0] else { panic!("{:?}", click[0]) };
+    assert!(matches!(url, Val::Tpl(_)));
+    assert!(matches!(name, Some(Val::Lit(n)) if n == "report.xlsx"));
+    assert_eq!(headers.keys().collect::<Vec<_>>(), ["x-id"]);
+    assert!(matches!(&click[1], irender_core::Action::When { action, .. } if matches!(**action, irender_core::Action::Download { name: None, .. })));
+}
+
+#[test]
 fn untrusted_documents_set_only_allowed_headers() {
     let d = doc(json!({ "type": "leaf", "on": { "click": { "action": "submit", "endpoint": "/a", "headers": { "X-Requested-With": "app", "accept-language": "en" } } } }));
     let errs: Vec<String> = check_with(d.clone(), &Policy::untrusted()).unwrap_err().iter().map(|e| e.to_string()).collect();

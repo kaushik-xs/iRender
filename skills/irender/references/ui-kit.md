@@ -1174,15 +1174,26 @@ The block [`kanban-03`](https://github.com/kaushik-xs/iRender/blob/main/examples
 
 **Checks.** Files that don't match `accept` (extensions like `.pdf`, types like `image/*`), that are over `maxSize` (bytes, or `10 MB`, `500 KB`), or that would go past `maxFiles` are left out, each with a reason under the zone. `multiple: false` keeps one file, replacing it with the next.
 
-**Preview.** A click on a file opens it in a panel: images, PDFs (in the browser's viewer), CSV and Excel `.xlsx` sheets as a table (the first sheet, first 500 rows), and text. Arrows (and Left and Right) go through the files, and Download saves the one shown. Other kinds offer the download. No libraries: `.xlsx` is unzipped with the browser's `DecompressionStream`.
+**Preview.** A click on a file opens it in a panel: images, PDFs (in the browser's viewer), CSV and Excel `.xlsx` sheets as a table (the first sheet, first 500 rows), and text. Arrows (and Left and Right) go through the files, and Download saves the one shown, under its name even from another site (the page fetches it; see [downloads](https://github.com/kaushik-xs/iRender/blob/main/README.md#downloads)). Other kinds offer the download. A sheet or text that can't be read from the page says why and offers to open the file in a new tab. No libraries: `.xlsx` is unzipped with the browser's `DecompressionStream`.
 
-**Download all** saves the files as one zip (`zipName`, default `attachments`), named so that two files of the same name both arrive. Files on a server are fetched, so they must be on the same site or allow it (CORS).
+**Download all** saves the files as one zip (`zipName`, default `attachments`), named so that two files of the same name both arrive. Files on a server are fetched, so they must be on the same site or allow it (CORS). **`downloadEach: true`** puts a download button on each file too.
 
-**Events.** `add` (`{ files }`), `uploaded` and `error` (`{ file }`), `sent` (`{ uploaded, queued, failed, files }`, after `upload.send`), `remove` (`{ file }`: delete it on your server here) and `download` (`{ count }`), all bubbling, for `on:` actions or a host.
+**Files the page can't read.** A sheet's or text's preview, Download and the zip need the file's bytes, and a signed storage address (`url`) often can't be read from your page: the storage doesn't allow your site (CORS), though links and pictures from it still work. `contentUrl` gives another address to read a file from, usually one on your own site that sends the file on: worked out for each file, with the file's entry as `file` (`id`, `name`, `url` and whatever your server's answer merged in). A file's own `contentUrl` in state (from that answer, say) comes first. Thumbnails, images and PDFs still show `url`.
+
+```yaml
+- type: ui-file-upload
+  props:
+    bind: attachments
+    url: /data/ticket_attachments
+    contentUrl: "/data/ticket_attachments/{{ file.id }}/file"   # same site: readable, keeps the name
+    downloadEach: true
+```
+
+**Events.** `add` (`{ files }`), `uploaded` and `error` (`{ file }`), `sent` (`{ uploaded, queued, failed, files }`, after `upload.send`), `remove` (`{ file }`: delete it on your server here) and `download` (`{ count }`, and `file` for one file's button), all bubbling, for `on:` actions or a host.
 
 **Keyboard and screen readers.** The zone is a label around the file input, so Tab reaches it and Enter or Space opens the picker. Each file is a button that opens its preview, with its remove (and retry) buttons after it. Additions, uploads, failures and removals are announced; after a removal, focus goes to the next file.
 
-**Props.** `bind` (required), `url`, `params`, `accept`, `multiple` (default true), `maxFiles`, `maxSize`, `view` (`grid` or `list`), `label`, `hint`, `readOnly` (the files only), `removable` (default true), `download` (default true), `zipName`, `emptyText`, `disabled`, `id`; parts `zone` and `files`.
+**Props.** `bind` (required), `url`, `params`, `accept`, `multiple` (default true), `maxFiles`, `maxSize`, `view` (`grid` or `list`), `label`, `hint`, `readOnly` (the files only), `removable` (default true), `download` (default true), `downloadEach`, `contentUrl`, `zipName`, `emptyText`, `disabled`, `id`; parts `zone` and `files`.
 
 ## Chat
 

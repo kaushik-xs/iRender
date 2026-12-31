@@ -1,0 +1,83 @@
+# Block: a ticket's attachments, where each file's `url` is a signed storage address the
+# page can't read (the bucket allows no other site, CORS), as signed lists usually answer.
+# - The upload's `contentUrl` names an address on the page's own site to read each file
+#   from: a click on a file previews the spreadsheet or text from there, and its download
+#   button (`downloadEach`) and Download all read it too. Your server would send the file
+#   on there (here they're the files beside the block).
+# - The table downloads one file per row with the `download` action, which saves it under
+#   its name. A link with `download` to the storage address is saved the same way where
+#   storage allows it, and otherwise followed as before.
+#
+#   cargo run -p irender-cli -- render examples/blocks/attachments-01.yaml --ui-kit --icon-kit -o attachments-01.html
+version: 1
+state:
+  toast: null
+  attachments:
+    - { id: a1, name: expenses.xlsx, size: 2078, url: "https://storage.example.com/tickets/T-1042/expenses.xlsx?X-Amz-Expires=900&X-Amz-Signature=…", status: done }
+    - { id: a2, name: expenses.csv, size: 188, url: "https://storage.example.com/tickets/T-1042/expenses.csv?X-Amz-Expires=900&X-Amz-Signature=…", status: done }
+    - { id: a3, name: notes.txt, size: 214, url: "https://storage.example.com/tickets/T-1042/notes.txt?X-Amz-Expires=900&X-Amz-Signature=…", status: done }
+root:
+  type: element
+  style:
+    min-height: 100svh
+    box-sizing: border-box
+    padding: 32px 16px 80px
+    background: $color.surface
+    color: $color.text
+    font-family: $font.body
+    "@md": { padding: 40px 24px 96px }
+  children:
+    - type: stack
+      style: { max-width: 880px, margin: 0 auto, gap: 24px }
+      children:
+        - type: stack
+          style: { gap: 6px }
+          children:
+            - { type: ui-breadcrumb, props: { items: [ { label: Tickets, href: "#" }, { label: "T-1042" } ] } }
+            - { type: ui-heading, props: { level: 2, text: Attachments } }
+            - { type: ui-text, props: { variant: muted, text: "Files are kept in storage behind signed links. They're previewed and downloaded through this site." } }
+        - type: ui-card
+          props: { title: Files, description: "Click a file to preview it; the arrow saves it." }
+          children:
+            - type: ui-file-upload
+              props:
+                bind: attachments
+                readOnly: true
+                view: list
+                # Read from this site: the signed `url` can't be.
+                contentUrl: "files/{{ file.name }}"
+                downloadEach: true
+                zipName: T-1042-attachments
+        - type: ui-card
+          props: { title: As a table, description: "Each row's Download saves the file under its name." }
+          children:
+            - type: ui-table
+              children:
+                - type: element
+                  props: { tag: thead }
+                  children:
+                    - type: element
+                      props: { tag: tr }
+                      children:
+                        - { type: element, props: { tag: th }, children: [ { type: text, props: { value: Name } } ] }
+                        - { type: element, props: { tag: th }, style: { text-align: right }, children: [ { type: text, props: { value: Size } } ] }
+                        - { type: element, props: { tag: th }, style: { text-align: right }, children: [ { type: text, props: { value: "" } } ] }
+                - type: list
+                  props: { items: "{{ attachments }}", as: f, tag: tbody }
+                  children:
+                    - type: element
+                      props: { tag: tr }
+                      children:
+                        - { type: element, props: { tag: td }, children: [ { type: text, props: { value: "{{ f.name }}" } } ] }
+                        - { type: element, props: { tag: td }, style: { text-align: right, font-variant-numeric: tabular-nums }, children: [ { type: text, props: { value: "{{ f.size }} B" } } ] }
+                        - type: element
+                          props: { tag: td }
+                          style: { text-align: right }
+                          children:
+                            - type: ui-button
+                              props: { label: Download, icon: download, variant: outline, size: sm }
+                              on:
+                                click:
+                                  - { action: download, url: "files/{{ f.name }}", name: "{{ f.name }}" }
+                                  - { action: set_state, key: toast, value: { title: "Saved {{ f.name }}" } }
+    - { type: ui-toaster, props: { bind: toast } }

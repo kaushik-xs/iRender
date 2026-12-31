@@ -76,6 +76,8 @@ pub enum Action {
     /// index, from the document or an expression.
     SetPath { key: String, path: Vec<Val>, value: Val },
     Navigate { url: Val },
+    /// Fetch `url` and save it as `name` (or the name the answer gives); open it if that fails.
+    Download { url: Val, name: Option<Val>, headers: IndexMap<String, Val> },
     /// `invalidates`: source → ids (an id or a list), or `true` for all its records.
     /// `on_success` / `on_error` run with `response` (`{ ok, status, data, error }`) in scope.
     Submit {

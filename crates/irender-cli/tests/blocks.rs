@@ -16,6 +16,7 @@ const BLOCKS: &[(&str, Option<&str>)] = &[
     ("settings", None),
     ("pricing", None),
     ("theme", None),
+    ("attachments-01", None),
 ];
 
 fn render(doc: &str, data: Option<&str>) -> String {

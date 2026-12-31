@@ -903,7 +903,9 @@ ui-file-upload: Files to attach: a drop zone, uploads with progress, the files a
   hint         any  Smaller text under it, e.g. the types and size allowed
   readOnly     bool  Show the files only: no drop zone and no removing
   removable    bool  A remove button on each file (default true)
+  contentUrl   any  Where the preview, Download and Download all read a file from, when its `url` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site, worked out for each file with it in scope, e.g. `/files/{{ file.id }}`. A file's own `contentUrl` (in state, or merged from the upload's answer) comes first. Thumbnails and PDFs still show `url`
   download     bool  A Download all button that saves the files as one zip (default true)
+  downloadEach bool  A download button on each file that has an address (default false)
   zipName      string  The zip's name, without `.zip` (default `attachments`)
   emptyText    any  Shown under a read-only list with no files (default `No files yet.`)
   disabled     any  Boolean or expression
@@ -2794,7 +2796,7 @@ ui-icon: An SVG icon from the icon kit's packs, drawn in the current text colour
   names        any  Every icon `name` may be, written as it will be, for a `name` from state: each is drawn, and the one `name` is shown
   variant      one of: outline, filled  `outline` (default) or `filled`
   size         any  Number (px) or CSS length; default `1em`, the size of the text around it, times the theme's `size.icon`
+  stroke       any  Stroke width in the icon's grid units, e.g. `1` or `1.5` (thinner than the built-in packs' 2); default the icon's own, times the theme's `size.icon-stroke`. Outline drawings only
   label        any  Accessible name. Without one the icon is decorative and hidden from screen readers
   children: no
-  stroke       any  Stroke width in the icon's grid units, e.g. `1` or `1.5` (thinner than the built-in packs' 2); default the icon's own, times the theme's `size.icon-stroke`. Outline drawings only
 ```

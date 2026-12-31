@@ -51,7 +51,13 @@ const PROPS: &[PropDef] = &[
     PropDef::new("hint", PropKind::Any, "Smaller text under it, e.g. the types and size allowed"),
     PropDef::new("readOnly", PropKind::Bool, "Show the files only: no drop zone and no removing"),
     PropDef::new("removable", PropKind::Bool, "A remove button on each file (default true)"),
+    PropDef::new(
+        "contentUrl",
+        PropKind::Any,
+        "Where the preview, Download and Download all read a file from, when its `url` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site, worked out for each file with it in scope, e.g. `/files/{{ file.id }}`. A file's own `contentUrl` (in state, or merged from the upload's answer) comes first. Thumbnails and PDFs still show `url`",
+    ),
     PropDef::new("download", PropKind::Bool, "A Download all button that saves the files as one zip (default true)"),
+    PropDef::new("downloadEach", PropKind::Bool, "A download button on each file that has an address (default false)"),
     PropDef::new("zipName", PropKind::String, "The zip's name, without `.zip` (default `attachments`)"),
     PropDef::new("emptyText", PropKind::Any, "Shown under a read-only list with no files (default `No files yet.`)"),
     PropDef::new("disabled", PropKind::Any, "Boolean or expression"),
@@ -64,16 +70,17 @@ fn pairs(p: &[(&str, &str)]) -> StyleBlock {
 
 /// `params`, with templates that read `file` left for the browser to work out for each file
 /// (`file` is a name only it knows), and the others as [`dynamic`](crate::data_table::dynamic).
-fn per_file(cx: &mut RenderCx<'_>, node: &Node, v: &Val) -> Result<Json, RenderError> {
+/// The same for `contentUrl`, with the whole file entry as `file`.
+fn per_file(cx: &mut RenderCx<'_>, node: &Node, prop: &str, v: &Val) -> Result<Json, RenderError> {
     match v {
         Val::Tpl(t) if t.references(&|r| r == "file") => Ok(json!({ "$irender": cx.client_val_js(v, &["file"]) })),
         Val::Lit(Json::String(s)) if irender_core::Template::is_template(s) => {
-            let t = irender_core::Template::parse(s).map_err(|e| RenderError::new(node, format!("`params`: {e}")))?;
-            per_file(cx, node, &Val::Tpl(t))
+            let t = irender_core::Template::parse(s).map_err(|e| RenderError::new(node, format!("`{prop}`: {e}")))?;
+            per_file(cx, node, prop, &Val::Tpl(t))
         }
-        Val::Lit(Json::Array(items)) => Ok(Json::Array(items.iter().map(|i| per_file(cx, node, &Val::Lit(i.clone()))).collect::<Result<_, _>>()?)),
-        Val::Lit(Json::Object(o)) => Ok(Json::Object(o.iter().map(|(k, x)| Ok((k.clone(), per_file(cx, node, &Val::Lit(x.clone()))?))).collect::<Result<_, RenderError>>()?)),
-        other => crate::data_table::dynamic(cx, node, "params", other),
+        Val::Lit(Json::Array(items)) => Ok(Json::Array(items.iter().map(|i| per_file(cx, node, prop, &Val::Lit(i.clone()))).collect::<Result<_, _>>()?)),
+        Val::Lit(Json::Object(o)) => Ok(Json::Object(o.iter().map(|(k, x)| Ok((k.clone(), per_file(cx, node, prop, &Val::Lit(x.clone()))?))).collect::<Result<_, RenderError>>()?)),
+        other => crate::data_table::dynamic(cx, node, prop, other),
     }
 }
 
@@ -294,7 +301,11 @@ impl Component for FileUpload {
         crate::sheets(cx);
         cx.global_js("ui-file-upload", SCRIPT);
         let params = match node.prop("params") {
-            Some(p) => per_file(cx, node, p)?,
+            Some(p) => per_file(cx, node, "params", p)?,
+            None => Json::Null,
+        };
+        let content_url = match node.prop("contentUrl") {
+            Some(p) => per_file(cx, node, "contentUrl", p)?,
             None => Json::Null,
         };
         let url = match node.prop("url") {
@@ -328,6 +339,7 @@ impl Component for FileUpload {
             "bind": key, "url": url, "params": params, "accept": accept, "multiple": multiple,
             "maxFiles": max_files, "maxSize": max_size, "view": view, "removable": removable, "readOnly": read_only,
             "hold": flag(cx, "hold", false), "input": cx.eval(&id),
+            "contentUrl": content_url, "downloadEach": flag(cx, "downloadEach", false),
             "zipName": cx.prop_string(node, "zipName").unwrap_or_else(|| cx.label("attachments")),
         });
         for (k, v) in [("sign", sign), ("complete", complete), ("headers", headers), ("resumable", resumable)] {

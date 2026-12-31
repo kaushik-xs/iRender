@@ -2363,6 +2363,8 @@ root: …
 "{size}, not sent yet": "{size}, not sent yet"
 "Try {name} again": "Try {name} again"
 "Try again": "Try again"
+"Download {name}": "Download {name}"
+"Download": "Download"
 "Remove {name}": "Remove {name}"
 "Remove": "Remove"
 "{n} files, {size}": { one: "{n} file, {size}", other: "{n} files, {size}" }
@@ -2370,6 +2372,7 @@ root: …
 "Not uploaded yet, so there's nothing to show.": "Not uploaded yet, so there's nothing to show."
 "No preview for this kind of file. Download it to open it.": "No preview for this kind of file. Download it to open it."
 "Couldn't show this file ({error}).": "Couldn't show this file ({error})."
+"Open in a new tab": "Open in a new tab"
 "{n} of {count}": "{n} of {count}"
 "Preparing the zip": "Preparing the zip"
 "Downloaded {n} files": { one: "Downloaded {n} file", other: "Downloaded {n} files" }

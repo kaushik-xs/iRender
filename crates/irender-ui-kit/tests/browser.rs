@@ -4958,6 +4958,121 @@ fn file_upload_held_in_chrome() {
     );
 }
 
+/// Files as storage serves them: `/open/<name>` lets any site read it (CORS, and its
+/// `Content-Disposition` exposed), `/closed/<name>` doesn't, like a signed bucket address.
+/// `/open/named` names itself `résumé.csv`.
+fn cors_storage_server() -> u16 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]);
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = "a,b\n1,2\n";
+            let head = if path.starts_with("/open/") {
+                let named = if path == "/open/named" { "Content-Disposition: attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.csv\r\n" } else { "" };
+                format!("HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Expose-Headers: Content-Disposition\r\n{named}")
+            } else if path.starts_with("/closed/") {
+                "HTTP/1.1 200 OK\r\n".to_string()
+            } else {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            };
+            let _ = stream.write_all(format!("{head}Content-Type: text/csv\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        }
+    });
+    port
+}
+
+/// Downloads from another site: the `download` action (its name, the server's name, and
+/// one that can't be read opened in a new tab), links with `download` saved under their
+/// name or followed as before, and `ui-file-upload`'s `contentUrl` and `downloadEach`.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn downloads_keep_their_names_from_other_sites_in_chrome() {
+    let port = cors_storage_server();
+    let at = |p: &str| format!("http://127.0.0.1:{port}{p}");
+    let link = |id: &str, href: String, name: &str, text: &str| serde_json::json!({ "type": "element", "props": { "tag": "a" },
+        "attrs": { "id": id, "href": href, "download": name }, "children": [{ "type": "text", "props": { "value": text } }] });
+    let doc = serde_json::json!({ "version": 1,
+        "state": {
+            "files": [{ "id": "f1", "name": "sheet.csv", "size": 8, "url": at("/closed/sheet.csv") }],
+            "plain": [{ "id": "p1", "name": "sheet.csv", "size": 8, "url": at("/closed/sheet.csv") }] },
+        "root": { "type": "stack", "children": [
+            { "type": "button", "attrs": { "id": "named" }, "props": { "label": "Named" }, "on": { "click": { "action": "download", "url": at("/open/report"), "name": "report.csv" } } },
+            { "type": "button", "attrs": { "id": "server" }, "props": { "label": "Server's name" }, "on": { "click": { "action": "download", "url": at("/open/named") } } },
+            { "type": "button", "attrs": { "id": "closed" }, "props": { "label": "Closed" }, "on": { "click": { "action": "download", "url": at("/closed/x.csv"), "name": "x.csv" } } },
+            link("link", at("/open/l.csv"), "link.csv", "Open link"),
+            link("shut", at("/closed/l.csv"), "shut.csv", "Closed link"),
+            { "type": "ui-file-upload", "attrs": { "id": "up" }, "props": { "bind": "files", "readOnly": true, "downloadEach": true,
+                "contentUrl": format!("{}{{{{ file.name }}}}", at("/open/")) } },
+            { "type": "ui-file-upload", "attrs": { "id": "old" }, "props": { "bind": "plain", "readOnly": true } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f) => { for (let i = 0; i < 500 && !f(); i++) await wait(10); };
+      const $ = (s, from = document) => from.querySelector(s);
+      // What would be saved or opened, instead of saving or opening it.
+      const saved = [], opened = [], navs = [];
+      const short = (h) => h.startsWith("blob:") ? "blob" : h.replace(/^http:\/\/127\.0\.0\.1:\d+/, "");
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.href.startsWith("blob:")) saved.push(this.download + " saved " + short(this.href));
+        else this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      };
+      window.open = (u, t) => opened.push(short(u) + " " + t);
+      // Last on the way up: a link the runtime left alone would be followed.
+      window.addEventListener("click", (e) => { const a = e.target.closest?.("a[href]"); if (a && !a.href.startsWith("blob:")) { if (!e.defaultPrevented) navs.push(a.download + " followed " + short(a.href)); e.preventDefault(); } });
+      const events = [];
+      document.addEventListener("irender:downloaded", (e) => events.push("downloaded " + e.detail.name));
+      document.addEventListener("irender:error", () => events.push("error"));
+      const click = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      try {
+        click($("#named")); await until(() => saved.length === 1);
+        click($("#server")); await until(() => saved.length === 2);
+        click($("#closed")); await until(() => opened.length === 1);
+        log("action", saved.join(", "), "|", opened.join(", "), "|", events.join(", "));
+        click($("#link")); await until(() => saved.length === 3);
+        click($("#shut")); await until(() => navs.length === 1);
+        log("links", saved[2], "|", navs.join(", "));
+        const U = $("#up");
+        $("[data-up-open]", U).click();
+        await until(() => $("[data-up-body] table", U));
+        log("preview", [...U.querySelectorAll("[data-up-body] td")].map((t) => t.textContent).join("|"), short($("[data-up-save]", U).href));
+        $("[data-up-preview]", U).close();
+        $("[data-up-download]", U).click(); await until(() => saved.length === 4);
+        log("each", saved[3], $("[data-up-download]", U).getAttribute("aria-label"));
+        const O = $("#old");
+        $("[data-up-open]", O).click();
+        await until(() => $("[data-up-none]", O));
+        const away = $("[data-up-away]", O);
+        log("old", !!$("[data-up-download]", O), away?.textContent, short(away?.href ?? ""), away?.target);
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("downloads", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "action report.csv saved blob, résumé.csv saved blob | /closed/x.csv _blank | downloaded report.csv, downloaded résumé.csv, error",
+            "links link.csv saved blob | shut.csv followed /closed/l.csv",
+            "preview 1|2 /open/sheet.csv",
+            "each sheet.csv saved blob Download sheet.csv",
+            "old false Open in a new tab /closed/sheet.csv _blank",
+        ]
+    );
+}
+
 /// File upload: checks against accept, size and count; uploads with the server's answer
 /// merged in; errors and retry; removing; the preview of CSV, text and .xlsx; files kept
 /// in the browser without a `url`; and Download all as a zip.

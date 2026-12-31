@@ -61,6 +61,31 @@
     return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: i && n < 10 ? 1 : 0 }).format(n)} ${units[i]}`;
   };
   const href = (f) => blobs.get(String(f.id)) ?? f.url ?? null;
+  // Where a file's bytes are read from (the preview, Download, the zip): its own
+  // `contentUrl`, the `contentUrl` prop worked out for it, or its `url`.
+  const contentUrl = (f) => {
+    if (typeof f.contentUrl === "string" && f.contentUrl) return f.contentUrl;
+    const u = cfg.contentUrl == null ? null : resolve(cfg.contentUrl, f);
+    return typeof u === "string" && u ? u : null;
+  };
+  const source = (f) => blobs.get(String(f.id)) ?? contentUrl(f) ?? f.url ?? null;
+  // Saving one file: in the browser it's already a link; else `window.__irender.save`
+  // reads it (and keeps its name), and one it can't read opens in a new tab.
+  async function saveOne(f) {
+    const src = source(f);
+    if (!src) return;
+    if (blobs.has(String(f.id)) || !window.__irender?.save) {
+      const a = make("a", { href: src, download: f.name || "", "data-i-plain": "" });
+      document.body.append(a), a.click(), a.remove();
+    } else {
+      try {
+        await window.__irender.save(src, f.name || "");
+      } catch {
+        window.open(f.url || src, "_blank", "noopener");
+      }
+    }
+    api.emit("download", { count: 1, file: f });
+  }
 
   // ---- checking files against `accept`, `maxSize` and `maxFiles`
   function accepted(file) {
@@ -376,6 +401,7 @@
   const svgs = {
     remove: '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
     retry: '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/></svg>',
+    download: '<svg width="14" height="14" style="width:calc(14px * var(--size-icon, 1));height:calc(14px * var(--size-icon, 1))" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>',
     file: '<svg width="22" height="22" style="width:calc(22px * var(--size-icon, 1));height:calc(22px * var(--size-icon, 1))" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5h8l4.5 4.5v14.5H6z"/><path d="M14 2.5V7h4.5"/></svg>',
   };
   const make = (tag, attrs = {}, text) => {
@@ -413,6 +439,11 @@
       b.innerHTML = svgs.retry;
       actions.append(b);
     }
+    if (cfg.downloadEach && source(f) && f.status !== "uploading") {
+      const b = make("button", { type: "button", "data-up-download": "", "aria-label": L("Download {name}", { name: f.name }), title: L("Download") });
+      b.innerHTML = svgs.download;
+      actions.append(b);
+    }
     if (cfg.removable) {
       const b = make("button", { type: "button", "data-up-remove": "", "aria-label": L("Remove {name}", { name: f.name }), title: L("Remove") });
       b.innerHTML = svgs.remove;
@@ -448,7 +479,7 @@
   let current = 0;
   async function body(f) {
     const box = make("div", { "data-up-body": "" });
-    const src = href(f), k = kind(f), e = ext(f.name);
+    const src = href(f), read = source(f), k = kind(f), e = ext(f.name);
     const none = (why) => {
       const n = make("div", { "data-up-none": "" });
       const icon = make("span", { "data-ext": "" });
@@ -460,14 +491,23 @@
     try {
       if (k === "image") box.append(make("img", { src, alt: f.name }));
       else if (k === "pdf") box.append(make("iframe", { src, title: f.name }));
-      else if (["csv", "tsv"].includes(e)) box.append(table(Z.csv(await (await fetch(src)).text(), e === "tsv" ? "\t" : ","), f.name));
-      else if (e === "xlsx") box.append(table(await Z.xlsx(await (await fetch(src)).arrayBuffer()), f.name));
-      else if (k === "text") box.append(make("pre", {}, (await (await fetch(src)).text()).slice(0, 200000)));
+      else if (["csv", "tsv"].includes(e)) box.append(table(Z.csv(await (await got(read)).text(), e === "tsv" ? "\t" : ","), f.name));
+      else if (e === "xlsx") box.append(table(await Z.xlsx(await (await got(read)).arrayBuffer()), f.name));
+      else if (k === "text") box.append(make("pre", {}, (await (await got(read)).text()).slice(0, 200000)));
       else box.append(none(L("No preview for this kind of file. Download it to open it.")));
     } catch (err) {
-      box.replaceChildren(none(L("Couldn't show this file ({error}).", { error: err.message })));
+      // Often another site that doesn't let this page read it (CORS): it can still be opened.
+      const n = none(L("Couldn't show this file ({error}).", { error: err.message }));
+      if (f.url && !blobs.has(String(f.id))) n.append(make("a", { href: f.url, target: "_blank", rel: "noopener", "data-up-away": "" }, L("Open in a new tab")));
+      box.replaceChildren(n);
     }
     return box;
+  }
+  // A fetch that fails on an error answer too, so the preview says so.
+  async function got(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res;
   }
   let shownId = null;
   async function show(i) {
@@ -479,7 +519,7 @@
     $("[data-up-count]", dialog).textContent = L("{n} of {count}", { n: current + 1, count: all.length });
     for (const b of dialog.querySelectorAll("[data-up-prev], [data-up-next]")) b.hidden = all.length < 2;
     const save = $("[data-up-save]", dialog);
-    const src = href(f);
+    const src = blobs.get(String(f.id)) ?? contentUrl(f) ?? f.url ?? null;
     save.hidden = !src;
     if (src) Object.assign(save, { href: src, download: f.name });
     if (shownId === f.id && $("[data-up-body]", dialog).childElementCount) return;
@@ -517,9 +557,9 @@
     try {
       const used = new Map(), entries = [];
       for (const f of files()) {
-        const src = href(f);
+        const src = source(f);
         if (!src) continue;
-        const bytes = local.has(String(f.id)) ? new Uint8Array(await local.get(String(f.id)).arrayBuffer()) : new Uint8Array(await (await fetch(src)).arrayBuffer());
+        const bytes = local.has(String(f.id)) ? new Uint8Array(await local.get(String(f.id)).arrayBuffer()) : new Uint8Array(await (await got(src)).arrayBuffer());
         // Two files of the same name get (2), (3), … so neither is lost.
         let name = f.name || "file", n = used.get(name) ?? 0;
         used.set(name, n + 1);
@@ -570,7 +610,8 @@
   list.addEventListener("click", (e) => {
     const id = e.target.closest("[data-up-file]")?.getAttribute("data-up-file");
     if (!id) return;
-    if (e.target.closest("[data-up-remove]")) remove(id);
+    if (e.target.closest("[data-up-download]")) saveOne(files().find((f) => String(f.id) === id));
+    else if (e.target.closest("[data-up-remove]")) remove(id);
     else if (e.target.closest("[data-up-retry]")) send(id);
     else if (e.target.closest("[data-up-open]")) open(id);
   });

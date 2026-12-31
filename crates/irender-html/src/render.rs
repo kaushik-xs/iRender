@@ -1242,6 +1242,18 @@ impl<'a> RenderCx<'a> {
                 out.push_str("{\"a\":\"nav\",\"u\":");
                 val(out, url);
             }
+            Action::Download { url, name, headers } => {
+                out.push_str("{\"a\":\"download\",\"u\":");
+                val(out, url);
+                if let Some(n) = name {
+                    out.push_str(",\"n\":");
+                    val(out, n);
+                }
+                if !headers.is_empty() {
+                    out.push_str(",\"h\":");
+                    map(out, headers);
+                }
+            }
             Action::Submit { endpoint, method, body, into, invalidates, headers, on_success, on_error } => {
                 out.push_str("{\"a\":\"submit\",\"e\":");
                 val(out, endpoint);

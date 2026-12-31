@@ -1181,7 +1181,9 @@ ui-file-upload: Files to attach: a drop zone, uploads with progress, the files a
   hint         any  Smaller text under it, e.g. the types and size allowed
   readOnly     bool  Show the files only: no drop zone and no removing
   removable    bool  A remove button on each file (default true)
+  contentUrl   any  Where the preview, Download and Download all read a file from, when its `url` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site, worked out for each file with it in scope, e.g. `/files/{{ file.id }}`. A file's own `contentUrl` (in state, or merged from the upload's answer) comes first. Thumbnails and PDFs still show `url`
   download     bool  A Download all button that saves the files as one zip (default true)
+  downloadEach bool  A download button on each file that has an address (default false)
   zipName      string  The zip's name, without `.zip` (default `attachments`)
   emptyText    any  Shown under a read-only list with no files (default `No files yet.`)
   disabled     any  Boolean or expression
@@ -3072,9 +3074,9 @@ ui-icon: An SVG icon from the icon kit's packs, drawn in the current text colour
   names        any  Every icon `name` may be, written as it will be, for a `name` from state: each is drawn, and the one `name` is shown
   variant      one of: outline, filled  `outline` (default) or `filled`
   size         any  Number (px) or CSS length; default `1em`, the size of the text around it, times the theme's `size.icon`
+  stroke       any  Stroke width in the icon's grid units, e.g. `1` or `1.5` (thinner than the built-in packs' 2); default the icon's own, times the theme's `size.icon-stroke`. Outline drawings only
   label        any  Accessible name. Without one the icon is decorative and hidden from screen readers
   children: no
-  stroke       any  Stroke width in the icon's grid units, e.g. `1` or `1.5` (thinner than the built-in packs' 2); default the icon's own, times the theme's `size.icon-stroke`. Outline drawings only
 ```
 
 
@@ -3144,7 +3146,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
 - **attrs** accept any HTML attribute and override the component's defaults.
 - **style** accepts any CSS property, including nested `:pseudo`, `&selector`, `@breakpoint`, `@variant` and `@media …` blocks. Numbers get `px` where it makes sense, and `$tokens` compile to `var(--…)`.
 - **parts** style a component's inner elements.
-- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `submit`, `call`, `wait`, `debounce`, `prevent`, `repeat` and `run`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too. For the browser's keyboard events it's `{ key, code, shift, ctrl, alt, meta, repeat }`, for `input` and `change` `{ value, checked }` (the control's), and for its other events and `mount` it's null; the `$` keeps it apart from a state key called `event`.
+- **on** maps DOM events to declarative actions: `set_state`, `navigate`, `download`, `submit`, `call`, `wait`, `debounce`, `prevent`, `repeat` and `run`. A `call` dispatches an `irender:call` DOM event for the host app to handle; a kit's own calls (`flow.fit`, `map.center`) go to the kit as `irender:kit-call` instead, so the host never sees them. A `wait` (`{ "action": "wait", "ms": 3000 }`, at most 60 000) pauses before the next action, e.g. to hide a message again. An event is a DOM event (`click`, `input`) or `mount`, or one a component sends: lowercase, with `-` between words (`read-all`). A component's event says what happened, and its actions read that as `$event`: `on: { archive: { action: submit, endpoint: "/api/inbox/{{ $event.item.id }}/archive" } }`. Each component's README lists its events and what they carry. `$event` is in scope in `when`, `on_success` and `on_error` too. For the browser's keyboard events it's `{ key, code, shift, ctrl, alt, meta, repeat }`, for `input` and `change` `{ value, checked }` (the control's), and for its other events and `mount` it's null; the `$` keeps it apart from a state key called `event`.
   - **`debounce`** (`{ action: debounce, ms: 350 }`, at most 60 000) pauses like `wait`, but when the same event comes again meanwhile, the earlier run stops there: only the last of a burst goes on. A search box that asks the server once typing pauses: `on: { input: [ { action: debounce, ms: 300 }, { action: submit, method: GET, endpoint: /api/search, body: { q: "{{ $event.value }}" }, into: hits } ] }`.
   - **`prevent`** stops the browser doing what it would with the event (typing the key, following the link, sending the form), usually with a `when`. Enter or a comma adds a tag, and the comma isn't typed:
 
@@ -3155,6 +3157,7 @@ See [`examples/`](https://github.com/kaushik-xs/iRender/blob/main/examples/READM
         - { action: set_state, key: tags, value: "{{ toggle(tags, trim(draft)) }}", when: "{{ ($event.key == ',' || $event.key == 'Enter') && trim(draft) != '' }}" }
     ```
   - **`repeat`** runs its `actions`, then again every `every` ms (100 to 3 600 000) while `while` is true (checked before each round), at most `times` rounds, and stops when its element is gone; it waits while the tab is hidden. Polling a job until it's done: `on: { mount: { action: repeat, every: 600, while: "{{ job.status != 'ready' }}", actions: { action: submit, method: GET, endpoint: "/api/jobs/{{ job.id }}", into: job } } }`. The actions after it wait until it stops.
+  - **`download`** (`{ action: download, url: "/files/{{ f.id }}", name: "{{ f.name }}" }`) saves a file; see [downloads](#downloads).
   - **`run`** (`{ action: run, name: redraft }`) runs one of the document's named lists of actions (below), as if written there.
   - **A `call` can be waited for:** a handler that works on hands its promise to `event.detail.wait(promise)`, and the actions after the call wait for it, e.g. a sign-out that tells the server before it navigates. Kits' calls that take time do this.
   - **`push.subscribe` and `push.unsubscribe`** are built in, so any element can run them (a menu item, a sign-out link, a settings switch). They fire `ui-push-opt-in`'s events on that element: `subscribe` (`{ subscription, endpoint, topics }`), `unsubscribe` (`{ endpoint, subscription }`, before the browser lets it go), `refused` and `failed` (`{ error }`), and the actions after the call wait for theirs. `push.subscribe` takes `{ publicKey, topics }`; a subscription under another key is swapped. Any `ui-push-opt-in` on the page shows the change.
@@ -3444,6 +3447,20 @@ state: { section: A, density: comfortable }
 remember: [section, density]
 url: [section]
 ```
+
+### Downloads
+
+A browser keeps a link's `download` name only for a file on the page's own site. For one on another (a signed storage address, a CDN) it ignores it and opens the file, which for a PDF or a picture means leaving the page. So the runtime saves such files itself:
+
+- **The `download` action** fetches `url` and saves what comes back as `name` (default: the name the server gives in `Content-Disposition`, else the last part of the address). `headers` are sent with it; `defaults.submit.headers` aren't, since the file may be on another site. It fires `irender:downloaded` (`{ url, name }`). If the file can't be read from the page (the site doesn't allow yours, CORS, or answers an error), it fires `irender:error` and opens `url` in a new tab instead.
+
+  ```yaml
+  - type: button
+    props: { label: Download }
+    on: { click: { action: download, url: "{{ row.attachmentPath }}", name: "{{ row.attachmentName }}" } }
+  ```
+- **Links with `download`** to another site (`https:` or `http:`) are saved the same way when clicked, the kits' download links among them. One that can't be read is followed as before, so nothing that worked stops working. Links on the page's own site and `blob:` links are left to the browser, and so are clicks with a modifier key (a new tab) and links marked `data-i-plain`.
+- **Reading needs the other site's say-so.** Fetching a file from another site needs that site to allow yours (CORS). Where it doesn't, there are two ways to keep the name: an address on your own site that sends the file on (a route on your server), or a signed address that names it (S3's and GCS's `response-content-disposition=attachment; filename="…"`), which saves under that name even when followed.
 
 ### `mount` actions
 
@@ -4119,6 +4136,7 @@ theme:
 | `gap` | tight, default, roomy | `space.gap`: 0.75, 1, 1.25 |
 | `control-size` | small, default, large | `size.control`: 0.889, 1, 1.111 (32, 36, 40px controls) |
 | `icon-size` | small, default, large | `size.icon`: 0.875, 1, 1.25 |
+| `icon-stroke` | thin, light, default | `size.icon-stroke`: 0.5, 0.75, 1 (the icon kit's 2 px strokes at 1, 1.5, 2); outline `ui-icon`s without their own `stroke` |
 | `text-size` | small, default, large | `font.scale`: 0.9, 1, 1.125 |
 | `font` | sans (default), serif, mono, or a web font (below) | `font.body` |
 | `heading-font` | same as text (default), sans, serif, mono, or a web font | `font.heading`: titles and headings |
@@ -4136,7 +4154,6 @@ theme:
 - **The page's text:** every page rendered with the kit gets `font.body` on its `body`, and the line height and letter spacing once those options are picked (at no specificity, so a document's own styles win). An element with `data-theme-font`, `data-theme-line-height` or `data-theme-letter-spacing` gets them for its part of the page. Line height, letter spacing and heading font have no value until picked, so their defaults can't undo a choice made further up the page.
 - **Custom colours:** `ui-theme-colors` takes a primary and a second brand colour as hex (`#rgb` or `#rrggbb`, nothing else), typed or picked. They're kept in `localStorage` (`irender-theme-custom`) and set on `<html>` while the palette's `custom` choice is picked, with a hover shade, a ring and dark or light text on them (whichever reads better) derived from each. A gradient end after each makes its fills a gradient, 135° (to the bottom right) or the direction picked under them (stored as `angle`) (darker on hover, text chosen for both ends); clearing it goes back to the plain colour. The backgrounds are kept per mode (`card` for light, `card-dark` for dark): the fields show and set the mode showing, and the heading says which. Clearing a field goes back to the theme's colour. The chart kit's `custom` chart colours are built from the same two, and setting a colour picks them too unless a chart scheme was picked by hand; Reset puts both back. In script: `window.__irenderTheme.custom()` and `.setCustom("primary", "#1e3a8a")`.
 - **Text on a background:** a background the theme's text doesn't read on gets text of its own. A custom background from `ui-theme-colors` that's dark in light mode (or light in dark) sets `color.on-<name>` (`on-background`, `on-card`, `on-popover`, `on-dialog`, `on-sheet`, `on-sidebar`) to light or dark text; a theme can set them too, with `color.header` and `color.on-header`. While one is set, the early script marks `<html>` with `data-on-<name>`, and inside cards, alerts, popovers and menus, dialogs, sheets, the sidebar and the header the text, muted text (62% of it), borders (18%), hovers and fills (8%) and controls' surface are worked out from it and the background. The calendar's, data table's and a few newer components' panels don't follow it yet, nor a choice made on part of a page.
-| `icon-stroke` | thin, light, default | `size.icon-stroke`: 0.5, 0.75, 1 (the icon kit's 2 px strokes at 1, 1.5, 2); outline `ui-icon`s without their own `stroke` |
 - **Your own:** add choices to an option (`theme.options.palette.choices.brand`) or options of your own (`theme.options.shadow`); `ui-theme-option` picks those too. The [theme block](https://github.com/kaushik-xs/iRender/blob/main/examples/blocks/theme.yaml) does both.
 - **In script:** `window.__irenderTheme.option("palette")` and `.setOption("palette", "rose")`; changes fire `irender:theme-option`.
 
@@ -4955,15 +4972,26 @@ The block [`kanban-03`](https://github.com/kaushik-xs/iRender/blob/main/examples
 
 **Checks.** Files that don't match `accept` (extensions like `.pdf`, types like `image/*`), that are over `maxSize` (bytes, or `10 MB`, `500 KB`), or that would go past `maxFiles` are left out, each with a reason under the zone. `multiple: false` keeps one file, replacing it with the next.
 
-**Preview.** A click on a file opens it in a panel: images, PDFs (in the browser's viewer), CSV and Excel `.xlsx` sheets as a table (the first sheet, first 500 rows), and text. Arrows (and Left and Right) go through the files, and Download saves the one shown. Other kinds offer the download. No libraries: `.xlsx` is unzipped with the browser's `DecompressionStream`.
+**Preview.** A click on a file opens it in a panel: images, PDFs (in the browser's viewer), CSV and Excel `.xlsx` sheets as a table (the first sheet, first 500 rows), and text. Arrows (and Left and Right) go through the files, and Download saves the one shown, under its name even from another site (the page fetches it; see [downloads](https://github.com/kaushik-xs/iRender/blob/main/README.md#downloads)). Other kinds offer the download. A sheet or text that can't be read from the page says why and offers to open the file in a new tab. No libraries: `.xlsx` is unzipped with the browser's `DecompressionStream`.
 
-**Download all** saves the files as one zip (`zipName`, default `attachments`), named so that two files of the same name both arrive. Files on a server are fetched, so they must be on the same site or allow it (CORS).
+**Download all** saves the files as one zip (`zipName`, default `attachments`), named so that two files of the same name both arrive. Files on a server are fetched, so they must be on the same site or allow it (CORS). **`downloadEach: true`** puts a download button on each file too.
 
-**Events.** `add` (`{ files }`), `uploaded` and `error` (`{ file }`), `sent` (`{ uploaded, queued, failed, files }`, after `upload.send`), `remove` (`{ file }`: delete it on your server here) and `download` (`{ count }`), all bubbling, for `on:` actions or a host.
+**Files the page can't read.** A sheet's or text's preview, Download and the zip need the file's bytes, and a signed storage address (`url`) often can't be read from your page: the storage doesn't allow your site (CORS), though links and pictures from it still work. `contentUrl` gives another address to read a file from, usually one on your own site that sends the file on: worked out for each file, with the file's entry as `file` (`id`, `name`, `url` and whatever your server's answer merged in). A file's own `contentUrl` in state (from that answer, say) comes first. Thumbnails, images and PDFs still show `url`.
+
+```yaml
+- type: ui-file-upload
+  props:
+    bind: attachments
+    url: /data/ticket_attachments
+    contentUrl: "/data/ticket_attachments/{{ file.id }}/file"   # same site: readable, keeps the name
+    downloadEach: true
+```
+
+**Events.** `add` (`{ files }`), `uploaded` and `error` (`{ file }`), `sent` (`{ uploaded, queued, failed, files }`, after `upload.send`), `remove` (`{ file }`: delete it on your server here) and `download` (`{ count }`, and `file` for one file's button), all bubbling, for `on:` actions or a host.
 
 **Keyboard and screen readers.** The zone is a label around the file input, so Tab reaches it and Enter or Space opens the picker. Each file is a button that opens its preview, with its remove (and retry) buttons after it. Additions, uploads, failures and removals are announced; after a removal, focus goes to the next file.
 
-**Props.** `bind` (required), `url`, `params`, `accept`, `multiple` (default true), `maxFiles`, `maxSize`, `view` (`grid` or `list`), `label`, `hint`, `readOnly` (the files only), `removable` (default true), `download` (default true), `zipName`, `emptyText`, `disabled`, `id`; parts `zone` and `files`.
+**Props.** `bind` (required), `url`, `params`, `accept`, `multiple` (default true), `maxFiles`, `maxSize`, `view` (`grid` or `list`), `label`, `hint`, `readOnly` (the files only), `removable` (default true), `download` (default true), `downloadEach`, `contentUrl`, `zipName`, `emptyText`, `disabled`, `id`; parts `zone` and `files`.
 
 ## Chat
 
@@ -6745,6 +6773,7 @@ cargo run -p irender-cli -- icons --json       # for tooling, or as page data
 | `names` | Every icon `name` may be, written as `name` will be (`[check, clock, close]`), for a `name` from state. |
 | `variant` | `outline` (default) or `filled`. |
 | `size` | Number (px) or CSS length. Default `1em`, the size of the text around it. May use state. |
+| `stroke` | Stroke width in the icon's grid units, e.g. `1.5` or `1`. Default: the icon's own (2 for the built-in packs) times the theme's `size.icon-stroke`. Outline drawings only. |
 | `label` | Accessible name (`role="img"`, `aria-label`). Without it the icon is decorative and `aria-hidden`. |
 
 - Strokes are 2 grid units, the width the icons are drawn and spaced for. Thinner looks lighter and keeps every icon's shape: `stroke: 1.5` on one icon, or the theme's `size.icon-stroke` (a factor, 1 by default; the ui-kit's `icon-stroke` option sets it to 0.75 or 0.5) for every icon at its own width. A given `stroke` stays as given. It's set as CSS on the `<svg>`, so it beats the root's `stroke-width` while shapes that set their own keep it. Only outline drawings change: a filled drawing's stroke is part of its silhouette, and logos have no stroke. Icons that are the same in both styles (`check`, arrows) change in both. `stroke` can't come from state.
@@ -6773,7 +6802,6 @@ cargo run -p irender-cli -- icons --json       # for tooling, or as page data
 | `accounting` | Accounting operations: payables and receivables, accounts and entries, notes, accruals and depreciation, assets and cost centres, close and tax. |
 | `agriculture` | Farming: machinery, crops, fields, irrigation, soil, livestock, beekeeping and harvest. |
 | `automotive` | Road vehicles: cars, bikes and buses, mobility services, dealerships, keys and plates, parts, servicing, dashboard warnings and roadside help. |
-| `stroke` | Stroke width in the icon's grid units, e.g. `1.5` or `1`. Default: the icon's own (2 for the built-in packs) times the theme's `size.icon-stroke`. Outline drawings only. |
 | `aviation` | Airports and flight: aircraft, terminals, gates, runways, baggage, security and flight status. |
 | `banking` | Banks and payments: branches and ATMs, cards and wallets, cash, accounts, transfers, lending, currencies and compliance. |
 | `construction` | Building sites and real estate: heavy equipment, trades and tools, plans, buildings, site paperwork and safety. |
