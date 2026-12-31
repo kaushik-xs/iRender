@@ -367,6 +367,14 @@
     }
   };
   const viewable = () => shown().filter((f) => !f.folder);
+  // Where a file is read from (its text, Download): its own `contentUrl`, the
+  // `contentUrl` prop worked out with it as `file`, or its `url`.
+  const contentUrl = (f) => {
+    if (typeof f.contentUrl === "string" && f.contentUrl) return safeUrl(f.contentUrl);
+    let u = cfg.contentUrl;
+    if (isObj(u) && "$irender" in u) u = window.__irender.evaluate(u.$irender, { ...api.state, file: f });
+    return typeof u === "string" && u ? safeUrl(u) : null;
+  };
   // Labels: "Preview", "Previous file", "Next file", "Close", "Download", "{n} of {count}", "No preview for this kind of file.", "Couldn't show this file ({error}).", "Loading…"
   async function previewBody(f) {
     const box = h("div", { "data-fm-preview-body": true });
@@ -379,12 +387,16 @@
       else if (kind === "video") box.append(h("video", { src, controls: true, preload: "metadata" }));
       else if (kind === "audio") box.append(h("audio", { src, controls: true, preload: "metadata" }));
       else if (TEXT.test(f.name)) {
-        const res = await fetch(src);
+        const res = await fetch(contentUrl(f) ?? src);
         if (!res.ok) throw new Error(String(res.status));
         box.append(h("pre", {}, (await res.text()).slice(0, 200000)));
       } else none(L("No preview for this kind of file."));
     } catch (e) {
-      box.replaceChildren(h("p", { "data-fm-preview-none": true }, L("Couldn't show this file ({error}).", { error: e.message })));
+      // Often another site that doesn't let this page read it (CORS): it can still be opened.
+      const p = h("p", { "data-fm-preview-none": true }, L("Couldn't show this file ({error}).", { error: e.message }));
+      const away = safeUrl(f.url);
+      if (away) p.append(" ", h("a", { href: away, target: "_blank", rel: "noopener", "data-fm-preview-away": true }, L("Open in a new tab")));
+      box.replaceChildren(p);
     }
     return box;
   }
@@ -433,7 +445,7 @@
     dialog.querySelector("[data-fm-preview-title]").textContent = f.name;
     dialog.querySelector("[data-fm-preview-count]").textContent = L("{n} of {count}", { n: i + 1, count: all.length });
     for (const b of dialog.querySelectorAll("[data-fm-preview-prev], [data-fm-preview-next]")) b.hidden = all.length < 2;
-    const save = dialog.querySelector("[data-fm-preview-save]"), src = safeUrl(f.url);
+    const save = dialog.querySelector("[data-fm-preview-save]"), src = contentUrl(f) ?? safeUrl(f.url);
     save.hidden = !src;
     if (src) Object.assign(save, { href: src, download: f.name });
     const old = dialog.querySelector("[data-fm-preview-body]");

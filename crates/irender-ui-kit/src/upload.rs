@@ -71,7 +71,7 @@ fn pairs(p: &[(&str, &str)]) -> StyleBlock {
 /// `params`, with templates that read `file` left for the browser to work out for each file
 /// (`file` is a name only it knows), and the others as [`dynamic`](crate::data_table::dynamic).
 /// The same for `contentUrl`, with the whole file entry as `file`.
-fn per_file(cx: &mut RenderCx<'_>, node: &Node, prop: &str, v: &Val) -> Result<Json, RenderError> {
+pub(crate) fn per_file(cx: &mut RenderCx<'_>, node: &Node, prop: &str, v: &Val) -> Result<Json, RenderError> {
     match v {
         Val::Tpl(t) if t.references(&|r| r == "file") => Ok(json!({ "$irender": cx.client_val_js(v, &["file"]) })),
         Val::Lit(Json::String(s)) if irender_core::Template::is_template(s) => {

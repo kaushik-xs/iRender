@@ -1242,7 +1242,7 @@ impl<'a> RenderCx<'a> {
                 out.push_str("{\"a\":\"nav\",\"u\":");
                 val(out, url);
             }
-            Action::Download { url, name, headers } => {
+            Action::Download { url, name, headers, on_success, on_error } => {
                 out.push_str("{\"a\":\"download\",\"u\":");
                 val(out, url);
                 if let Some(n) = name {
@@ -1252,6 +1252,15 @@ impl<'a> RenderCx<'a> {
                 if !headers.is_empty() {
                     out.push_str(",\"h\":");
                     map(out, headers);
+                }
+                let inner: Vec<&str> = client.iter().copied().chain([irender_core::ir::RESPONSE]).collect();
+                if !on_success.is_empty() {
+                    out.push_str(",\"ok\":");
+                    list(out, on_success, &inner);
+                }
+                if !on_error.is_empty() {
+                    out.push_str(",\"err\":");
+                    list(out, on_error, &inner);
                 }
             }
             Action::Submit { endpoint, method, body, into, invalidates, headers, on_success, on_error } => {

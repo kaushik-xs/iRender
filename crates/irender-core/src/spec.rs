@@ -188,8 +188,9 @@ pub enum ActionSpec {
     },
     /// Save the file at `url` under `name`: the browser fetches it and saves what comes
     /// back, so the name holds for a file on another site too (a link's `download`
-    /// doesn't). If it can't read it (another site that doesn't allow this one, CORS), it
-    /// opens `url` in a new tab instead, as a link would.
+    /// doesn't). If it can't read it (another site that doesn't allow this one, CORS, or
+    /// no connection), it opens `url` in a new tab instead, as a link would; an error
+    /// answer (404, 403) isn't opened.
     Download {
         url: String,
         /// The file's name. Default: the one the server gives (`Content-Disposition`),
@@ -200,6 +201,15 @@ pub enum ActionSpec {
         /// `defaults.submit.headers` aren't sent, as the file may be on another site.
         #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
         headers: IndexMap<String, Json>,
+        /// Actions run once it's saved, with `response` in scope: `{ ok, status, name,
+        /// error, opened }`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_success: Option<Box<OneOrMany<ActionSpec>>>,
+        /// Actions run when it couldn't be saved, with `response` as for `on_success`:
+        /// `status` 0 when it couldn't be read (then `opened` says it was opened in a
+        /// new tab), else the error answer's. `defaults.submit.on_error` isn't added.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_error: Option<Box<OneOrMany<ActionSpec>>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         when: Option<String>,
     },

@@ -497,15 +497,21 @@ fn download_actions_check_their_url_and_headers() {
             "root.on.click[2].headers.cookie: `cookie` can't be a request header: use letters, digits and `-`, and not one the browser sets (`cookie`, `host`, `origin`, …)",
         ]
     );
-    // The document's `defaults.submit.headers` aren't sent: the file may be on another site.
+    // The document's `defaults.submit.headers` aren't sent (the file may be on another
+    // site), nor its `on_error` added.
     let ok = check(json!({ "version": 1, "state": { "n": 0 },
-        "defaults": { "submit": { "headers": { "authorization": "Bearer t" } } },
+        "defaults": { "submit": { "headers": { "authorization": "Bearer t" }, "on_error": { "action": "navigate", "url": "/login" } } },
         "root": { "type": "leaf", "on": { "click": [
-            { "action": "download", "url": "/files/{{ n }}", "name": "report.xlsx", "headers": { "x-id": "{{ n }}" } },
+            { "action": "download", "url": "/files/{{ n }}", "name": "report.xlsx", "headers": { "x-id": "{{ n }}" },
+              "on_success": { "action": "set_state", "key": "n", "value": 1 },
+              "on_error": [{ "action": "set_state", "key": "n", "value": "{{ response.status }}" }] },
             { "action": "download", "url": "/b", "when": "{{ n > 1 }}" } ] } } }))
     .unwrap();
     let click = &ok.root.on["click"];
-    let irender_core::Action::Download { url, name, headers } = &click[0] else { panic!("{:?}", click[0]) };
+    let irender_core::Action::Download { url, name, headers, on_success, on_error } = &click[0] else { panic!("{:?}", click[0]) };
+    // Its own `on_error` only: `defaults.submit.on_error` is a submit's.
+    assert!(matches!(&on_success[..], [irender_core::Action::SetState { .. }]));
+    assert!(matches!(&on_error[..], [irender_core::Action::SetState { .. }]));
     assert!(matches!(url, Val::Tpl(_)));
     assert!(matches!(name, Some(Val::Lit(n)) if n == "report.xlsx"));
     assert_eq!(headers.keys().collect::<Vec<_>>(), ["x-id"]);

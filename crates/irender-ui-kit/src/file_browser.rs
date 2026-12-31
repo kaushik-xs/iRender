@@ -29,6 +29,11 @@ const PROPS: &[PropDef] = &[
     PropDef::new("view", PropKind::Enum(&["grid", "list"]), "How the folder shows to start with (default `grid`); a button switches"),
     PropDef::new("editable", PropKind::Bool, "New folders, renaming, deleting, moving, and copying and pasting (default true)"),
     PropDef::new("preview", PropKind::Bool, "A file opened shows in a dialog, from its `url`: pictures, PDFs, video, audio and text, the folder's other files before and after it"),
+    PropDef::new(
+        "contentUrl",
+        PropKind::Any,
+        "With `preview`: where a file's text is read from and Download points, when its `url` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site, worked out for each file with it in scope, e.g. `/files/{{ file.id }}`. A file's own `contentUrl` comes first. Pictures, PDFs, video and audio still show `url`",
+    ),
     PropDef::new("rootLabel", PropKind::Any, "The top folder's name in the breadcrumb (default `Files`)"),
     PropDef::new("height", PropKind::Any, "The files' area's height: px or a CSS length (default: as tall as they are)"),
     PropDef::new("locale", PropKind::String, "How dates and sizes are written (default: the document's `lang`)"),
@@ -244,6 +249,10 @@ impl Component for FileBrowser {
         config.insert("editable".into(), json!(widget::flag(cx, node, "editable", true)));
         config.insert("loadOnScroll".into(), json!(widget::flag(cx, node, "loadOnScroll", false)));
         config.insert("preview".into(), json!(widget::flag(cx, node, "preview", false)));
+        if let Some(v) = node.prop("contentUrl") {
+            let v = crate::upload::per_file(cx, node, "contentUrl", v)?;
+            config.insert("contentUrl".into(), v);
+        }
         // A PDF shows in a frame, only where the document may have frames.
         config.insert("frames".into(), json!(!cx.policy().blocked_tags.contains("iframe")));
         // Given a height, the files scroll in their area; else with the page.

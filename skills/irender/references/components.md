@@ -1063,6 +1063,7 @@ ui-file-browser: Folders and files to browse one folder at a time, as a grid or 
   view         one of: grid, list  How the folder shows to start with (default `grid`); a button switches
   editable     bool  New folders, renaming, deleting, moving, and copying and pasting (default true)
   preview      bool  A file opened shows in a dialog, from its `url`: pictures, PDFs, video, audio and text, the folder's other files before and after it
+  contentUrl   any  With `preview`: where a file's text is read from and Download points, when its `url` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site, worked out for each file with it in scope, e.g. `/files/{{ file.id }}`. A file's own `contentUrl` comes first. Pictures, PDFs, video and audio still show `url`
   rootLabel    any  The top folder's name in the breadcrumb (default `Files`)
   height       any  The files' area's height: px or a CSS length (default: as tall as they are)
   locale       string  How dates and sizes are written (default: the document's `lang`)
@@ -1126,7 +1127,7 @@ ui-timeline-item: One entry of a `ui-timeline`. Children go under its line.
   kind         any  What sort of entry it is (`comment`, `status`, `file`), for the timeline's `filters`
   children: yes
 ui-lightbox: Pictures that open over the page: step with the arrows or a swipe, zoom with the wheel, a pinch or a double click, and save.
-  images       any (required)  `[{ src, thumb, alt, caption, download }]`, or addresses; may use state
+  images       any (required)  `[{ src, thumb, alt, caption, download, contentUrl }]`, or addresses; may use state. `contentUrl`: where Download saves a picture from, when `src` can't be read from the page (CORS)
   layout       one of: grid, row, masonry, stack  `grid` (default), `row` (scrolls sideways), `masonry`, or `stack`: the first large, the rest counted on it
   minWidth     number  The narrowest a thumbnail gets, in px (default 140)
   ratio        any  A thumbnail's shape, e.g. `1` or `"4 / 3"` (default 1; `masonry` keeps each picture's own)
@@ -1323,6 +1324,7 @@ ui-pdf: A PDF on the page: zoomed, its text selected and found with the browser,
   user         any  Who adds notes, kept with each
   bindNote     statekey  State key that gets the note picked
   download     bool  A link saves the file (default true)
+  contentUrl   any  Where pdf.js reads the file and the link saves it from, when `src` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site; may use state. The saved file is named after `src`
   library      string  Where pdf.js is (default: jsDelivr, a fixed version); its worker is beside it
   height       any  Its height (default 640)
   title        any  Shown in the bar, and names it

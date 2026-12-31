@@ -78,7 +78,8 @@
     count.textContent = L("{n} of {count}", { n: at + 1, count: all.length });
     caption.textContent = im.caption ?? "";
     if (save) {
-      save.href = im.src;
+      // `contentUrl`: an address the page can read, when `src` (on another site) can't be.
+      save.href = safe(im.contentUrl) ? im.contentUrl : im.src;
       save.download = typeof im.download === "string" ? im.download : im.src.split(/[?#]/)[0].split("/").pop() || "image";
     }
     strip.hidden = all.length < 2;

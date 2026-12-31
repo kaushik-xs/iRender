@@ -283,6 +283,11 @@ const PDF_PROPS: &[PropDef] = &[
     PropDef::new("user", PropKind::Any, "Who adds notes, kept with each"),
     PropDef::new("bindNote", PropKind::StateKey, "State key that gets the note picked"),
     PropDef::new("download", PropKind::Bool, "A link saves the file (default true)"),
+    PropDef::new(
+        "contentUrl",
+        PropKind::Any,
+        "Where pdf.js reads the file and the link saves it from, when `src` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site; may use state. The saved file is named after `src`",
+    ),
     PropDef::new("library", PropKind::String, "Where pdf.js is (default: jsDelivr, a fixed version); its worker is beside it"),
     PropDef::new("height", PropKind::Any, "Its height (default 640)"),
     PropDef::new("title", PropKind::Any, "Shown in the bar, and names it"),
@@ -329,8 +334,9 @@ impl Component for Pdf {
     }
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
         widget::check_url(cx, node, "src")?;
+        widget::check_url(cx, node, "contentUrl")?;
         widget::check_url(cx, node, "library")?;
-        let mut config = widget::config(cx, node, &["src", "notes", "signature", "user", "title"], &["tools"], &["bindPage", "bindPages", "bindNotes", "bindNote"])?;
+        let mut config = widget::config(cx, node, &["src", "contentUrl", "notes", "signature", "user", "title"], &["tools"], &["bindPage", "bindPages", "bindNotes", "bindNote"])?;
         config.insert("library".into(), json!(cx.prop_string(node, "library").unwrap_or_else(|| PDFJS.into())));
         config.insert("download".into(), json!(flag(cx, node, "download", true)));
         scripts(cx);

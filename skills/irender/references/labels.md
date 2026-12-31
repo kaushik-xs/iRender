@@ -956,6 +956,7 @@ root: …
 "{n} of {total} selected": "{n} of {total} selected"
 "Undo": "Undo"
 "Opened {name}": "Opened {name}"
+"Open in a new tab": "Open in a new tab"
 "Preview of {name}, {n} of {count}": "Preview of {name}, {n} of {count}"
 "{name} added": "{name} added"
 "Rename {name}": "Rename {name}"

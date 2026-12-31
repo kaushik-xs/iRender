@@ -47,9 +47,10 @@
       return "download";
     }
   };
-  async function save(url, name, init) {
+  // An error answer rejects with its `status`; one that can't be read at all, with none.
+  async function saved(url, name, init) {
     const res = await fetch(url, init);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
     const blob = await res.blob();
     const href = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement("a"), { href, download: name || fileName(res, url), hidden: true });
@@ -57,8 +58,9 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(href), 60000);
-    return a.download;
+    return { name: a.download, status: res.status };
   }
+  const save = async (url, name, init) => (await saved(url, name, init)).name;
   window.__irender.save = save;
   // A link with `download` to another site (its name would be dropped) saves by `save`
   // too; one it can't read is followed as the browser would have, so nothing that
@@ -1110,14 +1112,21 @@
           if (!url || !safeUrl(url)) continue;
           const headers = {};
           for (const [k, v] of Object.entries(a.h ? values(a.h) : {})) if (v !== null && v !== undefined) headers[k.toLowerCase()] = str(v);
+          let response;
           try {
-            const name = await save(url, "n" in a ? str(val(a.n)) : "", { headers });
+            const { name, status } = await saved(url, "n" in a ? str(val(a.n)) : "", { headers });
+            response = { ok: true, status, name, error: null, opened: false };
             emit(el, "irender:downloaded", { url, name });
           } catch (error) {
-            // Not readable from here: opened in a new tab, as a link would be.
+            // Not readable from here (CORS, no connection): opened in a new tab, as a link
+            // would be. An error answer isn't: that tab would only show the error.
+            const status = error?.status ?? 0;
+            if (!status) window.open(url, "_blank", "noopener");
+            response = { ok: false, status, name: null, error: String(error?.message ?? error), opened: !status };
             emit(el, "irender:error", { error: String(error) });
-            window.open(url, "_blank", "noopener");
           }
+          const then = response.ok ? a.ok : a.err;
+          if (then && (await run(then, null, el, { ...extra, response }, burst)) === false) return false;
         } else if (a.a === "submit") {
           event?.preventDefault();
           // `bw`: one value sent as it is (a bare list, say); `b`: an object field by field.

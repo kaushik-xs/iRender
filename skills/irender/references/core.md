@@ -369,14 +369,25 @@ url: [section]
 
 A browser keeps a link's `download` name only for a file on the page's own site. For one on another (a signed storage address, a CDN) it ignores it and opens the file, which for a PDF or a picture means leaving the page. So the runtime saves such files itself:
 
-- **The `download` action** fetches `url` and saves what comes back as `name` (default: the name the server gives in `Content-Disposition`, else the last part of the address). `headers` are sent with it; `defaults.submit.headers` aren't, since the file may be on another site. It fires `irender:downloaded` (`{ url, name }`). If the file can't be read from the page (the site doesn't allow yours, CORS, or answers an error), it fires `irender:error` and opens `url` in a new tab instead.
+- **The `download` action** fetches `url` and saves what comes back as `name` (default: the name the server gives in `Content-Disposition`, else the last part of the address). `headers` are sent with it; `defaults.submit.headers` aren't, since the file may be on another site. It fires `irender:downloaded` (`{ url, name }`). If the file can't be read from the page (the site doesn't allow yours, CORS, or there's no connection), it fires `irender:error` and opens `url` in a new tab instead, as a link would. An error answer (404, 403) fires `irender:error` and isn't opened, since the tab would only show the error.
+- **`on_success` and `on_error`** run after it, with `response` in scope: `{ ok, status, name, error, opened }`. `name` is what it was saved as; `status` is 0 when the file couldn't be read, and then `opened` is true (it went to a new tab). `defaults.submit.on_error` isn't added: it's for `submit`.
 
   ```yaml
   - type: button
     props: { label: Download }
-    on: { click: { action: download, url: "{{ row.attachmentPath }}", name: "{{ row.attachmentName }}" } }
+    on:
+      click:
+        action: download
+        url: "{{ row.attachmentPath }}"
+        name: "{{ row.attachmentName }}"
+        on_success: { action: set_state, key: toast, value: { title: "Saved {{ response.name }}" } }
+        on_error:
+          action: set_state
+          key: toast
+          value: { title: "{{ response.opened ? 'Opened in a new tab' : 'Download failed (' + response.status + ')' }}" }
   ```
 - **Links with `download`** to another site (`https:` or `http:`) are saved the same way when clicked, the kits' download links among them. One that can't be read is followed as before, so nothing that worked stops working. Links on the page's own site and `blob:` links are left to the browser, and so are clicks with a modifier key (a new tab) and links marked `data-i-plain`.
+- **`contentUrl`** on `ui-file-upload`, `ui-file-browser`, `ui-pdf` and a `ui-lightbox` picture gives the address a file is read and saved from, when its own address can't be read from the page.
 - **Reading needs the other site's say-so.** Fetching a file from another site needs that site to allow yours (CORS). Where it doesn't, there are two ways to keep the name: an address on your own site that sends the file on (a route on your server), or a signed address that names it (S3's and GCS's `response-content-disposition=attachment; filename="…"`), which saves under that name even when followed.
 
 ### `mount` actions

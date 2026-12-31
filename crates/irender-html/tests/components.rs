@@ -221,11 +221,15 @@ fn download_actions_serialize() {
     let page = render_with(&Engine::new(),
         json!({ "type": "button", "props": { "label": "Save" }, "on": { "click": [
             { "action": "download", "url": "/files/{{ id }}", "name": "{{ name }}", "headers": { "x-id": "{{ id }}" } },
-            { "action": "download", "url": "https://storage.example.com/a.xlsx" } ] } }),
-        json!({}), json!({ "id": 9, "name": "a.xlsx" })).unwrap();
+            { "action": "download", "url": "https://storage.example.com/a.xlsx",
+              "on_success": { "action": "set_state", "key": "saved", "value": "{{ response.name }}" },
+              "on_error": { "action": "set_state", "key": "saved", "value": "{{ response.status }}" } } ] } }),
+        json!({ "saved": null }), json!({ "id": 9, "name": "a.xlsx" })).unwrap();
     assert_eq!(attr_json(&page.body, "data-i-on"), json!({ "click": [
         { "a": "download", "u": { "t": ["/files/", { "l": 9 }] }, "n": { "r": { "l": "a.xlsx" } }, "h": { "x-id": { "r": { "l": 9 } } } },
-        { "a": "download", "u": { "r": { "l": "https://storage.example.com/a.xlsx" } } }
+        { "a": "download", "u": { "r": { "l": "https://storage.example.com/a.xlsx" } },
+          "ok": [{ "a": "set", "k": "saved", "v": { "r": { "p": ["response", "name"] } } }],
+          "err": [{ "a": "set", "k": "saved", "v": { "r": { "p": ["response", "status"] } } }] }
     ] }));
 }
 

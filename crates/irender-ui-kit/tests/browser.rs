@@ -4960,7 +4960,7 @@ fn file_upload_held_in_chrome() {
 
 /// Files as storage serves them: `/open/<name>` lets any site read it (CORS, and its
 /// `Content-Disposition` exposed), `/closed/<name>` doesn't, like a signed bucket address.
-/// `/open/named` names itself `résumé.csv`.
+/// `/open/named` names itself `résumé.csv`; `/gone/<name>` answers 404, readable.
 fn cors_storage_server() -> u16 {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -4973,6 +4973,10 @@ fn cors_storage_server() -> u16 {
             let request = String::from_utf8_lossy(&buf[..n]);
             let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
             let body = "a,b\n1,2\n";
+            if path.starts_with("/gone/") {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            }
             let head = if path.starts_with("/open/") {
                 let named = if path == "/open/named" { "Content-Disposition: attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.csv\r\n" } else { "" };
                 format!("HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Expose-Headers: Content-Disposition\r\n{named}")
@@ -5000,12 +5004,17 @@ fn downloads_keep_their_names_from_other_sites_in_chrome() {
         "attrs": { "id": id, "href": href, "download": name }, "children": [{ "type": "text", "props": { "value": text } }] });
     let doc = serde_json::json!({ "version": 1,
         "state": {
+            "outcome": [],
             "files": [{ "id": "f1", "name": "sheet.csv", "size": 8, "url": at("/closed/sheet.csv") }],
             "plain": [{ "id": "p1", "name": "sheet.csv", "size": 8, "url": at("/closed/sheet.csv") }] },
         "root": { "type": "stack", "children": [
-            { "type": "button", "attrs": { "id": "named" }, "props": { "label": "Named" }, "on": { "click": { "action": "download", "url": at("/open/report"), "name": "report.csv" } } },
+            { "type": "button", "attrs": { "id": "named" }, "props": { "label": "Named" }, "on": { "click": { "action": "download", "url": at("/open/report"), "name": "report.csv",
+                "on_success": { "action": "set_state", "key": "outcome", "value": "{{ [response.ok, response.status, response.name, response.opened] }}" } } } },
             { "type": "button", "attrs": { "id": "server" }, "props": { "label": "Server's name" }, "on": { "click": { "action": "download", "url": at("/open/named") } } },
-            { "type": "button", "attrs": { "id": "closed" }, "props": { "label": "Closed" }, "on": { "click": { "action": "download", "url": at("/closed/x.csv"), "name": "x.csv" } } },
+            { "type": "button", "attrs": { "id": "closed" }, "props": { "label": "Closed" }, "on": { "click": { "action": "download", "url": at("/closed/x.csv"), "name": "x.csv",
+                "on_error": { "action": "set_state", "key": "outcome", "value": "{{ [response.ok, response.status, response.opened] }}" } } } },
+            { "type": "button", "attrs": { "id": "gone" }, "props": { "label": "Gone" }, "on": { "click": { "action": "download", "url": at("/gone/x.csv"), "name": "x.csv",
+                "on_error": { "action": "set_state", "key": "outcome", "value": "{{ [response.ok, response.status, response.opened, response.error] }}" } } } },
             link("link", at("/open/l.csv"), "link.csv", "Open link"),
             link("shut", at("/closed/l.csv"), "shut.csv", "Closed link"),
             { "type": "ui-file-upload", "attrs": { "id": "up" }, "props": { "bind": "files", "readOnly": true, "downloadEach": true,
@@ -5032,10 +5041,17 @@ fn downloads_keep_their_names_from_other_sites_in_chrome() {
       document.addEventListener("irender:error", () => events.push("error"));
       const click = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       try {
-        click($("#named")); await until(() => saved.length === 1);
+        const S = () => document.querySelector("[data-i-root]").__irender.state;
+        click($("#named")); await until(() => saved.length === 1 && S().outcome.length);
+        const ok = JSON.stringify(S().outcome);
         click($("#server")); await until(() => saved.length === 2);
-        click($("#closed")); await until(() => opened.length === 1);
+        click($("#closed")); await until(() => opened.length === 1 && S().outcome.length === 3);
+        const shut = JSON.stringify(S().outcome);
         log("action", saved.join(", "), "|", opened.join(", "), "|", events.join(", "));
+        log("callbacks", ok, shut);
+        // An error answer: `on_error` with its status, and nothing opened.
+        click($("#gone")); await until(() => S().outcome.length === 4);
+        log("gone", JSON.stringify(S().outcome), opened.length);
         click($("#link")); await until(() => saved.length === 3);
         click($("#shut")); await until(() => navs.length === 1);
         log("links", saved[2], "|", navs.join(", "));
@@ -5065,10 +5081,96 @@ fn downloads_keep_their_names_from_other_sites_in_chrome() {
         result.lines().collect::<Vec<_>>(),
         [
             "action report.csv saved blob, résumé.csv saved blob | /closed/x.csv _blank | downloaded report.csv, downloaded résumé.csv, error",
+            "callbacks [true,200,\"report.csv\",false] [false,0,true]",
+            "gone [false,404,false,\"HTTP 404\"] 1",
             "links link.csv saved blob | shut.csv followed /closed/l.csv",
             "preview 1|2 /open/sheet.csv",
             "each sheet.csv saved blob Download sheet.csv",
             "old false Open in a new tab /closed/sheet.csv _blank",
+        ]
+    );
+}
+
+/// `contentUrl` on the file browser's preview, the PDF viewer and the lightbox: what's
+/// read from another site comes from the readable address, and Download points there,
+/// saving under the file's own name; without it, as before.
+#[test]
+#[ignore = "needs Chrome; run with --ignored"]
+fn content_urls_for_files_pdfs_and_pictures_in_chrome() {
+    let port = cors_storage_server();
+    let at = |p: &str| format!("http://127.0.0.1:{port}{p}");
+    let doc = serde_json::json!({ "version": 1,
+        "state": {
+            "files": [{ "id": "n", "name": "notes.txt", "url": at("/closed/notes.txt") }],
+            "plain": [{ "id": "n", "name": "notes.txt", "url": at("/closed/notes.txt") }],
+            "own": [{ "id": "n", "name": "notes.txt", "url": at("/closed/notes.txt"), "contentUrl": at("/open/own.txt") }],
+            "pic": 0 },
+        "root": { "type": "stack", "children": [
+            { "type": "ui-file-browser", "attrs": { "id": "fb" }, "props": { "bind": "files", "view": "list", "preview": true, "editable": false,
+                "contentUrl": format!("{}{{{{ file.name }}}}", at("/open/")) } },
+            { "type": "ui-file-browser", "attrs": { "id": "old" }, "props": { "bind": "plain", "view": "list", "preview": true, "editable": false } },
+            { "type": "ui-file-browser", "attrs": { "id": "own" }, "props": { "bind": "own", "view": "list", "preview": true, "editable": false,
+                "contentUrl": format!("{}{{{{ file.name }}}}", at("/open/")) } },
+            { "type": "ui-pdf", "attrs": { "id": "pdf" }, "props": { "src": at("/closed/contract.pdf"), "contentUrl": at("/files/7/file"), "library": at("/none.mjs") } },
+            { "type": "ui-pdf", "attrs": { "id": "pdf0" }, "props": { "src": at("/closed/contract.pdf"), "library": at("/none.mjs") } },
+            { "type": "ui-lightbox", "attrs": { "id": "lb" }, "props": { "bind": "pic", "download": true,
+                "images": [{ "src": at("/closed/photo.png"), "contentUrl": at("/open/photo.png") }, { "src": at("/closed/b.png") }] } } ] } });
+    let driver = r##"<script>
+    window.addEventListener("load", async () => {
+      const out = []; const log = (...a) => out.push(a.join(" "));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (f) => { for (let i = 0; i < 500 && !f(); i++) await wait(10); };
+      const $ = (s, from = document) => from.querySelector(s);
+      const short = (h) => (h ?? "").replace(/^http:\/\/127\.0\.0\.1:\d+/, "");
+      const open = async (id) => {
+        await until(() => $(`#${id} [data-fm-item="n"]`));
+        $(`#${id} [data-fm-item="n"]`).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        $(`#${id} [data-fm-item="n"]`).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        const d = () => $(`#${id} dialog`);
+        await until(() => d()?.open && !d().textContent.includes("Loading"));
+        return d();
+      };
+      try {
+        // The prop: the text read from the open copy, Download pointing there, named.
+        let d = await open("fb");
+        log("browser", JSON.stringify(d.querySelector("pre")?.textContent), short($("[data-fm-preview-save]", d).href), $("[data-fm-preview-save]", d).download);
+        d.close();
+        // Without it: the closed address can't be read, and it offers to open it.
+        d = await open("old");
+        log("old", !!d.querySelector("pre"), $("[data-fm-preview-away]", d)?.textContent, short($("[data-fm-preview-away]", d)?.href), short($("[data-fm-preview-save]", d).href));
+        d.close();
+        // A file's own `contentUrl` comes first.
+        d = await open("own");
+        log("own", short($("[data-fm-preview-save]", d).href));
+        d.close();
+        // The PDF: its link reads from `contentUrl`, named after `src`; without it, `src`.
+        await until(() => $("#pdf [data-m-bar] a[download]")?.href && $("#pdf0 [data-m-bar] a[download]")?.href);
+        const a = $("#pdf [data-m-bar] a[download]"), b = $("#pdf0 [data-m-bar] a[download]");
+        log("pdf", short(a.href), a.download, "|", short(b.href), JSON.stringify(b.download));
+        // The lightbox: the first picture's Download from its `contentUrl`, the second's from `src`.
+        await until(() => $("#lb [data-lb-save]")?.href);
+        const s1 = short($("#lb [data-lb-save]").href) + " " + $("#lb [data-lb-save]").download;
+        document.querySelector("[data-i-root]").__irender.set("pic", 1);
+        await until(() => $("#lb [data-lb-save]").href.endsWith("b.png"));
+        log("lightbox", s1, "|", short($("#lb [data-lb-save]").href));
+      } catch (e) { log("EXCEPTION", e.stack); }
+      const pre = document.createElement("pre"); pre.id = "result"; pre.textContent = out.join("\n"); document.body.append(pre);
+    });
+    </script>"##;
+    let mut engine = Engine::new();
+    irender_ui_kit::register(&mut engine.registry);
+    let doc = irender_core::parse(&doc.to_string(), Format::Json).unwrap();
+    let ir = engine.resolve(&doc).unwrap_or_else(|d| panic!("{d}"));
+    let html = engine.render(&ir, &serde_json::json!({})).unwrap().document("test").replace("</body>", &format!("{driver}</body>"));
+    let Some(result) = drive("content-urls", &html) else { return };
+    assert_eq!(
+        result.lines().collect::<Vec<_>>(),
+        [
+            "browser \"a,b\\n1,2\\n\" /open/notes.txt notes.txt",
+            "old false Open in a new tab /closed/notes.txt /closed/notes.txt",
+            "own /open/own.txt",
+            "pdf /files/7/file contract.pdf | /closed/contract.pdf \"\"",
+            "lightbox /open/photo.png photo.png | /closed/b.png",
         ]
     );
 }

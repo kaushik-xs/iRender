@@ -857,10 +857,22 @@
     box.addEventListener("pointercancel", () => (drag?.ghost.remove(), (drag = null)));
 
     function draw() {
-      const src = K.value(api, cfg.src);
+      // `contentUrl`: where the file is read from when `src` can't be (CORS); saved
+      // under `src`'s name.
+      const shown = K.value(api, cfg.src), read = K.value(api, cfg.contentUrl);
+      const src = safe(read) ? read : shown;
       title.textContent = K.value(api, cfg.title) ?? "";
       title.hidden = !title.textContent;
-      if (link && safe(src)) link.href = src;
+      if (link && safe(src)) {
+        link.href = src;
+        let name = "";
+        if (src !== shown && safe(shown)) {
+          try {
+            name = decodeURIComponent(new URL(shown, document.baseURI).pathname.split("/").pop());
+          } catch {}
+        }
+        link.download = name;
+      }
       if (src !== srcWas) {
         srcWas = src;
         page = 1;

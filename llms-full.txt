@@ -1341,6 +1341,7 @@ ui-file-browser: Folders and files to browse one folder at a time, as a grid or 
   view         one of: grid, list  How the folder shows to start with (default `grid`); a button switches
   editable     bool  New folders, renaming, deleting, moving, and copying and pasting (default true)
   preview      bool  A file opened shows in a dialog, from its `url`: pictures, PDFs, video, audio and text, the folder's other files before and after it
+  contentUrl   any  With `preview`: where a file's text is read from and Download points, when its `url` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site, worked out for each file with it in scope, e.g. `/files/{{ file.id }}`. A file's own `contentUrl` comes first. Pictures, PDFs, video and audio still show `url`
   rootLabel    any  The top folder's name in the breadcrumb (default `Files`)
   height       any  The files' area's height: px or a CSS length (default: as tall as they are)
   locale       string  How dates and sizes are written (default: the document's `lang`)
@@ -1404,7 +1405,7 @@ ui-timeline-item: One entry of a `ui-timeline`. Children go under its line.
   kind         any  What sort of entry it is (`comment`, `status`, `file`), for the timeline's `filters`
   children: yes
 ui-lightbox: Pictures that open over the page: step with the arrows or a swipe, zoom with the wheel, a pinch or a double click, and save.
-  images       any (required)  `[{ src, thumb, alt, caption, download }]`, or addresses; may use state
+  images       any (required)  `[{ src, thumb, alt, caption, download, contentUrl }]`, or addresses; may use state. `contentUrl`: where Download saves a picture from, when `src` can't be read from the page (CORS)
   layout       one of: grid, row, masonry, stack  `grid` (default), `row` (scrolls sideways), `masonry`, or `stack`: the first large, the rest counted on it
   minWidth     number  The narrowest a thumbnail gets, in px (default 140)
   ratio        any  A thumbnail's shape, e.g. `1` or `"4 / 3"` (default 1; `masonry` keeps each picture's own)
@@ -1601,6 +1602,7 @@ ui-pdf: A PDF on the page: zoomed, its text selected and found with the browser,
   user         any  Who adds notes, kept with each
   bindNote     statekey  State key that gets the note picked
   download     bool  A link saves the file (default true)
+  contentUrl   any  Where pdf.js reads the file and the link saves it from, when `src` can't be read from the page (a signed storage address that doesn't allow this site, CORS): an address on this site; may use state. The saved file is named after `src`
   library      string  Where pdf.js is (default: jsDelivr, a fixed version); its worker is beside it
   height       any  Its height (default 640)
   title        any  Shown in the bar, and names it
@@ -3452,14 +3454,25 @@ url: [section]
 
 A browser keeps a link's `download` name only for a file on the page's own site. For one on another (a signed storage address, a CDN) it ignores it and opens the file, which for a PDF or a picture means leaving the page. So the runtime saves such files itself:
 
-- **The `download` action** fetches `url` and saves what comes back as `name` (default: the name the server gives in `Content-Disposition`, else the last part of the address). `headers` are sent with it; `defaults.submit.headers` aren't, since the file may be on another site. It fires `irender:downloaded` (`{ url, name }`). If the file can't be read from the page (the site doesn't allow yours, CORS, or answers an error), it fires `irender:error` and opens `url` in a new tab instead.
+- **The `download` action** fetches `url` and saves what comes back as `name` (default: the name the server gives in `Content-Disposition`, else the last part of the address). `headers` are sent with it; `defaults.submit.headers` aren't, since the file may be on another site. It fires `irender:downloaded` (`{ url, name }`). If the file can't be read from the page (the site doesn't allow yours, CORS, or there's no connection), it fires `irender:error` and opens `url` in a new tab instead, as a link would. An error answer (404, 403) fires `irender:error` and isn't opened, since the tab would only show the error.
+- **`on_success` and `on_error`** run after it, with `response` in scope: `{ ok, status, name, error, opened }`. `name` is what it was saved as; `status` is 0 when the file couldn't be read, and then `opened` is true (it went to a new tab). `defaults.submit.on_error` isn't added: it's for `submit`.
 
   ```yaml
   - type: button
     props: { label: Download }
-    on: { click: { action: download, url: "{{ row.attachmentPath }}", name: "{{ row.attachmentName }}" } }
+    on:
+      click:
+        action: download
+        url: "{{ row.attachmentPath }}"
+        name: "{{ row.attachmentName }}"
+        on_success: { action: set_state, key: toast, value: { title: "Saved {{ response.name }}" } }
+        on_error:
+          action: set_state
+          key: toast
+          value: { title: "{{ response.opened ? 'Opened in a new tab' : 'Download failed (' + response.status + ')' }}" }
   ```
 - **Links with `download`** to another site (`https:` or `http:`) are saved the same way when clicked, the kits' download links among them. One that can't be read is followed as before, so nothing that worked stops working. Links on the page's own site and `blob:` links are left to the browser, and so are clicks with a modifier key (a new tab) and links marked `data-i-plain`.
+- **`contentUrl`** on `ui-file-upload`, `ui-file-browser`, `ui-pdf` and a `ui-lightbox` picture gives the address a file is read and saved from, when its own address can't be read from the page.
 - **Reading needs the other site's say-so.** Fetching a file from another site needs that site to allow yours (CORS). Where it doesn't, there are two ways to keep the name: an address on your own site that sends the file on (a route on your server), or a signed address that names it (S3's and GCS's `response-content-disposition=attachment; filename="…"`), which saves under that name even when followed.
 
 ### `mount` actions
@@ -3869,7 +3882,7 @@ cargo run -p irender-cli -- components --ui-kit      # every component and its p
 | `ui-whiteboard` | `bind` (required), `bindView`, `tools`, `colors`, `readOnly`, `height`, `label`, `id` | A board without edges: pen, sticky notes, shapes, arrows and text to select, move, resize and write in, with pan, zoom, undo and SVG export. See below. |
 | `ui-mindmap` | `bind` (required), `bindSelected`, `layout` (balanced, right, down, radial), `colors`, `readOnly`, `height`, `label`, `id` | A mind map: a central topic with coloured branches both sides; topics added, written, folded, moved and deleted from the keyboard or the mouse. See below. |
 | `ui-tree` | see [Tree](#tree) | A hierarchy to browse, select, check, search, add to, delete from and rearrange. |
-| `ui-file-browser` | `bind` (required), `bindFolder`, `bindSelection`, `bindOpen`, `url`, `loadOnScroll`, `refresh`, `uploadUrl`, `view` (grid, list), `editable` (default true), `preview`, `rootLabel`, `height`, `locale`, `label`, `id` | Folders and files to browse one folder at a time, as a grid or a list: search, sort, select (a box dragged round them too), rename, new folders, delete with undo, and move by dragging or a menu. See below. |
+| `ui-file-browser` | `bind` (required), `bindFolder`, `bindSelection`, `bindOpen`, `url`, `loadOnScroll`, `refresh`, `uploadUrl`, `view` (grid, list), `editable` (default true), `preview`, `contentUrl`, `rootLabel`, `height`, `locale`, `label`, `id` | Folders and files to browse one folder at a time, as a grid or a list: search, sort, select (a box dragged round them too), rename, new folders, delete with undo, and move by dragging or a menu. See below. |
 | `ui-data-table` | see [Data table](#data-table) | Sorting, column filters, search, paging, row selection with bulk actions, expandable rows, a View menu and summaries, over an array of rows. |
 | `ui-data-source` | `name` (required), `key`, `batch`, `one`, `pick`, `ttl`, `missingTtl`, `concurrency`, `wait`, `headers` | Says how one kind of record is fetched by id (many in one call, or one at a time), for `expand`. Draws nothing. See [Data sources](#data-sources). |
 | `ui-data-conflicts` | `source`, `labels`, `nameField`, `title`, `emptyText` | Changes made here that the server changed too, to settle field by field, and refused ones to dismiss. See [Data sources](#data-sources). |
@@ -3960,13 +3973,13 @@ cargo run -p irender-cli -- components --ui-kit      # every component and its p
 | `ui-description-list` + `ui-description-item` | description-list: `items`, `columns`, `layout` (stacked, inline), `divided`, `labelWidth`; description-item: `label` (required), `value`, `format` (number, currency, percent, date, datetime), `currency`, `href`, `copy`, `span`, `bind`, `edit` (text, multiline, number, date, select), `options`, `placeholder`, `locale` | Labels and their values, as at the top of a record's page. Children are `ui-description-item`s. |
 | `ui-item-group` + `ui-item` | item-group: `label`, `variant` (divided, cards, plain); item: `title`, `description`, `icon`, `image`, `initials`, `meta`, `tone` (neutral, info, success, warning, danger, primary), `href`, `selected`, `disabled`, `size` (default, sm), `variant` (plain, outline, muted) | A list of `ui-item`s (a `list` works as its child). |
 | `ui-comments` | `bind` (required), `user`, `people`, `reactions`, `resolvable`, `replies`, `editable`, `order` (oldest, newest), `placeholder`, `emptyText`, `maxLength`, `markdown`, `label`, `disabled`, `locale` | Comments in threads: replies, mentions, reactions, resolving, editing one's own. Each change is written to `bind` and fires an event. `markdown` reads them as a little Markdown (bold, italic, struck, code, links, lists, quotes), built as elements, never as HTML. |
-| `ui-lightbox` | `images` (required), `layout` (grid, row, masonry, stack), `minWidth`, `ratio`, `max`, `captions`, `download`, `bind`, `label` | Pictures that open over the page: step with the arrows or a swipe, zoom with the wheel, a pinch or a double click, and save. |
+| `ui-lightbox` | `images` (required), `layout` (grid, row, masonry, stack), `minWidth`, `ratio`, `max`, `captions`, `download`, `bind`, `label` | Pictures that open over the page: step with the arrows or a swipe, zoom with the wheel, a pinch or a double click, and save. A picture's `contentUrl` is where Download saves it from, when its `src` is on a site the page can't read (CORS). |
 | `ui-compare-slider` | `before`, `after` (or `pictures`, two to four), `beforeAlt`, `afterAlt`, `beforeLabel`, `afterLabel`, `position`, `bind`, `mode` (split, fade), `orientation` (horizontal, vertical), `hover`, `zoom`, `bindZoom`, `ratio`, `caption`, `label` | Two pictures (or up to four), before and after, one over the other, with a divider dragged across (or moved with the keys) to show more of either. See below. |
 | `ui-iframe` | `src` (required), `title`, `height` (default 400, or `auto`), `minHeight`, `ratio`, `sandbox`, `allow`, `loading` (lazy, eager), `referrerPolicy`, `bordered` (default true), `timeout`, `bindStatus`, `bindMessage`, `send` | Another page shown inside this one, sandboxed and loaded as it nears the screen; anywhere in the tree. See below. |
 | `ui-pivot` | `rows` (required), `fields`, `down`, `across`, `values`, `filter`, `bind`, `editable`, `totals` (both, rows, columns, none), `subtotals`, `heat`, `bindCell`, `export`, `height`, `title`, `emptyText`, `locale` | A pivot table: rows summed up by fields down and across, with subtotals that fold, shares, a heat tint, sorting, and the rows behind a cell. See [Pivot table](#pivot-table). |
 | `ui-scheduler` | `resources` (required), `events` (required), `bindEvents`, `bindEvent`, `bindDate`, `bindView`, `view` (day, week, month), `views`, `from`, `to`, `snap`, `overlap` (allow, mark, prevent), `creatable`, `newEvent`, `moveResources`, `bindClashes`, `rowLabel`, `rowHeight`, `height`, `now`, `label`, `locale` | Bookings against time, a row per person, room, vehicle or machine: moved, stretched and made by dragging or the keys, with clashes marked. See [Scheduler](#scheduler). |
 | `ui-plan` | `items`, `layout`, `data`, `floors`, `bindFloor`, `multiple`, `max`, `available`, `bindPicked`, `bindTotal`, `width`, `height`, `image`, `bindItems`, `bind`, `bindItem`, `tones`, `grid`, `filter`, `search`, `legend`, `viewHeight`, `label` | Things placed on a drawing: rooms, seats, bays, beds, plots, machines. Zoomed and moved, picked (one or several), coloured by status, and rearranged by dragging. Aircraft cabins, buses, trains, cinemas, theatres, auditoriums, stadiums, halls, car parks and offices come from a few words, on one floor or several. See [Plan](#plan). |
-| `ui-pdf` | `src` (required), `bindPage`, `bindPages`, `notes`, `bindNotes`, `tools`, `signature`, `user`, `bindNote`, `download`, `library`, `height`, `title` | A PDF on the page: zoomed, its text selected and found with the browser, and marked with highlights, boxes, notes and signatures. Drawn by pdf.js, loaded when there's one to show. See [PDF](#pdf). |
+| `ui-pdf` | `src` (required), `contentUrl`, `bindPage`, `bindPages`, `notes`, `bindNotes`, `tools`, `signature`, `user`, `bindNote`, `download`, `library`, `height`, `title` | A PDF on the page: zoomed, its text selected and found with the browser, and marked with highlights, boxes, notes and signatures. Drawn by pdf.js, loaded when there's one to show. See [PDF](#pdf). |
 | `ui-diff` | `before` (required), `after` (required), `mode` (text, fields), `view` (split, unified), `bindView`, `language`, `context`, `labels`, `fieldLabels`, `unchanged`, `wrap`, `review`, `reviewBy` (lines, words), `bindDecisions`, `bindResult`, `title`, `height`, `label` | Two versions compared: text or code line by line, with the words that changed, or two records field by field. With `review`, each change (a run of lines, or a field) is accepted or rejected, or all at once, and `bindResult` gets the earlier version with the accepted changes. With `reviewBy: words`, each run of words changed in a line is a change of its own, with a bar showing what it changes (`14 → 30`); a line mostly rewritten, or a run where lines were added or removed, stays one change. |
 | `ui-log` | `lines` (required), `levels`, `search`, `time` (time, datetime, relative, none), `follow`, `wrap`, `maxLines`, `bindLine`, `download`, `title`, `emptyText`, `height`, `label`, `locale` | Lines that follow as they arrive: levels to filter by, a search, wrapping, and saving. Terminal colours in the text are drawn. |
 | `ui-code-editor` | `bind` (required), `language`, `rows`, `maxRows`, `lineNumbers`, `wrap`, `indent`, `diagnostics`, `completions`, `bindCursor`, `placeholder`, `readOnly`, `label`, `name` | Code or a template, typed over its highlighted copy: line numbers, indenting, closing brackets, comments, words offered, and problems marked. ⌘/Ctrl+F finds (every match marked, Enter and Shift+Enter between them, Match case), and ⌘/Ctrl+H (or ⌘⌥F) replaces one or all, as changes undo takes back. |
@@ -4681,7 +4694,7 @@ While its page loads it's `loading` (with `data-loading` on the frame to style),
 
 **Copy and paste.** ⌘/Ctrl+C copies what's selected (Copy in the bar too) and ⌘/Ctrl+X cuts it (faded until it's pasted); ⌘/Ctrl+V, or Paste in the bar, puts it in the folder open. A cut is a move. A copy adds copies under new ids, beside the originals with names that don't clash (`Report (2).pdf`), a folder's with what's in it (as far as it's loaded); `copies` fires with `{ items: [{ from, to }], folder }`, each copy's id and its original's, for the server to copy the files themselves. A folder can't be pasted into itself.
 
-**Preview.** With `preview`, opening a file (Enter, or a double click) shows it in a dialog, from its `url` (a picture's `thumb` will do): pictures, PDFs (in a frame, where the document may have frames), video, audio and text files (the first 200 KB). The dialog names the file and its place in the folder, ← and → (or its buttons) go through the folder's other files, Download saves it, and Escape closes it, back on that file. Other kinds say there's no preview. Only `http(s)` and `blob:` addresses are shown.
+**Preview.** With `preview`, opening a file (Enter, or a double click) shows it in a dialog, from its `url` (a picture's `thumb` will do): pictures, PDFs (in a frame, where the document may have frames), video, audio and text files (the first 200 KB). The dialog names the file and its place in the folder, ← and → (or its buttons) go through the folder's other files, Download saves it, and Escape closes it, back on that file. Other kinds say there's no preview. Only `http(s)` and `blob:` addresses are shown. A text file on another site that doesn't let the page read it (CORS, as a signed storage address often doesn't) can't be shown, so the dialog says why and offers to open it in a new tab. `contentUrl` gives an address the page can read instead, usually one on your own site that sends the file on, worked out for each file with it as `file` (`contentUrl: "/files/{{ file.id }}"`), or a file's own `contentUrl`. The text is read from there and Download points there, still saving under the file's name. Pictures, PDFs, video and audio show from `url` as before.
 
 ```yaml
 - { type: ui-file-browser, props: { bind: files, bindFolder: folder, bindOpen: opened, height: 460 } }
@@ -5427,7 +5440,7 @@ A seat's id is its row and letter or number (`12A`, `C7`, `T3-2` for a table's c
 
 ## PDF
 
-`ui-pdf` draws a PDF's pages with [pdf.js](https://mozilla.github.io/pdf.js/), which a page loads only when it has one to show: from jsDelivr, pinned, or from `library` (its `pdf.worker.min.mjs` beside it). `notes` (or `bindNotes`, to add and change them) mark it with highlights, boxes, notes and signatures, placed as parts of the page from 0 to 1 so they hold at any zoom. The file itself isn't changed. The browser fetches it, so it must be on the same site or allow others.
+`ui-pdf` draws a PDF's pages with [pdf.js](https://mozilla.github.io/pdf.js/), which a page loads only when it has one to show: from jsDelivr, pinned, or from `library` (its `pdf.worker.min.mjs` beside it). `notes` (or `bindNotes`, to add and change them) mark it with highlights, boxes, notes and signatures, placed as parts of the page from 0 to 1 so they hold at any zoom. The file itself isn't changed. The browser fetches it, so it must be on the same site or allow others. Where `src` is on a site that doesn't (a signed storage address, say), `contentUrl` names an address the page can read, usually one on your own site that sends the file on. pdf.js reads from it and the Download link saves from it, under the name at the end of `src`.
 
 ## Landing pages and motion
 

@@ -21,7 +21,7 @@ const INDEX: &str = "ui_image_index";
 pub struct Lightbox;
 
 const PROPS: &[PropDef] = &[
-    PropDef::new("images", PropKind::Any, "`[{ src, thumb, alt, caption, download }]`, or addresses; may use state").required(),
+    PropDef::new("images", PropKind::Any, "`[{ src, thumb, alt, caption, download, contentUrl }]`, or addresses; may use state. `contentUrl`: where Download saves a picture from, when `src` can't be read from the page (CORS)").required(),
     PropDef::new("layout", PropKind::Enum(&["grid", "row", "masonry", "stack"]), "`grid` (default), `row` (scrolls sideways), `masonry`, or `stack`: the first large, the rest counted on it"),
     PropDef::new("minWidth", PropKind::Number, "The narrowest a thumbnail gets, in px (default 140)"),
     PropDef::new("ratio", PropKind::Any, "A thumbnail's shape, e.g. `1` or `\"4 / 3\"` (default 1; `masonry` keeps each picture's own)"),

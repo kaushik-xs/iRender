@@ -863,11 +863,13 @@ impl Resolver<'_> {
             ActionSpec::Navigate { url, .. } => {
                 Some(Action::Navigate { url: self.url(url, &format!("{path}.url"))? })
             }
-            ActionSpec::Download { url, name, headers, .. } => {
+            ActionSpec::Download { url, name, headers, on_success, on_error, .. } => {
                 self.check_headers(headers, path);
                 let headers = self.val_map(headers, &format!("{path}.headers"));
                 let name = name.as_ref().and_then(|n| self.val(&Json::String(n.clone()), &format!("{path}.name")));
-                Some(Action::Download { url: self.url(url, &format!("{path}.url"))?, name, headers })
+                let on_success = on_success.as_ref().map(|a| self.actions(a, &format!("{path}.on_success"))).unwrap_or_default();
+                let on_error = on_error.as_ref().map(|a| self.actions(a, &format!("{path}.on_error"))).unwrap_or_default();
+                Some(Action::Download { url: self.url(url, &format!("{path}.url"))?, name, headers, on_success, on_error })
             }
             ActionSpec::Submit { endpoint, method, body, headers, into, invalidates, on_success, on_error, .. } => {
                 let method = method.to_ascii_uppercase();
