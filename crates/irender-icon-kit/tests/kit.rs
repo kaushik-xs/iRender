@@ -71,14 +71,39 @@ fn label_and_size() {
 }
 
 #[test]
-fn the_stroke_width_is_fixed() {
+fn outline_strokes_follow_the_theme_unless_given() {
+    let css = |props: Json| {
+        let engine = engine_with(IconKit::new());
+        let doc = irender_core::parse(&json!({ "version": 1, "root": { "type": "ui-icon", "props": props } }).to_string(), Format::Json).unwrap();
+        engine.render(&engine.resolve(&doc).unwrap(), &json!({})).map(|p| p.css.replace(": ", ":"))
+    };
+    let default = css(json!({ "name": "check" })).unwrap();
+    assert!(default.contains("stroke-width:calc(2px * var(--size-icon-stroke, 1))"), "{default}");
+    let thin = css(json!({ "name": "check", "stroke": 1 })).unwrap();
+    assert!(thin.contains("stroke-width:1px") && !thin.contains("var(--size-icon-stroke"), "{thin}");
+    assert!(css(json!({ "name": "check", "stroke": "1.5" })).unwrap().contains("stroke-width:1.5px"));
+    // Filled drawings and logos keep theirs.
+    assert!(!css(json!({ "name": "logistics:truck", "variant": "filled", "stroke": 1 })).unwrap().contains("stroke-width"));
+    assert!(!css(json!({ "name": "brands:github", "stroke": 1 })).unwrap().contains("stroke-width"));
+    // `_same` icons are outline drawings in both styles.
+    assert!(css(json!({ "name": "check", "variant": "filled", "stroke": 1 })).unwrap().contains("stroke-width:1px"));
+    for bad in [json!(0), json!(-1), json!("thin")] {
+        let err = css(json!({ "name": "check", "stroke": bad })).unwrap_err().to_string();
+        assert!(err.contains("`stroke` must be a number"), "{err}");
+    }
+    let err = render(json!({ "name": "check", "stroke": "{{ n }}" })).unwrap_err().to_string();
+    assert!(err.contains("`stroke` can't use state"), "{err}");
+    // Each icon of a `names` icon too.
+    let engine = engine_with(IconKit::new());
     let doc = irender_core::parse(
-        r#"{ "version": 1, "root": { "type": "ui-icon", "props": { "name": "check", "stroke": 1 } } }"#,
+        &json!({ "version": 1, "state": { "n": 1 }, "root": { "type": "ui-icon",
+            "props": { "name": "{{ n == 1 ? 'check' : 'close' }}", "names": ["check", "close"], "stroke": 1.5 } } })
+        .to_string(),
         Format::Json,
     )
     .unwrap();
-    let err = engine_with(IconKit::new()).resolve(&doc).unwrap_err().to_string();
-    assert!(err.contains("stroke"), "{err}");
+    let page = engine.render(&engine.resolve(&doc).unwrap(), &json!({})).unwrap();
+    assert!(page.css.contains("stroke-width: 1.5px"), "{}", page.css);
 }
 
 #[test]

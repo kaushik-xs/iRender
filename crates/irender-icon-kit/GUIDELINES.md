@@ -24,7 +24,7 @@ Smaller details are drawn to the same grid. Don't scale a big icon down to make 
 
 ## Stroke
 
-- **2 px stroke, outline style.** `fill="none" stroke="currentColor" stroke-width="2"`, set once on the root; shapes never set their own stroke or fill. Documents can't change it: the spacing below is designed around the drawing, not the line.
+- **2 px stroke, outline style.** `fill="none" stroke="currentColor" stroke-width="2"`, set once on the root; shapes never set their own stroke or fill. Pages may thin it (`ui-icon`'s `stroke`, the theme's `size.icon-stroke`), never thicken it: the spacing below is designed for 2, so draw and check at 2.
 - **Round caps and round joins** (`stroke-linecap="round" stroke-linejoin="round"`).
 - **No fills.** A dot is a small circle (radius 1 or less draws a solid dot), or a zero-length line (a round 2 px dot).
 - **Even stroke weight.** No doubled strokes; an inner detail is the same 2 px as the outline.

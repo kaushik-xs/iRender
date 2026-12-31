@@ -204,6 +204,12 @@ fn options() -> Json {
             "default": scale("Default", "size.icon", 1.0),
             "large": scale("Large", "size.icon", 1.25),
         } },
+        // Thinner icon lines: the built-in icons' 2 px strokes at 1.5 or 1.
+        "icon-stroke": { "label": "Icon stroke", "default": "default", "choices": {
+            "thin": scale("Thin", "size.icon-stroke", 0.5),
+            "light": scale("Light", "size.icon-stroke", 0.75),
+            "default": scale("Default", "size.icon-stroke", 1.0),
+        } },
         "text-size": { "label": "Text size", "default": "default", "choices": {
             "small": scale("Small", "font.scale", 0.9),
             "default": scale("Default", "font.scale", 1.0),

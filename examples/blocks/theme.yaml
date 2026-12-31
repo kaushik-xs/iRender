@@ -68,6 +68,7 @@ root:
               - { option: gap, label: Gaps }
               - { option: control-size, label: Control size }
               - { option: icon-size, label: Icon size }
+              - { option: icon-stroke, label: Icon stroke }
               - { option: text-size, label: Text size }
               - { option: font, label: Font }
               - { option: heading-font, label: Heading font }

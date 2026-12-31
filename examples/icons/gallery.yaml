@@ -33,7 +33,7 @@ root:
         - type: ui-text
           props:
             variant: lead
-            text: "Original icons, drawn for this kit on a 24 px grid with 2 px round strokes, each in an outline and a filled style. They take the colour and size of the text around them."
+            text: "Original icons, drawn for this kit on a 24 px grid with 2 px round strokes (thinner with the Stroke control), each in an outline and a filled style. They take the colour and size of the text around them."
           style: { max-width: 680 }
         - type: list
           props: { items: "{{ packs }}", as: p }
@@ -52,8 +52,21 @@ root:
 
     # How icons sit in text, buttons and alerts.
     - type: ui-card
-      props: { title: In use, description: "`variant: filled` swaps in the filled style; `size` defaults to the text size; `label` makes an icon meaningful to screen readers." }
+      props: { title: In use, description: "`variant: filled` swaps in the filled style; `size` defaults to the text size; `stroke` thins an outline icon's lines; `label` makes an icon meaningful to screen readers." }
       children:
+        # `stroke` per icon: 2 (the drawings' own), 1.5 and 1, at 48 and 24 px. Given
+        # explicitly, so they don't follow the Stroke control below.
+        - type: stack
+          props: { direction: row, gap: 24, align: center }
+          style: { flex-wrap: wrap }
+          children:
+            - { type: ui-icon, props: { name: settings, size: 48, stroke: 2 } }
+            - { type: ui-icon, props: { name: settings, size: 48, stroke: 1.5 } }
+            - { type: ui-icon, props: { name: settings, size: 48, stroke: 1 } }
+            - { type: ui-icon, props: { name: calendar, size: 24, stroke: 2 } }
+            - { type: ui-icon, props: { name: calendar, size: 24, stroke: 1.5 } }
+            - { type: ui-icon, props: { name: calendar, size: 24, stroke: 1 } }
+            - { type: ui-text, props: { variant: small, text: "stroke: 2, 1.5, 1" }, style: { color: $color.muted } }
         - type: stack
           props: { direction: row, gap: 24, align: center }
           style: { flex-wrap: wrap }
@@ -128,6 +141,13 @@ root:
             - type: ui-text
               props: { variant: small, text: "{{ size }} px" }
               style: { min-width: 48px, font-variant-numeric: tabular-nums }
+        # The theme's icon stroke: every outline icon on the page (and on other pages
+        # rendered with the kit) at 2, 1.5 or 1. Filled icons keep their silhouette.
+        - type: stack
+          props: { direction: row, gap: 8, align: center }
+          children:
+            - { type: ui-text, props: { variant: small, text: Stroke }, style: { font-weight: 500 } }
+            - { type: ui-theme-option, props: { option: icon-stroke } }
 
     - type: list
       props: { items: "{{ packs }}", as: p }

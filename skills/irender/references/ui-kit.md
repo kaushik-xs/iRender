@@ -338,6 +338,7 @@ theme:
 | `gap` | tight, default, roomy | `space.gap`: 0.75, 1, 1.25 |
 | `control-size` | small, default, large | `size.control`: 0.889, 1, 1.111 (32, 36, 40px controls) |
 | `icon-size` | small, default, large | `size.icon`: 0.875, 1, 1.25 |
+| `icon-stroke` | thin, light, default | `size.icon-stroke`: 0.5, 0.75, 1 (the icon kit's 2 px strokes at 1, 1.5, 2); outline `ui-icon`s without their own `stroke` |
 | `text-size` | small, default, large | `font.scale`: 0.9, 1, 1.125 |
 | `font` | sans (default), serif, mono, or a web font (below) | `font.body` |
 | `heading-font` | same as text (default), sans, serif, mono, or a web font | `font.heading`: titles and headings |

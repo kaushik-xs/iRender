@@ -32,9 +32,10 @@ cargo run -p irender-cli -- icons --json       # for tooling, or as page data
 | `names` | Every icon `name` may be, written as `name` will be (`[check, clock, close]`), for a `name` from state. |
 | `variant` | `outline` (default) or `filled`. |
 | `size` | Number (px) or CSS length. Default `1em`, the size of the text around it. May use state. |
+| `stroke` | Stroke width in the icon's grid units, e.g. `1.5` or `1`. Default: the icon's own (2 for the built-in packs) times the theme's `size.icon-stroke`. Outline drawings only. |
 | `label` | Accessible name (`role="img"`, `aria-label`). Without it the icon is decorative and `aria-hidden`. |
 
-- Strokes are always 2 grid units, the width the icons are drawn and spaced for, so there's no prop to change it.
+- Strokes are 2 grid units, the width the icons are drawn and spaced for. Thinner looks lighter and keeps every icon's shape: `stroke: 1.5` on one icon, or the theme's `size.icon-stroke` (a factor, 1 by default; the ui-kit's `icon-stroke` option sets it to 0.75 or 0.5) for every icon at its own width. A given `stroke` stays as given. It's set as CSS on the `<svg>`, so it beats the root's `stroke-width` while shapes that set their own keep it. Only outline drawings change: a filled drawing's stroke is part of its silhouette, and logos have no stroke. Icons that are the same in both styles (`check`, arrows) change in both. `stroke` can't come from state.
 - The icon is an inline `<svg>` drawn in `currentColor`, so `color` (or the surrounding text) sets it. `attrs`, `class` and `style` apply to the `<svg>` as usual.
 - Only the icons a page uses are sent: there's no sprite or font to load.
 - `name` and `variant` are resolved on the server. They can come from server data (`"{{ order.icon }}"`). A `name` from state, or from an item of a list the browser rebuilds, needs the icons it may be listed in `names`: each is drawn, and the one `name` is shown, in a `<span>` of the icon's size (which `attrs`, `class`, `style` and `label` go on). A `name` that's none of them shows nothing. Each listed icon is sent, so keep the list to the few it can be:

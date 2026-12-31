@@ -735,7 +735,7 @@ fn theme_option_lists_its_choices_with_swatches() {
     // The kit's options are in the theme CSS, each with its dark colours.
     assert!(page.css.contains(r#":root[data-theme-palette="rose"], [data-theme-palette="rose"] {"#) && page.css.contains(r#":root[data-theme-density="compact"], [data-theme-density="compact"] {"#));
     let err = render_with(json!({ "type": "ui-theme-option", "props": { "option": "nope" } }), json!({}), json!({})).unwrap_err();
-    assert!(err.message.contains("`nope` is not a theme option (options: `style`, `palette`, `radius`, `border`, `elevation`, `card-style`, `sidebar`, `header`, `control-radius`, `card-radius`, `density`, `padding`, `gap`, `control-size`, `icon-size`, `text-size`, `font`, `heading-font`, `font-weight`, `line-height`, `letter-spacing`, `motion`)"), "{err}");
+    assert!(err.message.contains("`nope` is not a theme option (options: `style`, `palette`, `radius`, `border`, `elevation`, `card-style`, `sidebar`, `header`, `control-radius`, `card-radius`, `density`, `padding`, `gap`, `control-size`, `icon-size`, `icon-stroke`, `text-size`, `font`, `heading-font`, `font-weight`, `line-height`, `letter-spacing`, `motion`)"), "{err}");
 }
 
 #[test]
@@ -745,7 +745,7 @@ fn theme_panel_has_a_picker_per_option_and_the_mode() {
     let labels: Vec<&str> = body.split(r#"<div aria-hidden="true">"#).skip(1).map(|r| &r[..r.find('<').unwrap()]).collect();
     // The style and the palette first and chart colours (not registered here) last.
     // Custom colours come with the palette, which has a `custom` choice.
-    assert_eq!(labels, ["Style", "Colour", "Custom colours", "Radius", "Borders", "Shadows", "Card style", "Sidebar", "Header", "Control radius", "Card radius", "Density", "Padding", "Gaps", "Control size", "Icon size", "Text size", "Font", "Heading font", "Weight", "Line height", "Letter spacing", "Motion", "Mode"], "{body}");
+    assert_eq!(labels, ["Style", "Colour", "Custom colours", "Radius", "Borders", "Shadows", "Card style", "Sidebar", "Header", "Control radius", "Card radius", "Density", "Padding", "Gaps", "Control size", "Icon size", "Icon stroke", "Text size", "Font", "Heading font", "Weight", "Line height", "Letter spacing", "Motion", "Mode"], "{body}");
     assert!(body.contains(r#"data-i-xc="{&quot;option&quot;:&quot;palette&quot;"#) && body.contains(r#"data-i-x="ui-theme-toggle""#), "{body}");
     // A style's picker carries what it picks: each option, null where it's the default.
     assert!(body.contains("&quot;editorial&quot;:{&quot;radius&quot;:&quot;0-3&quot;,&quot;border&quot;:null,"), "{body}");

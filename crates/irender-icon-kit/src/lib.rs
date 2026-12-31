@@ -20,7 +20,8 @@
 //! either `pack:icon`, or a bare `icon` looked up in each pack in turn.
 //!
 //! Every built-in icon is drawn for this kit to one standard (`GUIDELINES.md`): a
-//! 24 px grid with 2 px padding, 2 px round strokes and shared keylines. Its filled
+//! 24 px grid with 2 px padding, 2 px round strokes (a page may thin them with `stroke` or
+//! the theme's `size.icon-stroke`) and shared keylines. Its filled
 //! style (`variant: filled`) is drawn on the same lines, so the two swap in place. Your own
 //! packs ([`Pack::from_dir`], [`Pack::add_svg`]) can be any SVG; they are reduced
 //! to shapes on load, so a pack file can't put scripts or links into a page.
@@ -487,6 +488,7 @@ const PROPS: &[PropDef] = &[
     PropDef::new("names", PropKind::Any, "Every icon `name` may be, written as it will be, for a `name` from state: each is drawn, and the one `name` is shown"),
     PropDef::new("variant", PropKind::Enum(VARIANTS), "`outline` (default) or `filled`"),
     PropDef::new("size", PropKind::Any, "Number (px) or CSS length; default `1em`, the size of the text around it, times the theme's `size.icon`"),
+    PropDef::new("stroke", PropKind::Any, "Stroke width in the icon's grid units, e.g. `1` or `1.5` (thinner than the built-in packs' 2); default the icon's own, times the theme's `size.icon-stroke`. Outline drawings only"),
     PropDef::new("label", PropKind::Any, "Accessible name. Without one the icon is decorative and hidden from screen readers"),
 ];
 
@@ -511,7 +513,7 @@ impl Component for UiIcon {
     }
 
     fn render(&self, node: &Node, cx: &mut RenderCx<'_>) -> Result<(), RenderError> {
-        for prop in ["variant", "names"] {
+        for prop in ["variant", "names", "stroke"] {
             if node.prop(prop).is_some_and(|v| cx.is_reactive(v)) {
                 return Err(RenderError::new(node, format!("`{prop}` can't use state; icons are drawn on the server")));
             }
@@ -541,12 +543,14 @@ impl Component for UiIcon {
             }
         }
 
+        if let Some(width) = stroke_width(node, cx, icon)? {
+            sizing.push("stroke-width", irender_core::StyleValue::Static(width));
+        }
+
         let mut el = cx.element("svg", node);
         el.base_style(sizing)
             .attr("xmlns", "http://www.w3.org/2000/svg")
             .attr("viewBox", icon.view_box.as_str());
-        // The stroke width is the icon's own (2 for the built-in packs): the
-        // drawings' spacing is designed for it, so documents can't change it.
         for (k, v) in &icon.attrs {
             el.attr(k, v.as_str());
         }
@@ -602,7 +606,11 @@ impl UiIcon {
         let name = text_expr(name);
         for (n, icon) in icons {
             let mut svg = Element::new("svg");
-            svg.base_style(StyleBlock::from_pairs(&[("width", "100%"), ("height", "100%")]))
+            let mut fit = StyleBlock::from_pairs(&[("width", "100%"), ("height", "100%")]);
+            if let Some(width) = stroke_width(node, cx, icon)? {
+                fit.push("stroke-width", irender_core::StyleValue::Static(width));
+            }
+            svg.base_style(fit)
                 .attr("xmlns", "http://www.w3.org/2000/svg")
                 .attr("viewBox", icon.view_box.as_str())
                 .attr("aria-hidden", "true")
@@ -619,6 +627,30 @@ impl UiIcon {
         cx.close("span");
         Ok(())
     }
+}
+
+/// The CSS stroke width for `icon`: `stroke` when given, otherwise the icon's own
+/// width times the theme's `size.icon-stroke`. CSS beats the root's `stroke-width`
+/// attribute, while shapes that set their own keep it. Only for outline drawings (a
+/// stroke width and no fill on the root): a filled drawing's stroke is part of its
+/// silhouette, and fill-only icons (logos) have no stroke to change.
+fn stroke_width(node: &Node, cx: &RenderCx<'_>, icon: &Icon) -> Result<Option<String>, RenderError> {
+    let attr = |k: &str| icon.attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let Some(own) = attr("stroke-width").and_then(|w| w.trim_end_matches("px").parse::<f64>().ok()) else { return Ok(None) };
+    if attr("fill") != Some("none") {
+        return Ok(None);
+    }
+    let Some(value) = node.prop("stroke") else {
+        return Ok(Some(format!("calc({own}px * var(--size-icon-stroke, 1))")));
+    };
+    let width = match cx.eval(value) {
+        Json::Number(n) => n.as_f64(),
+        Json::String(s) => s.trim().trim_end_matches("px").parse::<f64>().ok(),
+        _ => None,
+    }
+    .filter(|w| w.is_finite() && *w > 0.0)
+    .ok_or_else(|| RenderError::new(node, "`stroke` must be a number above 0, e.g. `1.5`"))?;
+    Ok(Some(format!("{width}px")))
 }
 
 /// A template as one expression: its only one, or its parts joined as text.

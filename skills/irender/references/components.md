@@ -2796,4 +2796,5 @@ ui-icon: An SVG icon from the icon kit's packs, drawn in the current text colour
   size         any  Number (px) or CSS length; default `1em`, the size of the text around it, times the theme's `size.icon`
   label        any  Accessible name. Without one the icon is decorative and hidden from screen readers
   children: no
+  stroke       any  Stroke width in the icon's grid units, e.g. `1` or `1.5` (thinner than the built-in packs' 2); default the icon's own, times the theme's `size.icon-stroke`. Outline drawings only
 ```
