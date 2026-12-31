@@ -5,10 +5,11 @@
 // (or, with `url`, to the rows loaded), each with a `celledit` event; undo takes them back.
 // The editor floats over its cell, since the runtime writes the cell's own text.
 window.__irenderTableEdit = (t) => {
-  const { el, api, cfg, $, $$, body, scroller, table, at, blank, rowKey, keyOf, indexOf, side, L } = t;
+  const { el, api, cfg, $, $$, body, scroller, table, at, blank, rowKey, keyOf, indexOf, side, L, localeOf } = t;
   const C = window.__irenderCells, B = cfg.bind, E = cfg.edit;
-  const columns = new Map(cfg.columns.filter((c) => c.edit).map((c) => [c.key, { ...c.edit, field: c.field, key: c.key, label: c.label }]));
-  const loc = cfg.locale || undefined;
+  const columns = new Map(cfg.columns.filter((c) => c.edit).map((c) => [c.key, { ...c.edit, field: c.field, key: c.key, label: c.label, locale: c.locale }]));
+  // Numbers are written and read in the column's locale, as the cell shows them.
+  const loc = (c) => localeOf(c);
   let cur = null, anchor = null, open = null, undo = [], redo = [], wrote = null, held = false;
 
   // ---- where things are
@@ -310,7 +311,7 @@ window.__irenderTableEdit = (t) => {
     } else {
       if (c.type === "date") input.type = /^\d{4}-\d{2}-\d{2}$/.test(String(was ?? "")) || blank(was) ? "date" : "text";
       if (c.type === "number") input.inputMode = "decimal";
-      input.value = text ?? (blank(was) ? "" : typeof was === "object" ? JSON.stringify(was) : c.type === "number" && typeof was === "number" ? was.toLocaleString(loc, { useGrouping: false, maximumFractionDigits: 20 }) : String(was));
+      input.value = text ?? (blank(was) ? "" : typeof was === "object" ? JSON.stringify(was) : c.type === "number" && typeof was === "number" ? was.toLocaleString(loc(c), { useGrouping: false, maximumFractionDigits: 20 }) : String(was));
       if (c.type === "multiline") input.rows = 4;
     }
     open = { input, c, k: cur.k, i };
@@ -333,7 +334,7 @@ window.__irenderTableEdit = (t) => {
     open = null;
     let value;
     if (commit && i !== undefined) {
-      value = c.type === "select" ? input.__list[Number(input.value)]?.value ?? null : C.parse(c, input.value, cfg.locale);
+      value = c.type === "select" ? input.__list[Number(input.value)]?.value ?? null : C.parse(c, input.value, loc(c));
     }
     input.remove();
     if (commit && i !== undefined) write([{ i, c, value }]);
@@ -391,7 +392,7 @@ window.__irenderTableEdit = (t) => {
       for (let x = 0; x < w; x++) {
         const i = t.shown()[r.r0 + y], c = columns.get(r.ks[r.c0 + x]), s = one ? lines[0][0] : lines[y][x];
         if (i === undefined || !c || s === undefined || !may(i)) continue;
-        list.push({ i, c, value: C.parse(c, s, cfg.locale) });
+        list.push({ i, c, value: C.parse(c, s, loc(c)) });
       }
     }
     // More rows than the table shows are new ones, when it takes them.
@@ -405,7 +406,7 @@ window.__irenderTableEdit = (t) => {
         let row = { ...(E.newRow ?? {}) };
         line.forEach((s, x) => {
           const c = columns.get(r.ks[r.c0 + x]);
-          if (c) row = setIn(row, c.field.split("."), C.parse(c, s, cfg.locale));
+          if (c) row = setIn(row, c.field.split("."), C.parse(c, s, loc(c)));
         });
         if (blank(at(row, cfg.rowKey))) {
           do n++;
